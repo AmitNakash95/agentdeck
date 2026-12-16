@@ -59,6 +59,22 @@ if (!(await resolveAgent('gemini'))) {
 await m.archive(fake.id, true)
 console.log('     claude resolves to:', await resolveAgent('claude'))
 
+// Resume continues a Claude conversation only when one was saved (regression: "No conversation found to continue").
+process.env.CLAUDE_CONFIG_DIR = join(tmp, 'claude-config')
+const { agentCommand } = await import('../src/main/sessions')
+check(!agentCommand('claude', '/bin/claude', true, s.worktree).includes('--continue'), 'no --continue without a saved conversation')
+const convDir = join(process.env.CLAUDE_CONFIG_DIR, 'projects', s.worktree.replace(/[^a-zA-Z0-9]/g, '-'))
+execFileSync('mkdir', ['-p', convDir])
+writeFileSync(join(convDir, 'abc.jsonl'), '{}\n')
+check(agentCommand('claude', '/bin/claude', true, s.worktree).includes('--continue'), '--continue once a conversation exists')
+check(!agentCommand('claude', '/bin/claude', false, s.worktree).includes('--continue'), 'a fresh start never continues')
+
+// Restarting clears the old screen first (regression: new output drawn over the previous run).
+const seen: string[] = []
+m.on('data', (id: string, d: string) => id === s.id && seen.push(d))
+await m.restart(s.id)
+check(seen[0] === '\x1bc', 'restart resets the terminal before new output')
+
 await m.archive(s.id, true)
 check(!existsSync(s.worktree), 'worktree removed on archive')
 check(!sh(['branch', '--list', s.branch]).trim(), 'branch deleted on archive')

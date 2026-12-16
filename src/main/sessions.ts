@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, symlinkSync, appendFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, symlinkSync, appendFileSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { EventEmitter } from 'node:events'
 import * as pty from 'node-pty'
@@ -34,14 +35,30 @@ function contextDir(repo: string): string {
   return dir
 }
 
-/** The command line for an agent. `resume` continues the agent's last conversation where the CLI supports it. */
 const quote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
 
-function agentCommand(agent: AgentId, bin: string, resume: boolean): string {
+/**
+ * Whether Claude Code saved a conversation for this folder. It keeps them in
+ * <config>/projects/<path with every non-alphanumeric character as '-'>/<id>.jsonl.
+ * `claude --continue` fails with "No conversation found" when there is none.
+ */
+export function hasClaudeConversation(cwd: string): boolean {
+  const config = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
+  const dir = join(config, 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'))
+  try {
+    return readdirSync(dir).some((f) => f.endsWith('.jsonl'))
+  } catch {
+    return false
+  }
+}
+
+/** The command line for an agent. `resume` continues the agent's last conversation where there is one. */
+export function agentCommand(agent: AgentId, bin: string, resume: boolean, cwd: string): string {
   const base = quote(bin)
   if (agent === 'claude') {
     const hint = 'Lessons from earlier sessions on this repo are in .agentdeck/LEARNINGS.md. Read it before you start.'
-    return `${base}${resume ? ' --continue' : ''} --append-system-prompt ${JSON.stringify(hint)}`
+    const cont = resume && hasClaudeConversation(cwd) ? ' --continue' : ''
+    return `${base}${cont} --append-system-prompt ${JSON.stringify(hint)}`
   }
   if (agent === 'codex' && resume) return `${base} resume --last`
   return base
@@ -101,6 +118,8 @@ export class SessionManager extends EventEmitter {
 
   private async spawn(session: Session, resume: boolean): Promise<void> {
     const shell = process.env.SHELL || '/bin/zsh'
+    // Full terminal reset, so a restart does not draw over the previous run's screen.
+    this.emit('data', session.id, '\x1bc')
     const bin = await resolveAgent(session.agent)
     if (!bin) {
       const { label, command } = AGENTS[session.agent]
@@ -114,7 +133,7 @@ export class SessionManager extends EventEmitter {
       this.changed()
       return
     }
-    const cmd = session.agent === 'shell' ? [] : ['-c', agentCommand(session.agent, bin, resume && !!session.ran)]
+    const cmd = session.agent === 'shell' ? [] : ['-c', agentCommand(session.agent, bin, resume && !!session.ran, session.worktree)]
     session.ran = true
     // A login shell gives the agent the same PATH the user has in their terminal.
     const proc = pty.spawn(shell, ['-l', '-i', ...cmd], {
