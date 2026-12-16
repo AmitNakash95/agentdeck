@@ -1,5 +1,6 @@
 import { join } from 'node:path'
 import { BrowserWindow, Notification, app, dialog, ipcMain, shell } from 'electron'
+import { agentAvailability } from './agents'
 import { listBranches } from './git'
 import { SessionManager } from './sessions'
 
@@ -55,6 +56,7 @@ sessions.on('attention', (s: { title: string }, why: 'waiting' | 'exited') => {
 })
 
 ipcMain.handle('sessions:list', () => sessions.list())
+ipcMain.handle('agents', () => agentAvailability())
 ipcMain.handle('sessions:create', (_e, input) => sessions.create(input))
 ipcMain.handle('sessions:restart', (_e, id: string) => sessions.restart(id))
 ipcMain.handle('sessions:backlog', (_e, id: string) => sessions.backlog(id))

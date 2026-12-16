@@ -49,6 +49,16 @@ check(c.includes('smoke commit'), `committed: ${c}`)
 const file = m.addLearning(s.id, 'Tests live in scripts/')
 check(readFileSync(file, 'utf8').includes('Tests live in scripts/'), 'learning saved')
 
+// A missing agent ends the session with a clear message instead of a shell error.
+const { resolveAgent } = await import('../src/main/agents')
+const fake = await m.create({ repo, agent: 'gemini', title: 'Missing agent' })
+if (!(await resolveAgent('gemini'))) {
+  check(fake.status === 'exited' && fake.exitCode === 127, 'missing agent marks session exited (127)')
+  check(m.backlog(fake.id).includes('not installed'), 'missing agent explains how to install it')
+}
+await m.archive(fake.id, true)
+console.log('     claude resolves to:', await resolveAgent('claude'))
+
 await m.archive(s.id, true)
 check(!existsSync(s.worktree), 'worktree removed on archive')
 check(!sh(['branch', '--list', s.branch]).trim(), 'branch deleted on archive')

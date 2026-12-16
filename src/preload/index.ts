@@ -3,6 +3,7 @@ import type { Api, Session } from '../shared/types'
 
 const api: Api = {
   listSessions: () => ipcRenderer.invoke('sessions:list'),
+  agents: () => ipcRenderer.invoke('agents'),
   createSession: (input) => ipcRenderer.invoke('sessions:create', input),
   pickRepo: () => ipcRenderer.invoke('repo:pick'),
   listBranches: (repo) => ipcRenderer.invoke('repo:branches', repo),

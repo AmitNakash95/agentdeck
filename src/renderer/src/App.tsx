@@ -242,6 +242,15 @@ function NewSession({ onClose, onCreated }: { onClose: () => void; onCreated: (s
   const [title, setTitle] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [installed, setInstalled] = useState<Record<AgentId, string | null> | null>(null)
+
+  useEffect(() => {
+    void window.api.agents().then((a) => {
+      setInstalled(a)
+      // Default to an agent that is actually installed.
+      setAgent((cur) => (a[cur] ? cur : (Object.keys(a) as AgentId[]).find((id) => a[id]) ?? cur))
+    })
+  }, [])
 
   useEffect(() => {
     if (!repo) return
@@ -296,17 +305,26 @@ function NewSession({ onClose, onCreated }: { onClose: () => void; onCreated: (s
         <label>Agent</label>
         <div className="row">
           {(Object.keys(AGENTS) as AgentId[]).map((a) => (
-            <button type="button" key={a} className={agent === a ? 'on' : ''} onClick={() => setAgent(a)}>
+            <button
+              type="button"
+              key={a}
+              className={agent === a ? 'on' : ''}
+              disabled={installed !== null && !installed[a]}
+              title={installed?.[a] ?? `${AGENTS[a].label} is not installed`}
+              onClick={() => setAgent(a)}
+            >
               {AGENTS[a].label}
+              {installed !== null && !installed[a] && <span className="muted"> · not installed</span>}
             </button>
           ))}
         </div>
+        {installed?.[agent] && agent !== 'shell' && <div className="muted mono">{installed[agent]}</div>}
         <label>Task</label>
         <input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Fix login redirect" />
         {error && <div className="error">{error}</div>}
         <div className="row end">
           <button type="button" onClick={onClose}>Cancel</button>
-          <button className="primary" disabled={!repo || !base || busy}>{busy ? 'Creating…' : 'Create'}</button>
+          <button className="primary" disabled={!repo || !base || busy || (installed !== null && !installed[agent])}>{busy ? 'Creating…' : 'Create'}</button>
         </div>
       </form>
     </div>

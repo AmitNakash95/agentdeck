@@ -21,6 +21,8 @@ export interface Session {
   createdAt: number
   status: SessionStatus
   exitCode?: number
+  /** The agent process has started at least once, so its CLI may have a conversation to resume. */
+  ran?: boolean
 }
 
 export interface NewSessionInput {
@@ -37,6 +39,8 @@ export interface DiffResult {
 
 export interface Api {
   listSessions(): Promise<Session[]>
+  /** Absolute path of each agent's CLI, or null when it is not installed. */
+  agents(): Promise<Record<AgentId, string | null>>
   createSession(input: NewSessionInput): Promise<Session>
   pickRepo(): Promise<string | null>
   listBranches(repo: string): Promise<string[]>

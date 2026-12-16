@@ -5,6 +5,7 @@ import { EventEmitter } from 'node:events'
 import * as pty from 'node-pty'
 import { AGENTS, type AgentId, type NewSessionInput, type Session } from '../shared/types'
 import * as g from './git'
+import { INSTALL_HINT, resolveAgent } from './agents'
 import { CONTEXT, WORKTREES, loadSessions, saveSessions } from './store'
 
 const BACKLOG_LIMIT = 1_000_000 // characters of terminal output kept per session for replay
@@ -34,8 +35,10 @@ function contextDir(repo: string): string {
 }
 
 /** The command line for an agent. `resume` continues the agent's last conversation where the CLI supports it. */
-function agentCommand(agent: AgentId, resume: boolean): string {
-  const base = AGENTS[agent].command
+const quote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
+
+function agentCommand(agent: AgentId, bin: string, resume: boolean): string {
+  const base = quote(bin)
   if (agent === 'claude') {
     const hint = 'Lessons from earlier sessions on this repo are in .agentdeck/LEARNINGS.md. Read it before you start.'
     return `${base}${resume ? ' --continue' : ''} --append-system-prompt ${JSON.stringify(hint)}`
@@ -47,6 +50,8 @@ function agentCommand(agent: AgentId, resume: boolean): string {
 export class SessionManager extends EventEmitter {
   private sessions: Session[] = loadSessions()
   private live = new Map<string, Live>()
+  /** Messages for sessions that have no process (agent missing). */
+  private notes = new Map<string, string>()
   private timer = setInterval(() => this.tick(), 1000)
 
   list(): Session[] {
@@ -89,16 +94,30 @@ export class SessionManager extends EventEmitter {
       status: 'running'
     }
     this.sessions.unshift(session)
-    this.spawn(session, false)
     this.changed()
+    await this.spawn(session, false)
     return session
   }
 
-  private spawn(session: Session, resume: boolean): void {
+  private async spawn(session: Session, resume: boolean): Promise<void> {
     const shell = process.env.SHELL || '/bin/zsh'
-    const cmd = session.agent === 'shell' ? [] : ['-c', agentCommand(session.agent, resume)]
+    const bin = await resolveAgent(session.agent)
+    if (!bin) {
+      const { label, command } = AGENTS[session.agent]
+      const note =
+        `\x1b[33m${label} is not installed: no \`${command}\` on your PATH or in the usual install folders.\x1b[0m\r\n` +
+        `Install it in a terminal, sign in once, then press Resume:\r\n\r\n  ${INSTALL_HINT[session.agent]}\r\n`
+      this.notes.set(session.id, (this.notes.get(session.id) ?? '') + note)
+      this.emit('data', session.id, note)
+      session.status = 'exited'
+      session.exitCode = 127
+      this.changed()
+      return
+    }
+    const cmd = session.agent === 'shell' ? [] : ['-c', agentCommand(session.agent, bin, resume && !!session.ran)]
+    session.ran = true
     // A login shell gives the agent the same PATH the user has in their terminal.
-    const proc = pty.spawn(shell, ['-l', ...cmd], {
+    const proc = pty.spawn(shell, ['-l', '-i', ...cmd], {
       name: 'xterm-256color',
       cwd: session.worktree,
       cols: 120,
@@ -163,14 +182,15 @@ export class SessionManager extends EventEmitter {
   }
 
   backlog(id: string): string {
-    return this.live.get(id)?.backlog ?? ''
+    return this.live.get(id)?.backlog ?? this.notes.get(id) ?? ''
   }
 
   async restart(id: string): Promise<void> {
     const s = this.get(id)
     this.live.get(id)?.proc.kill()
     this.live.delete(id)
-    this.spawn(s, true)
+    this.notes.delete(id)
+    await this.spawn(s, true)
     this.changed()
   }
 
