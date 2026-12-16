@@ -1,0 +1,72 @@
+:root {
+  --bg: #0f1115;
+  --panel: #161920;
+  --line: #262a33;
+  --text: #d8dee9;
+  --muted: #7b8394;
+  --accent: #6aa9ff;
+  --green: #4ec27a;
+  --amber: #f0b44c;
+  --red: #e5636b;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--text); font: 13px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+button, input, select { font: inherit; color: inherit; }
+button { background: #1f232c; border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+button:hover:not(:disabled) { border-color: #3a404c; }
+button:disabled { opacity: 0.5; cursor: default; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #0b1220; font-weight: 600; }
+button.danger { color: var(--red); }
+button.on { border-color: var(--accent); color: var(--accent); }
+input, select { background: #0b0d11; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; width: 100%; }
+kbd { font-size: 11px; opacity: 0.6; margin-inline-start: 6px; }
+.muted { color: var(--muted); }
+.mono { font-family: 'SF Mono', Menlo, monospace; font-size: 11.5px; }
+.pad { padding: 16px; }
+
+.app { display: grid; grid-template-columns: 260px 1fr; height: 100%; }
+.sidebar { background: var(--panel); border-inline-end: 1px solid var(--line); padding: 38px 10px 10px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; -webkit-app-region: drag; }
+.sidebar > * { -webkit-app-region: no-drag; }
+.brand { font-weight: 700; font-size: 14px; display: flex; align-items: center; gap: 8px; padding: 0 4px; }
+.badge { background: var(--amber); color: #1a1300; border-radius: 10px; padding: 0 7px; font-size: 11px; }
+.group { margin-top: 8px; }
+.group-title { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; padding: 4px; }
+.session { display: grid; grid-template-columns: 10px 1fr auto; align-items: center; gap: 8px; width: 100%; text-align: start; background: transparent; border-color: transparent; }
+.session.active { background: #222734; border-color: var(--line); }
+.session-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent { color: var(--muted); font-size: 11px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.dot.running { background: var(--green); box-shadow: 0 0 6px var(--green); }
+.dot.waiting { background: var(--amber); }
+.dot.exited { background: #4a505c; }
+
+.main { min-width: 0; display: flex; flex-direction: column; }
+.empty { margin: auto; text-align: center; max-width: 420px; }
+.empty h1 { font-size: 20px; }
+.session-view { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.toolbar { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
+.toolbar > * { -webkit-app-region: no-drag; }
+.title-block { flex: 1; min-width: 0; }
+.title { font-weight: 600; font-size: 14px; }
+.tabs, .actions, .row { display: flex; gap: 6px; }
+.row.end { justify-content: flex-end; margin-top: 12px; }
+.error { background: #3a1c20; color: #ffb3b8; padding: 6px 12px; cursor: pointer; }
+.term-host { flex: 1; min-height: 0; padding: 6px 0 0 8px; }
+.term { height: 100%; }
+
+.changes { flex: 1; min-height: 0; overflow: auto; }
+.commit-bar { display: flex; gap: 6px; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); }
+.commit-bar input { max-width: 420px; }
+.stat, .patch { margin: 0; padding: 10px 12px; font: 12px/1.45 'SF Mono', Menlo, monospace; }
+.stat { color: var(--muted); border-bottom: 1px solid var(--line); }
+.patch .add { color: var(--green); background: #12241a; }
+.patch .del { color: var(--red); background: #2a1417; }
+.patch .hunk { color: var(--accent); }
+.patch .file { color: var(--text); font-weight: 700; }
+
+.modal-bg { position: fixed; inset: 0; background: #0009; display: grid; place-items: center; }
+.modal { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px; width: 520px; display: flex; flex-direction: column; gap: 6px; }
+.modal h2 { margin: 0 0 6px; font-size: 16px; }
+.modal label { color: var(--muted); font-size: 12px; margin-top: 6px; }

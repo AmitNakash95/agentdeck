@@ -1,0 +1,79 @@
+import { join } from 'node:path'
+import { BrowserWindow, Notification, app, dialog, ipcMain, shell } from 'electron'
+import { listBranches } from './git'
+import { SessionManager } from './sessions'
+
+let win: BrowserWindow | null = null
+const sessions = new SessionManager()
+
+function createWindow(): void {
+  win = new BrowserWindow({
+    width: 1400,
+    height: 900,
+    minWidth: 900,
+    minHeight: 560,
+    title: 'AgentDeck',
+    titleBarStyle: 'hiddenInset',
+    backgroundColor: '#0f1115',
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      contextIsolation: true,
+      sandbox: false
+    }
+  })
+  if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(process.env.ELECTRON_RENDERER_URL)
+  else void win.loadFile(join(__dirname, '../renderer/index.html'))
+  win.on('closed', () => (win = null))
+
+  // Dev aid: AGENTDECK_SCREENSHOT=/path.png captures the window after load and quits.
+  const shotPath = process.env.AGENTDECK_SCREENSHOT
+  if (shotPath) {
+    win.webContents.once('did-finish-load', () => {
+      setTimeout(async () => {
+        if (process.env.AGENTDECK_SCREENSHOT_JS) {
+          await win!.webContents.executeJavaScript(process.env.AGENTDECK_SCREENSHOT_JS).catch(console.error)
+          await new Promise((r) => setTimeout(r, 2500))
+        }
+        const img = await win!.webContents.capturePage()
+        const { writeFileSync } = await import('node:fs')
+        writeFileSync(shotPath, img.toPNG())
+        app.quit()
+      }, Number(process.env.AGENTDECK_SCREENSHOT_DELAY ?? 2500))
+    })
+  }
+}
+
+const send = (channel: string, ...args: unknown[]) => win?.webContents.send(channel, ...args)
+sessions.on('data', (id: string, data: string) => send('session:data', id, data))
+sessions.on('sessions', (list) => send('sessions', list))
+sessions.on('attention', (s: { title: string }, why: 'waiting' | 'exited') => {
+  if (win?.isFocused() || !Notification.isSupported()) return
+  new Notification({
+    title: s.title,
+    body: why === 'waiting' ? 'Waiting for you' : 'Agent exited'
+  }).show()
+})
+
+ipcMain.handle('sessions:list', () => sessions.list())
+ipcMain.handle('sessions:create', (_e, input) => sessions.create(input))
+ipcMain.handle('sessions:restart', (_e, id: string) => sessions.restart(id))
+ipcMain.handle('sessions:backlog', (_e, id: string) => sessions.backlog(id))
+ipcMain.handle('sessions:diff', (_e, id: string) => sessions.diff(id))
+ipcMain.handle('sessions:commit', (_e, id: string, message: string) => sessions.commit(id, message))
+ipcMain.handle('sessions:archive', (_e, id: string, deleteBranch: boolean) => sessions.archive(id, deleteBranch))
+ipcMain.handle('sessions:learning', (_e, id: string, text: string) => sessions.addLearning(id, text))
+ipcMain.handle('sessions:open', (_e, id: string) => shell.openPath(sessions.worktreeOf(id)))
+ipcMain.on('sessions:write', (_e, id: string, data: string) => sessions.write(id, data))
+ipcMain.on('sessions:resize', (_e, id: string, cols: number, rows: number) => sessions.resize(id, cols, rows))
+ipcMain.handle('repo:branches', (_e, repo: string) => listBranches(repo))
+ipcMain.handle('repo:pick', async () => {
+  const res = await dialog.showOpenDialog({ properties: ['openDirectory'], title: 'Choose a git repository' })
+  return res.canceled ? null : res.filePaths[0]
+})
+
+app.whenReady().then(() => {
+  createWindow()
+  app.on('activate', () => BrowserWindow.getAllWindows().length === 0 && createWindow())
+})
+app.on('window-all-closed', () => process.platform !== 'darwin' && app.quit())
+app.on('before-quit', () => sessions.dispose())

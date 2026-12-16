@@ -1,0 +1,57 @@
+// End-to-end check of the session engine without the UI: worktree, real PTY, status, diff, commit, learning, archive.
+// Run with `npm run smoke` (executes under Electron's Node so the node-pty build matches).
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+const tmp = mkdtempSync(join(tmpdir(), 'agentdeck-smoke-'))
+process.env.AGENTDECK_HOME = join(tmp, 'home')
+const repo = join(tmp, 'repo')
+const sh = (args: string[], cwd = repo) => execFileSync('git', args, { cwd }).toString()
+execFileSync('mkdir', ['-p', repo])
+sh(['init', '-q', '-b', 'main'])
+writeFileSync(join(repo, 'README.md'), 'hello\n')
+sh(['add', '.'])
+sh(['-c', 'user.email=a@b.c', '-c', 'user.name=t', 'commit', '-qm', 'init'])
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+function check(cond: unknown, msg: string) {
+  if (!cond) {
+    console.error('FAIL:', msg)
+    process.exit(1)
+  }
+  console.log('ok  ', msg)
+}
+
+const { SessionManager } = await import('../src/main/sessions')
+const m = new SessionManager()
+const s = await m.create({ repo, agent: 'shell', title: 'Smoke test' })
+check(existsSync(s.worktree), 'worktree created')
+check(sh(['branch', '--list', s.branch]).includes(s.branch), `branch ${s.branch} exists`)
+check(existsSync(join(s.worktree, '.agentdeck', 'LEARNINGS.md')), 'shared context linked into worktree')
+
+m.write(s.id, 'echo changed >> README.md && echo new > added.txt && echo DONE-$((40+2))\r')
+await wait(1500)
+check(m.backlog(s.id).includes('DONE-42'), 'PTY ran the command')
+await wait(3500)
+check(m.list()[0].status === 'waiting', 'quiet session is marked waiting')
+
+const d = await m.diff(s.id)
+check(d.patch.includes('+changed') && d.patch.includes('added.txt'), 'diff shows edits and untracked files')
+check(!d.patch.includes('.agentdeck'), 'context folder is excluded from diff')
+
+execFileSync('git', ['-C', s.worktree, 'config', 'user.email', 'a@b.c'])
+execFileSync('git', ['-C', s.worktree, 'config', 'user.name', 't'])
+const c = await m.commit(s.id, 'smoke commit')
+check(c.includes('smoke commit'), `committed: ${c}`)
+
+const file = m.addLearning(s.id, 'Tests live in scripts/')
+check(readFileSync(file, 'utf8').includes('Tests live in scripts/'), 'learning saved')
+
+await m.archive(s.id, true)
+check(!existsSync(s.worktree), 'worktree removed on archive')
+check(!sh(['branch', '--list', s.branch]).trim(), 'branch deleted on archive')
+m.dispose()
+console.log('\nsmoke passed')
+process.exit(0)
