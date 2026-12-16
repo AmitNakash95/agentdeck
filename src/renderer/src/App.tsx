@@ -43,7 +43,10 @@ export function App() {
     return [...groups.entries()]
   }, [sessions])
 
-  const active = sessions.find((s) => s.id === activeId) ?? null
+  const active = sessions.find((s) => s.id === activeId) ?? sessions[0] ?? null
+  useEffect(() => {
+    if (active && active.id !== activeId) setActiveId(active.id)
+  }, [active, activeId])
   const waiting = sessions.filter((s) => s.status === 'waiting').length
 
   return (
