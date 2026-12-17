@@ -3,9 +3,11 @@ import { BrowserWindow, Notification, app, dialog, ipcMain, shell } from 'electr
 import { agentAvailability } from './agents'
 import { listBranches } from './git'
 import { SessionManager } from './sessions'
+import { HOME } from './store'
+import { Team } from './team'
 
 let win: BrowserWindow | null = null
-const sessions = new SessionManager()
+const sessions = new SessionManager(new Team(HOME))
 
 function createWindow(): void {
   win = new BrowserWindow({
@@ -57,6 +59,15 @@ sessions.on('attention', (s: { title: string }, why: 'waiting' | 'exited') => {
 
 ipcMain.handle('sessions:list', () => sessions.list())
 ipcMain.handle('agents', () => agentAvailability())
+ipcMain.handle('team:config', () => sessions.team.config)
+ipcMain.handle('team:setConfig', async (_e, config) => {
+  const status = await sessions.team.setConfig(config)
+  await sessions.syncTeam()
+  return status
+})
+ipcMain.handle('team:status', () => sessions.team.status())
+ipcMain.handle('team:presence', () => sessions.teamPresence())
+ipcMain.handle('sessions:learnings', (_e, id: string) => sessions.learnings(id))
 ipcMain.handle('sessions:create', (_e, input) => sessions.create(input))
 ipcMain.handle('sessions:restart', (_e, id: string) => sessions.restart(id))
 ipcMain.handle('sessions:backlog', (_e, id: string) => sessions.backlog(id))
@@ -78,4 +89,9 @@ app.whenReady().then(() => {
   app.on('activate', () => BrowserWindow.getAllWindows().length === 0 && createWindow())
 })
 app.on('window-all-closed', () => process.platform !== 'darwin' && app.quit())
-app.on('before-quit', () => sessions.dispose())
+app.on('before-quit', () => {
+  // Withdraw this machine's sessions from the team view right away instead of waiting for them to go stale.
+  for (const s of sessions.list()) s.status = 'exited'
+  void sessions.team.publish(sessions.list())
+  sessions.dispose()
+})

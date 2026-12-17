@@ -1,0 +1,151 @@
+// Team storage tests: repo identity, local backend, the self-hosted server and the Supabase (PostgREST) backend,
+// two "machines" sharing learnings and presence, bad credentials, and the offline outbox.
+// Run with `npm run test:team` (needs Docker). Remote backends are skipped with SKIP_DOCKER=1.
+import { createServer, request } from 'node:http'
+import { createHmac } from 'node:crypto'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { Session, TeamConfig } from '../../src/shared/types'
+import { normalizeRemote } from '../../src/main/git'
+import { Team } from '../../src/main/team'
+
+let failed = 0
+function check(cond: unknown, msg: string) {
+  console.log(cond ? 'ok  ' : 'FAIL', msg)
+  if (!cond) failed++
+}
+const tmp = mkdtempSync(join(tmpdir(), 'agentdeck-team-'))
+let n = 0
+/** A Team as if on its own machine, with its own ~/.agentdeck. */
+function machine(name: string, config?: TeamConfig): Team {
+  const home = join(tmp, `${name}-${n++}`)
+  process.env.AGENTDECK_MACHINE = name
+  const t = new Team(home)
+  if (config) writeFileSync(join(home, 'config.json'), JSON.stringify(config))
+  return config ? new Team(home) : t
+}
+const session = (id: string, repoKey: string, status: Session['status'] = 'running'): Session => ({
+  id,
+  title: `task ${id}`,
+  agent: 'claude',
+  repo: '/x',
+  branch: `agent/${id}`,
+  baseBranch: 'main',
+  repoKey,
+  worktree: '/x',
+  createdAt: 0,
+  status
+})
+
+// Repo identity ------------------------------------------------------------
+for (const [url, want] of [
+  ['git@github.com:Acme/App.git', 'github.com/acme/app'],
+  ['https://github.com/acme/app', 'github.com/acme/app'],
+  ['https://user:tok@github.com/Acme/App.git/', 'github.com/acme/app'],
+  ['ssh://git@gitlab.example.com:2222/team/svc.git', 'gitlab.example.com/team/svc']
+]) {
+  check(normalizeRemote(url) === want, `repo key ${url} -> ${normalizeRemote(url)}`)
+}
+
+// Behaviour every backend must have ------------------------------------------
+async function sharedBehaviour(label: string, config: TeamConfig, badConfig: TeamConfig) {
+  const repo = `github.com/acme/${label}-${Date.now()}`
+  const a = machine('laptop-a', { ...config, user: 'dana' })
+  const b = machine('laptop-b', { ...config, user: 'omer' })
+  await a.backend.check()
+  check(true, `${label}: reachable`)
+
+  const l = await a.addLearning({ repo, text: 'Run migrations before tests', session: 'fix login', agent: 'claude' })
+  const seen = await b.learnings(repo)
+  check(seen.some((x) => x.id === l.id && x.author === 'dana'), `${label}: a learning from A is visible on B`)
+  check(Team.render(repo, seen).includes('dana (fix login, Claude Code): Run migrations before tests'), `${label}: rendered into LEARNINGS.md`)
+  await a.backend.addLearning(l) // re-upload from an outbox must not duplicate
+  check((await b.learnings(repo)).filter((x) => x.id === l.id).length === 1, `${label}: re-uploading does not duplicate`)
+
+  await a.publish([session('s1', repo), session('s2', repo, 'waiting'), session('other', 'github.com/acme/elsewhere')])
+  const pb = await b.presence([repo])
+  check(pb.length === 2 && pb.every((p) => p.user === 'dana' && p.machine === 'laptop-a'), `${label}: B sees A's 2 sessions on the repo`)
+  check((await a.presence([repo])).length === 0, `${label}: A does not see its own sessions as teammates`)
+  await a.publish([session('s1', repo, 'exited'), session('s2', repo, 'waiting')])
+  const after = await b.presence([repo])
+  check(after.length === 1 && after[0].id === 's2', `${label}: an exited session disappears for B`)
+
+  const bad = machine('laptop-c', { ...badConfig, user: 'x' })
+  const err = await bad.backend.check().then(() => '', (e: Error) => e.message)
+  check(/401|403|rejected/.test(err), `${label}: a wrong token is refused (${err.slice(0, 60)})`)
+  const keep = machine('laptop-d', { ...config, user: 'kept' })
+  await keep.setConfig({ ...badConfig, user: 'x' }).catch(() => undefined)
+  check(keep.config.user === 'kept' && keep.backend.kind === config.backend, `${label}: a failed setConfig keeps the old setup`)
+}
+
+// Local backend --------------------------------------------------------------
+{
+  const t = machine('solo')
+  const l = await t.addLearning({ repo: 'local/demo', text: 'local note', session: 's', agent: 'shell' })
+  check((await t.learnings('local/demo')).some((x) => x.id === l.id), 'local: learnings round-trip')
+  await t.publish([session('s', 'local/demo')])
+  check((await t.presence(['local/demo'])).length === 0, 'local: no presence to share')
+}
+
+if (process.env.SKIP_DOCKER) {
+  console.log('\nremote backends skipped (SKIP_DOCKER)')
+} else {
+  const { execFileSync } = await import('node:child_process')
+  const compose = (...args: string[]) =>
+    execFileSync('docker', ['compose', '-f', join(import.meta.dirname, 'docker-compose.yml'), ...args], { stdio: 'pipe' })
+  compose('up', '-d', '--build', '--wait')
+  try {
+    // Self-hosted server ------------------------------------------------------
+    const server = 'http://127.0.0.1:18787'
+    await sharedBehaviour(
+      'selfhosted',
+      { backend: 'selfhosted', user: '', url: server, token: 'test-team-token-0123456789' },
+      { backend: 'selfhosted', user: '', url: server, token: 'wrong-token-0123456789' }
+    )
+
+    // Offline outbox: learnings saved while the server is unreachable upload later.
+    {
+      const repo = `github.com/acme/offline-${Date.now()}`
+      const t = machine('train', { backend: 'selfhosted', user: 'noa', url: 'http://127.0.0.1:9', token: 'test-team-token-0123456789' })
+      const l = await t.addLearning({ repo, text: 'saved offline', session: 's', agent: 'codex' })
+      check(t.status().pending === 1 && !t.status().ok, 'outbox: learning queued while offline')
+      check((await t.learnings(repo)).some((x) => x.id === l.id), 'outbox: still shown locally while offline')
+      await t.setConfig({ backend: 'selfhosted', user: 'noa', url: server, token: 'test-team-token-0123456789' })
+      check(t.status().pending === 0, 'outbox: uploaded once the server is reachable')
+      const other = machine('desk', { backend: 'selfhosted', user: 'z', url: server, token: 'test-team-token-0123456789' })
+      check((await other.learnings(repo)).some((x) => x.id === l.id), 'outbox: teammates see it after upload')
+    }
+
+    // Cloud: Supabase's REST API, served by PostgREST behind a /rest/v1 prefix like Supabase.
+    const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url')
+    const jwt = (secret: string) => {
+      const body = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ role: 'anon', iss: 'supabase' })}`
+      return `${body}.${createHmac('sha256', secret).update(body).digest('base64url')}`
+    }
+    const proxy = createServer((req, res) => {
+      const up = request(
+        { host: '127.0.0.1', port: 18788, path: req.url!.replace(/^\/rest\/v1/, ''), method: req.method, headers: req.headers },
+        (r) => {
+          res.writeHead(r.statusCode!, r.headers)
+          r.pipe(res)
+        }
+      )
+      req.pipe(up)
+    }).listen(18789)
+    try {
+      await sharedBehaviour(
+        'cloud',
+        { backend: 'cloud', user: '', url: 'http://127.0.0.1:18789', token: jwt('test-jwt-secret-at-least-32-characters-long') },
+        { backend: 'cloud', user: '', url: 'http://127.0.0.1:18789', token: jwt('not-the-project-secret-at-least-32-chars') }
+      )
+    } finally {
+      proxy.close()
+    }
+  } finally {
+    compose('down', '-v')
+  }
+}
+
+console.log(failed ? `\n${failed} failed` : '\nteam tests passed')
+process.exit(failed ? 1 : 0)

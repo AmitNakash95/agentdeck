@@ -1,0 +1,31 @@
+# Test stack for `npm run test:team`: the real team server on Postgres, and PostgREST
+# (the REST layer Supabase runs) on a second Postgres loaded with supabase/schema.sql.
+name: agentdeck-team-test
+services:
+  db:
+    image: postgres:17-alpine
+    environment: { POSTGRES_DB: agentdeck, POSTGRES_USER: agentdeck, POSTGRES_PASSWORD: test-only }
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U agentdeck"], interval: 1s, retries: 60 }
+  server:
+    build: ../../server
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      DATABASE_URL: postgres://agentdeck:test-only@db:5432/agentdeck
+      TEAM_TOKEN: test-team-token-0123456789
+    ports: ["18787:8787"]
+  clouddb:
+    image: postgres:17-alpine
+    environment: { POSTGRES_PASSWORD: test-only }
+    volumes:
+      - ./supabase-roles.sql:/docker-entrypoint-initdb.d/1-roles.sql:ro
+      - ../../supabase/schema.sql:/docker-entrypoint-initdb.d/2-schema.sql:ro
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U postgres"], interval: 1s, retries: 60 }
+  rest:
+    image: postgrest/postgrest:v12.2.3
+    depends_on: { clouddb: { condition: service_healthy } }
+    environment:
+      PGRST_DB_URI: postgres://authenticator:test-only@clouddb:5432/postgres
+      PGRST_DB_SCHEMAS: public
+      PGRST_DB_ANON_ROLE: anon
+      PGRST_JWT_SECRET: test-jwt-secret-at-least-32-characters-long
+    ports: ["18788:3000"]

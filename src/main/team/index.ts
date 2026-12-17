@@ -1,0 +1,187 @@
+import { chmodSync, existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs'
+import { hostname, userInfo } from 'node:os'
+import { join } from 'node:path'
+import type { Learning, Presence, Session, TeamConfig, TeamStatus } from '../../shared/types'
+import { AGENTS } from '../../shared/types'
+import { PRESENCE_TTL_MS, type TeamBackend } from './backend'
+import { CloudBackend } from './cloud'
+import { LocalBackend } from './local'
+import { SelfHostedBackend } from './selfhosted'
+
+export function makeBackend(config: TeamConfig, home: string): TeamBackend {
+  if (config.backend === 'local') return new LocalBackend(home)
+  if (!config.url || !config.token) throw new Error('A URL and a token are required')
+  return config.backend === 'selfhosted'
+    ? new SelfHostedBackend(config.url, config.token)
+    : new CloudBackend(config.url, config.token)
+}
+
+/**
+ * The team layer: picks the backend from ~/.agentdeck/config.json, keeps learnings that could not be
+ * uploaded in an outbox until the backend is back, and publishes this machine's running sessions.
+ */
+export class Team {
+  config: TeamConfig
+  backend: TeamBackend
+  readonly machine = process.env.AGENTDECK_MACHINE || hostname()
+  private configFile: string
+  private outboxFile: string
+  private cacheDir: string
+  private lastError: string | undefined
+  private published = new Set<string>()
+
+  constructor(private home: string) {
+    this.configFile = join(home, 'config.json')
+    this.outboxFile = join(home, 'team', 'outbox.json')
+    this.cacheDir = join(home, 'team', 'cache')
+    mkdirSync(this.cacheDir, { recursive: true })
+    this.config = this.readConfig()
+    try {
+      this.backend = makeBackend(this.config, home)
+    } catch (e) {
+      this.lastError = (e as Error).message
+      this.backend = new LocalBackend(home)
+    }
+  }
+
+  private readConfig(): TeamConfig {
+    try {
+      return JSON.parse(readFileSync(this.configFile, 'utf8')) as TeamConfig
+    } catch {
+      return { backend: 'local', user: userInfo().username }
+    }
+  }
+
+  /** Checks the new backend first, so a typo never replaces a working setup. */
+  async setConfig(config: TeamConfig): Promise<TeamStatus> {
+    const backend = makeBackend(config, this.home)
+    await backend.check()
+    const old = this.backend
+    this.config = config
+    this.backend = backend
+    writeFileSync(this.configFile, JSON.stringify(config, null, 2))
+    chmodSync(this.configFile, 0o600) // holds the token
+    this.lastError = undefined
+    if (old.kind !== backend.kind) this.published.clear()
+    await this.flush()
+    return this.status()
+  }
+
+  status(): TeamStatus {
+    return { backend: this.backend.kind, ok: !this.lastError, error: this.lastError, pending: this.outbox().length }
+  }
+
+  private async attempt<T>(fn: () => Promise<T>): Promise<T> {
+    try {
+      const out = await fn()
+      this.lastError = undefined
+      return out
+    } catch (e) {
+      this.lastError = (e as Error).message
+      throw e
+    }
+  }
+
+  // Learnings ---------------------------------------------------------------
+
+  private outbox(): Learning[] {
+    try {
+      return JSON.parse(readFileSync(this.outboxFile, 'utf8')) as Learning[]
+    } catch {
+      return []
+    }
+  }
+
+  private setOutbox(items: Learning[]): void {
+    writeFileSync(this.outboxFile, JSON.stringify(items, null, 2))
+  }
+
+  async addLearning(input: Omit<Learning, 'id' | 'createdAt' | 'author'>): Promise<Learning> {
+    const learning: Learning = {
+      ...input,
+      id: crypto.randomUUID(),
+      author: this.config.user,
+      createdAt: new Date().toISOString()
+    }
+    try {
+      await this.attempt(() => this.backend.addLearning(learning))
+    } catch {
+      this.setOutbox([...this.outbox(), learning])
+    }
+    return learning
+  }
+
+  /** Uploads learnings saved while offline. Returns how many are still waiting. */
+  async flush(): Promise<number> {
+    const queued = this.outbox()
+    const left: Learning[] = []
+    for (const l of queued) {
+      try {
+        await this.attempt(() => this.backend.addLearning(l))
+      } catch {
+        left.push(l)
+      }
+    }
+    if (queued.length !== left.length) this.setOutbox(left)
+    return left.length
+  }
+
+  /** Team learnings for a repo, plus any still waiting in the outbox. Falls back to the last copy fetched. */
+  async learnings(repo: string): Promise<Learning[]> {
+    const cache = join(this.cacheDir, repo.replace(/[^a-zA-Z0-9]+/g, '-') + '.json')
+    let remote: Learning[]
+    try {
+      remote = await this.attempt(() => this.backend.listLearnings(repo))
+      writeFileSync(cache, JSON.stringify(remote))
+    } catch {
+      remote = existsSync(cache) ? (JSON.parse(readFileSync(cache, 'utf8')) as Learning[]) : []
+    }
+    const ids = new Set(remote.map((l) => l.id))
+    const pending = this.outbox().filter((l) => l.repo === repo && !ids.has(l.id))
+    return [...remote, ...pending].sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+  }
+
+  static readonly MARKER = '<!-- managed by AgentDeck: edit with "Save learning" -->'
+
+  /** The LEARNINGS.md every session reads. */
+  static render(repo: string, learnings: Learning[]): string {
+    const lines = learnings.map(
+      (l) => `- ${l.createdAt.slice(0, 10)} ${l.author} (${l.session}, ${AGENTS[l.agent]?.label ?? l.agent}): ${l.text.trim()}`
+    )
+    return `${Team.MARKER}\n# Learnings for ${repo}\n\nLessons from earlier agent sessions by the whole team. Read before starting work.\n\n${lines.join('\n')}\n`
+  }
+
+  // Presence ----------------------------------------------------------------
+
+  /** Publishes this machine's running sessions and withdraws the ones that stopped. Best effort. */
+  async publish(sessions: Session[]): Promise<void> {
+    const now = new Date().toISOString()
+    const live = sessions.filter((s) => s.status !== 'exited')
+    const rows: Presence[] = live.map((s) => ({
+      id: s.id,
+      repo: s.repoKey,
+      user: this.config.user,
+      machine: this.machine,
+      title: s.title,
+      branch: s.branch,
+      agent: s.agent,
+      status: s.status,
+      updatedAt: now
+    }))
+    const liveIds = new Set(live.map((s) => s.id))
+    const gone = [...this.published].filter((id) => !liveIds.has(id))
+    await this.attempt(async () => {
+      await this.backend.upsertPresence(rows)
+      await this.backend.removePresence(gone)
+    }).catch(() => undefined)
+    for (const id of gone) this.published.delete(id)
+    for (const id of liveIds) this.published.add(id)
+  }
+
+  /** Teammates' sessions on the given repos, excluding this machine's. */
+  async presence(repos: string[]): Promise<Presence[]> {
+    const since = new Date(Date.now() - PRESENCE_TTL_MS).toISOString()
+    const rows = await this.attempt(() => this.backend.listPresence(repos, since)).catch(() => [] as Presence[])
+    return rows.filter((p) => p.machine !== this.machine)
+  }
+}

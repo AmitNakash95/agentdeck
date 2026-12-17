@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { AGENTS, type AgentId, type DiffResult, type Session } from '../../shared/types'
+import { AGENTS, type AgentId, type DiffResult, type Presence, type Session, type TeamConfig, type TeamStatus } from '../../shared/types'
 import { disposeTerminal, getTerminal } from './terminals'
 
 const RECENT_KEY = 'agentdeck.recentRepos'
@@ -7,11 +7,30 @@ const recentRepos = (): string[] => JSON.parse(localStorage.getItem(RECENT_KEY) 
 const rememberRepo = (repo: string) =>
   localStorage.setItem(RECENT_KEY, JSON.stringify([repo, ...recentRepos().filter((r) => r !== repo)].slice(0, 8)))
 const repoName = (path: string) => path.split('/').pop() ?? path
+const BACKEND_LABEL: Record<TeamConfig['backend'], string> = {
+  local: 'Local only',
+  selfhosted: 'Team server',
+  cloud: 'Cloud (Supabase)'
+}
 
 export function App() {
   const [sessions, setSessions] = useState<Session[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
   const [showNew, setShowNew] = useState(false)
+  const [showTeam, setShowTeam] = useState(false)
+  const [teamStatus, setTeamStatus] = useState<TeamStatus | null>(null)
+  const [teammates, setTeammates] = useState<Presence[]>([])
+
+  // Team status and teammates' sessions, refreshed every 10 seconds.
+  useEffect(() => {
+    const load = () => {
+      void window.api.teamStatus().then(setTeamStatus)
+      void window.api.teamPresence().then(setTeammates)
+    }
+    load()
+    const t = setInterval(load, 10_000)
+    return () => clearInterval(t)
+  }, [showTeam])
 
   useEffect(() => {
     void window.api.listSessions().then((list) => {
@@ -76,6 +95,25 @@ export function App() {
           </div>
         ))}
         {sessions.length === 0 && <p className="muted">No sessions yet.</p>}
+        {teammates.length > 0 && (
+          <div className="group">
+            <div className="group-title">Team</div>
+            {teammates.map((p) => (
+              <div key={p.id} className="session teammate" title={`${p.repo} · ${p.branch} · ${p.machine}`}>
+                <span className={`dot ${p.status}`} />
+                <span className="session-title">{p.title}</span>
+                <span className="agent">{p.user}</span>
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="spacer" />
+        <button className="team-status" onClick={() => setShowTeam(true)} title={teamStatus?.error ?? 'Team settings'}>
+          <span className={`dot ${teamStatus?.ok === false ? 'exited' : 'running'}`} />
+          {teamStatus ? BACKEND_LABEL[teamStatus.backend] : 'Team'}
+          {teamStatus?.ok === false && <span className="warn"> · offline</span>}
+          {!!teamStatus?.pending && <span className="muted"> · {teamStatus.pending} to upload</span>}
+        </button>
       </aside>
       <main className="main">
         {active ? (
@@ -95,6 +133,7 @@ export function App() {
           </div>
         )}
       </main>
+      {showTeam && <TeamSettings onClose={() => setShowTeam(false)} />}
       {showNew && (
         <NewSession
           onClose={() => setShowNew(false)}
@@ -325,6 +364,83 @@ function NewSession({ onClose, onCreated }: { onClose: () => void; onCreated: (s
         <div className="row end">
           <button type="button" onClick={onClose}>Cancel</button>
           <button className="primary" disabled={!repo || !base || busy || (installed !== null && !installed[agent])}>{busy ? 'Creating…' : 'Create'}</button>
+        </div>
+      </form>
+    </div>
+  )
+}
+
+function TeamSettings({ onClose }: { onClose: () => void }) {
+  const [config, setConfig] = useState<TeamConfig | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => void window.api.getTeamConfig().then(setConfig), [])
+  if (!config) return null
+  const set = (patch: Partial<TeamConfig>) => setConfig({ ...config, ...patch })
+  const remote = config.backend !== 'local'
+
+  const save = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      await window.api.setTeamConfig(config)
+      onClose()
+    } catch (e) {
+      // Electron prefixes IPC errors with the channel name.
+      setError((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="modal-bg" onClick={onClose}>
+      <form
+        className="modal"
+        onClick={(e) => e.stopPropagation()}
+        onSubmit={(e) => {
+          e.preventDefault()
+          void save()
+        }}
+      >
+        <h2>Team</h2>
+        <p className="muted">
+          Share learnings and see who is working on what. Code and worktrees stay on each machine and sync through git.
+        </p>
+        <label>Where team data lives</label>
+        <div className="row">
+          {(Object.keys(BACKEND_LABEL) as TeamConfig['backend'][]).map((b) => (
+            <button type="button" key={b} className={config.backend === b ? 'on' : ''} onClick={() => set({ backend: b })}>
+              {BACKEND_LABEL[b]}
+            </button>
+          ))}
+        </div>
+        <p className="muted small">
+          {config.backend === 'local' && 'Everything stays on this computer. Nothing is shared.'}
+          {config.backend === 'selfhosted' &&
+            'Your own AgentDeck server (server/ in this repo, docker compose up) on an office machine or VM. Data never leaves your infrastructure.'}
+          {config.backend === 'cloud' &&
+            'A Supabase project (free tier works). Run supabase/schema.sql in its SQL editor first. Learnings and session titles are stored there.'}
+        </p>
+        <label>Your name</label>
+        <input value={config.user} onChange={(e) => set({ user: e.target.value })} />
+        {remote && (
+          <>
+            <label>{config.backend === 'cloud' ? 'Project URL' : 'Server URL'}</label>
+            <input
+              value={config.url ?? ''}
+              onChange={(e) => set({ url: e.target.value })}
+              placeholder={config.backend === 'cloud' ? 'https://xyzcompany.supabase.co' : 'http://agentdeck.office.lan:8787'}
+            />
+            <label>{config.backend === 'cloud' ? 'API key' : 'Team token'}</label>
+            <input type="password" value={config.token ?? ''} onChange={(e) => set({ token: e.target.value })} />
+          </>
+        )}
+        {error && <div className="error">{error}</div>}
+        <div className="row end">
+          <button type="button" onClick={onClose}>Cancel</button>
+          <button className="primary" disabled={busy || !config.user.trim() || (remote && (!config.url || !config.token))}>
+            {busy ? 'Connecting…' : 'Test and save'}
+          </button>
         </div>
       </form>
     </div>

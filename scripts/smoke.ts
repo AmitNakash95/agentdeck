@@ -25,7 +25,8 @@ function check(cond: unknown, msg: string) {
 }
 
 const { SessionManager } = await import('../src/main/sessions')
-const m = new SessionManager()
+const { Team } = await import('../src/main/team')
+const m = new SessionManager(new Team(process.env.AGENTDECK_HOME!))
 const s = await m.create({ repo, agent: 'shell', title: 'Smoke test' })
 check(existsSync(s.worktree), 'worktree created')
 check(sh(['branch', '--list', s.branch]).includes(s.branch), `branch ${s.branch} exists`)
@@ -46,7 +47,7 @@ execFileSync('git', ['-C', s.worktree, 'config', 'user.name', 't'])
 const c = await m.commit(s.id, 'smoke commit')
 check(c.includes('smoke commit'), `committed: ${c}`)
 
-const file = m.addLearning(s.id, 'Tests live in scripts/')
+const file = await m.addLearning(s.id, 'Tests live in scripts/')
 check(readFileSync(file, 'utf8').includes('Tests live in scripts/'), 'learning saved')
 
 // A missing agent ends the session with a clear message instead of a shell error.

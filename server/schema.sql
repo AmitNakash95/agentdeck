@@ -1,0 +1,24 @@
+-- AgentDeck team server schema. Applied automatically at startup; safe to run again.
+create table if not exists learnings (
+  id          uuid primary key,
+  repo        text not null,
+  text        text not null check (length(text) <= 4000),
+  author      text not null,
+  session     text not null,
+  agent       text not null,
+  created_at  timestamptz not null
+);
+create index if not exists learnings_repo on learnings (repo, created_at);
+
+create table if not exists presence (
+  id          text primary key,
+  repo        text not null,
+  user_name   text not null,
+  machine     text not null,
+  title       text not null,
+  branch      text not null,
+  agent       text not null,
+  status      text not null,
+  updated_at  timestamptz not null
+);
+create index if not exists presence_repo on presence (repo, updated_at);

@@ -70,3 +70,9 @@ kbd { font-size: 11px; opacity: 0.6; margin-inline-start: 6px; }
 .modal { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px; width: 520px; display: flex; flex-direction: column; gap: 6px; }
 .modal h2 { margin: 0 0 6px; font-size: 16px; }
 .modal label { color: var(--muted); font-size: 12px; margin-top: 6px; }
+
+.spacer { flex: 1; }
+.team-status { display: flex; align-items: center; gap: 8px; background: transparent; text-align: start; }
+.team-status .warn { color: var(--amber); }
+.teammate { cursor: default; opacity: 0.85; }
+.small { font-size: 12px; margin: 2px 0 0; }

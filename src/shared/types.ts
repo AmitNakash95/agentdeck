@@ -17,6 +17,8 @@ export interface Session {
   repo: string
   branch: string
   baseBranch: string
+  /** Stable id for the repo across machines: the normalized origin URL, else the folder name. */
+  repoKey: string
   worktree: string
   createdAt: number
   status: SessionStatus
@@ -53,6 +55,57 @@ export interface Api {
   archive(id: string, deleteBranch: boolean): Promise<void>
   addLearning(id: string, text: string): Promise<string>
   openInEditor(id: string): Promise<void>
+  getTeamConfig(): Promise<TeamConfig>
+  /** Saves the config after checking that the backend answers; rejects with the reason when it does not. */
+  setTeamConfig(config: TeamConfig): Promise<TeamStatus>
+  teamStatus(): Promise<TeamStatus>
+  /** Teammates' running sessions (not this machine's), freshest first. */
+  teamPresence(): Promise<Presence[]>
+  learnings(id: string): Promise<Learning[]>
   onData(cb: (id: string, data: string) => void): () => void
   onSessions(cb: (sessions: Session[]) => void): () => void
+}
+
+/** Where team data (learnings, presence) lives. Code and worktrees always stay local and sync through git. */
+export type BackendKind = 'local' | 'selfhosted' | 'cloud'
+
+export interface TeamConfig {
+  backend: BackendKind
+  /** Your name as teammates see it. */
+  user: string
+  /** selfhosted: the AgentDeck server URL. cloud: the Supabase project URL. */
+  url?: string
+  /** selfhosted: the team token. cloud: the Supabase API key. */
+  token?: string
+}
+
+export interface Learning {
+  id: string
+  repo: string
+  text: string
+  author: string
+  session: string
+  agent: AgentId
+  createdAt: string
+}
+
+/** One running session, published so teammates see who is working on what. */
+export interface Presence {
+  id: string
+  repo: string
+  user: string
+  machine: string
+  title: string
+  branch: string
+  agent: AgentId
+  status: SessionStatus
+  updatedAt: string
+}
+
+export interface TeamStatus {
+  backend: BackendKind
+  ok: boolean
+  error?: string
+  /** Learnings saved while the backend was unreachable, waiting to upload. */
+  pending: number
 }

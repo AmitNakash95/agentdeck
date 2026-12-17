@@ -1,0 +1,30 @@
+# Run the AgentDeck team server on any machine with Docker:
+#   cp .env.example .env   # set TEAM_TOKEN and POSTGRES_PASSWORD
+#   docker compose up -d
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: agentdeck
+      POSTGRES_USER: agentdeck
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agentdeck"]
+      interval: 2s
+      retries: 30
+  server:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      DATABASE_URL: postgres://agentdeck:${POSTGRES_PASSWORD}@db:5432/agentdeck
+      TEAM_TOKEN: ${TEAM_TOKEN:?set TEAM_TOKEN in .env}
+      PORT: 8787
+    ports:
+      - "${PORT:-8787}:8787"
+volumes:
+  db:
