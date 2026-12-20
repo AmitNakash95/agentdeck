@@ -138,6 +138,7 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 **Sessions**
 - Each session gets its own git worktree and branch (`agent/<task>-<id>` under `~/.agentdeck/worktrees`) in a real terminal (xterm.js + node-pty).
 - Live status (working, waiting for you, done) in the sidebar, the menu bar or tray, and desktop notifications. Click any of them to jump to the session.
+- **Session metrics** under each session: how long it has run, time working, time spent waiting for you (and how often it asked), prompts and tool calls, tokens with the share served from cache, how full its context is, the model, and lines changed. Read from the agent's own transcript on your computer (Claude Code and Codex); nothing leaves it.
 - A **Changes** tab shows commits, edits and new files since the branch began; commit in one click.
 - **Resume** after a restart (`claude --continue`, `codex resume --last`); **Archive** removes the worktree and, if you want, the branch.
 - The task is optional, and you can **rename** a session any time: double-click its name (its branch keeps its own).
@@ -195,6 +196,7 @@ npm run dist           # unsigned, unpacked app for this OS in dist/
 | Electron main: window, IPC, notifications | `src/main/index.ts` |
 | Settings, login item, menu bar / tray, app menu | `src/main/settings.ts`, `src/main/tray.ts`, `src/main/menu.ts` |
 | Sessions: worktrees, PTYs, status, resume | `src/main/sessions.ts` |
+| Session metrics: time per state, tokens, context | `src/main/metrics.ts`, `src/renderer/src/SessionStats.tsx` |
 | Git helpers: worktree, diff since base, commit | `src/main/git.ts` |
 | State in `~/.agentdeck/state.json` | `src/main/store.ts` |
 | Teams registry, storage backends, invites, outbox, presence, SSH tunnel | `src/main/team/` |

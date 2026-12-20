@@ -112,6 +112,15 @@ export class SessionManager extends EventEmitter {
   private changed(): void {
     for (const s of this.sessions) {
       if (this.lastStatus.get(s.id) !== s.status) {
+        // Add the stretch that just ended to its state's total.
+        const was = this.lastStatus.get(s.id)
+        if (was && s.statusSince) {
+          const t = (s.timing ??= { working: 0, waiting: 0, waits: 0 })
+          const spent = Math.max(0, Date.now() - s.statusSince)
+          if (was === 'running') t.working += spent
+          if (was === 'waiting') t.waiting += spent
+        }
+        if (was && s.status === 'waiting') (s.timing ??= { working: 0, waiting: 0, waits: 0 }).waits++
         if (this.lastStatus.has(s.id) || !s.statusSince) s.statusSince = Date.now()
         this.lastStatus.set(s.id, s.status)
       }

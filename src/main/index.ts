@@ -1,6 +1,7 @@
 import { join } from 'node:path'
 import { BrowserWindow, Notification, app, clipboard, dialog, ipcMain, safeStorage, shell, nativeTheme } from 'electron'
 import type { AppCommand, LoginSupport, NewSessionInput, Session, Settings, ToolDraft, ToolImportChoice } from '../shared/types'
+import { sessionMetrics } from './metrics'
 import { LinearClient, LinearKeys, status as linearStatus, ticketPrompt } from './linear'
 import { ZOOM, linuxAutostart, loadSettings, sanitize, saveSettings } from './settings'
 import { AppTray } from './tray'
@@ -361,6 +362,10 @@ ipcMain.handle('linear:search', (_e, query: string) => {
   return new LinearClient(key).search(String(query ?? '').slice(0, 200))
 })
 ipcMain.handle('sessions:restart', (_e, id: string) => sessions.restart(id))
+ipcMain.handle('sessions:metrics', (_e, id: string) => {
+  const s = sessions.list().find((x) => x.id === id)
+  return s ? sessionMetrics(s) : null
+})
 ipcMain.handle('sessions:rename', (_e, id: string, title: string) => sessions.rename(id, title))
 ipcMain.handle('sessions:backlog', (_e, id: string) => sessions.backlog(id))
 ipcMain.handle('sessions:diff', (_e, id: string) => sessions.diff(id))

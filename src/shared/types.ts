@@ -29,8 +29,30 @@ export interface Session {
   teamId?: string
   /** When the status last changed (ms), e.g. how long a session has been waiting for you. */
   statusSince?: number
+  /** Time spent in each state so far (ms), not counting the current stretch since statusSince. */
+  timing?: SessionTiming
   /** The Linear ticket this session works on. */
   ticket?: { identifier: string; title: string; url: string }
+}
+
+export interface SessionTiming {
+  working: number
+  waiting: number
+  /** How many times it stopped to wait for you. */
+  waits: number
+}
+
+/** What the agent did, from its own transcript (Claude Code and Codex). */
+export interface SessionMetrics {
+  agent: AgentId
+  /** Messages you sent it. */
+  turns: number
+  toolCalls: number
+  tokens: { input: number; output: number; cacheRead: number; cacheWrite: number }
+  /** Tokens in its context at the last reply. */
+  context: number
+  contextWindow?: number
+  model?: string
 }
 
 /** A Linear ticket, as New session lists it. */
@@ -279,6 +301,8 @@ export interface Api {
   commit(id: string, message: string): Promise<string>
   archive(id: string, deleteBranch: boolean): Promise<void>
   addLearning(id: string, text: string): Promise<string>
+  /** Turns, tool calls and tokens from the agent's transcript; null for agents without one. */
+  sessionMetrics(id: string): Promise<SessionMetrics | null>
   /** A new name; the branch keeps its own. */
   renameSession(id: string, title: string): Promise<Session>
   openInEditor(id: string): Promise<void>

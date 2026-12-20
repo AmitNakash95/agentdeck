@@ -3,6 +3,7 @@ import { AGENTS, type AgentId, type DiffResult, type LinearIssue, type Presence,
 import { disposeTerminal, getTerminal, setTerminalTheme } from './terminals'
 import { Dashboard } from './Dashboard'
 import { TicketPicker } from './Linear'
+import { SessionStats } from './SessionStats'
 import { Icon, type IconName } from './Icon'
 import { ToolsPanel } from './Tools'
 import { TeamDialog } from './TeamDialog'
@@ -426,6 +427,7 @@ function SessionView({ session, onArchived }: { session: Session; onArchived: ()
           <Act icon="archive" label="Archive" className="danger" onClick={archive} />
         </div>
       </header>
+      <SessionStats session={session} />
       {error && <div className="error" onClick={() => setError('')}>{error}</div>}
       <TerminalPane id={session.id} visible={tab === 'terminal'} />
       {tab === 'changes' && <Changes session={session} onError={setError} />}

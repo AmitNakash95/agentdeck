@@ -32,6 +32,7 @@ const api: Api = {
   commit: (id, message) => ipcRenderer.invoke('sessions:commit', id, message),
   archive: (id, deleteBranch) => ipcRenderer.invoke('sessions:archive', id, deleteBranch),
   addLearning: (id, text) => ipcRenderer.invoke('sessions:learning', id, text),
+  sessionMetrics: (id) => ipcRenderer.invoke('sessions:metrics', id),
   renameSession: (id, title) => ipcRenderer.invoke('sessions:rename', id, title),
   openInEditor: (id) => ipcRenderer.invoke('sessions:open', id),
   onData: (cb) => {

@@ -17,6 +17,8 @@ First public release.
   reduced motion, increased contrast, always-visible focus rings.
 - Linear: start a session from one of your tickets; the agent gets the ticket as its first message, and the ticket
   can move to In Progress. The API key is kept encrypted by the system keychain.
+- Session metrics: duration, time working and waiting for you, prompts, tool calls, tokens (cached share), context
+  and lines changed, under each session.
 - Rename sessions (double-click the name); the task is optional when you create one.
 - One line-icon set across the app; the session header fits narrow windows (buttons shrink to icons).
 - Backups and imports include your tools (scripts shown, each added only if you tick it) and dismissed ideas.
