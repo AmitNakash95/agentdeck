@@ -4,11 +4,12 @@ import { agentAvailability } from './agents'
 import { listBranches } from './git'
 import { SessionManager } from './sessions'
 import { HOME } from './store'
-import { Team } from './team'
+import { Teams } from './team/registry'
 import { prerequisites, startLocalServer } from './team/setup'
 
 let win: BrowserWindow | null = null
-const sessions = new SessionManager(new Team(HOME))
+const teams = new Teams(HOME)
+const sessions = new SessionManager(teams)
 
 function createWindow(): void {
   // AgentDeck is a dark app: keep native controls (scrollbars, menus, dialogs) dark even in light mode.
@@ -64,30 +65,28 @@ sessions.on('attention', (s: { title: string }, why: 'waiting' | 'exited') => {
 
 ipcMain.handle('sessions:list', () => sessions.list())
 ipcMain.handle('agents', () => agentAvailability())
-ipcMain.handle('team:config', () => sessions.team.config)
-ipcMain.handle('team:setConfig', async (_e, config) => {
-  const status = await sessions.team.setConfig(config)
+/** After any change to the set of teams: sync, and rebuild every session's LEARNINGS.md. */
+async function teamsChanged() {
+  sessions.reassignOrphans()
   await sessions.syncTeam()
-  return status
-})
-ipcMain.handle('team:status', () => sessions.team.status())
-ipcMain.handle('team:join', async (_e, code: string, user: string) => {
-  const status = await sessions.team.join(code, user)
-  await sessions.syncTeam()
-  return status
-})
-ipcMain.handle('team:info', () => sessions.team.info().catch(() => null))
-ipcMain.handle('team:members', () => sessions.team.members())
-ipcMain.handle('team:invite', (_e, name: string) => sessions.team.invite(name))
-ipcMain.handle('team:revoke', (_e, id: string) => sessions.team.revoke(id))
-ipcMain.handle('team:shareCode', () => sessions.team.shareCode())
+  await sessions.refreshAllLearnings()
+  return teams.view()
+}
+ipcMain.handle('team:list', () => teams.view())
+ipcMain.handle('team:add', async (_e, config) => (await teams.add(config), teamsChanged()))
+ipcMain.handle('team:join', async (_e, code: string, user: string) => (await teams.join(code, user), teamsChanged()))
+ipcMain.handle('team:leave', (_e, id: string) => (teams.leave(id), teamsChanged()))
+ipcMain.handle('team:info', (_e, id: string) => teams.get(id).info().catch(() => null))
+ipcMain.handle('team:members', (_e, id: string) => teams.get(id).members())
+ipcMain.handle('team:invite', (_e, id: string, name: string) => teams.get(id).invite(name))
+ipcMain.handle('team:revoke', (_e, id: string, memberId: string) => teams.get(id).revoke(memberId))
+ipcMain.handle('team:shareCode', (_e, id: string) => teams.get(id).shareCode())
 ipcMain.handle('team:prereqs', () => prerequisites())
 ipcMain.handle('app:projectDir', () => app.getAppPath())
 ipcMain.handle('team:setupLocal', async (_e, teamName: string, user: string) => {
   const { url, token } = await startLocalServer(app.getAppPath(), teamName)
-  const status = await sessions.team.setConfig({ backend: 'selfhosted', url, token, user, team: teamName })
-  await sessions.syncTeam()
-  return status
+  await teams.add({ backend: 'selfhosted', url, token, user, team: teamName })
+  return teamsChanged()
 })
 ipcMain.handle('team:presence', () => sessions.teamPresence())
 ipcMain.handle('sessions:learnings', (_e, id: string) => sessions.learnings(id))
@@ -115,6 +114,6 @@ app.on('window-all-closed', () => process.platform !== 'darwin' && app.quit())
 app.on('before-quit', () => {
   // Withdraw this machine's sessions from the team view right away instead of waiting for them to go stale.
   for (const s of sessions.list()) s.status = 'exited'
-  void sessions.team.publish(sessions.list())
+  void teams.publish(sessions.list())
   sessions.dispose()
 })

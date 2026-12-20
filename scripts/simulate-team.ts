@@ -46,9 +46,10 @@ execFileSync('git', ['-C', omerClone, 'remote', 'add', 'origin', `https://github
 
 const dana = machine('dana-laptop', 'Dana')
 process.env.AGENTDECK_MACHINE = 'omer-laptop'
-const omerTeam = new Team(process.env.AGENTDECK_HOME)
-await omerTeam.setConfig({ backend: 'selfhosted', user: 'Omer', url, token })
-const omer = new SessionManager(omerTeam)
+const { Teams } = await import('../src/main/team/registry')
+const omerTeams = new Teams(process.env.AGENTDECK_HOME!)
+const omerTeam = await omerTeams.add({ backend: 'selfhosted', user: 'Omer', url, token, team: 'Simulation' })
+const omer = new SessionManager(omerTeams)
 
 // 1. Same repo recognised across machines.
 const repo = normalizeRemote(danaRemote)
@@ -59,7 +60,7 @@ check('Same repo on every machine', repo === omerKey, `${danaRemote} and https:/
 await dana.publish([
   { id: 'dana-1', title: 'Fix checkout rounding bug', agent: 'claude', repo: '/dana/shop', repoKey: repo, branch: 'agent/fix-checkout', baseBranch: 'main', worktree: '/dana/wt', createdAt: 0, status: 'running' }
 ])
-await omer.create({ repo: omerClone, agent: 'shell', title: 'Warm-up' }) // Omer has a session on the repo, so he watches it
+await omer.create({ repo: omerClone, agent: 'shell', title: 'Warm-up', teamId: omerTeam.id }) // Omer has a session on the repo, so he watches it
 const seen = await omer.teamPresence()
 const d = seen.find((p) => p.id === 'dana-1')
 check('See who is working on what', d?.user === 'Dana', d ? `Omer sees "${d.title}" by ${d.user} on ${d.machine} (${d.status})` : 'not visible')
@@ -67,7 +68,7 @@ check('See who is working on what', d?.user === 'Dana', d ? `Omer sees "${d.titl
 // 3. Dana's lesson reaches Omer's next agent, with no commit or copy step.
 const lesson = 'Integration tests need `make db-up` first; without it they fail with ECONNREFUSED.'
 await dana.addLearning({ repo, text: lesson, session: 'Fix checkout rounding bug', agent: 'claude' })
-const s = await omer.create({ repo: omerClone, agent: 'shell', title: 'Add coupon codes' })
+const s = await omer.create({ repo: omerClone, agent: 'shell', title: 'Add coupon codes', teamId: omerTeam.id })
 const file = readFileSync(join(s.worktree, '.agentdeck', 'LEARNINGS.md'), 'utf8')
 check('Lessons reach every new session', file.includes(lesson) && file.includes('Dana'), `in Omer's worktree .agentdeck/LEARNINGS.md: "${lesson.slice(0, 40)}…"`)
 omer.write(s.id, 'grep -c "make db-up" .agentdeck/LEARNINGS.md\r')
@@ -93,7 +94,7 @@ check('Only people with the team token', /401|rejected/.test(refused), refused)
 
 // 6. Finished sessions leave the team view.
 for (const x of omer.list()) await omer.archive(x.id, true)
-await omerTeam.publish(omer.list())
+await omerTeams.publish(omer.list())
 await wait(300)
 const after = await noa.presence([repo])
 check('Stopped sessions disappear', after.length === 1 && after[0].id === 'dana-1', `${after.length} session(s) still listed (Dana's is still running)`)

@@ -25,6 +25,8 @@ export interface Session {
   exitCode?: number
   /** The agent process has started at least once, so its CLI may have a conversation to resume. */
   ran?: boolean
+  /** The team this session shares learnings and presence with ('personal' = only this computer). */
+  teamId?: string
 }
 
 export interface NewSessionInput {
@@ -32,6 +34,8 @@ export interface NewSessionInput {
   agent: AgentId
   title: string
   baseBranch?: string
+  /** Defaults to the team this repo was last used with. */
+  teamId?: string
 }
 
 export interface DiffResult {
@@ -55,23 +59,25 @@ export interface Api {
   archive(id: string, deleteBranch: boolean): Promise<void>
   addLearning(id: string, text: string): Promise<string>
   openInEditor(id: string): Promise<void>
-  getTeamConfig(): Promise<TeamConfig>
-  /** Saves the config after checking that the backend answers; rejects with the reason when it does not. */
-  setTeamConfig(config: TeamConfig): Promise<TeamStatus>
-  teamStatus(): Promise<TeamStatus>
-  /** Joins a team from an invite code (adk1_...). */
-  joinTeam(code: string, user: string): Promise<TeamStatus>
-  /** Your role and the team's name; null on local or when the backend has no members (Supabase). */
-  teamInfo(): Promise<TeamInfo | null>
-  members(): Promise<Member[]>
+  /** Every team you are in, with each one's connection status. */
+  teams(): Promise<TeamsView>
+  /** Adds a team from a URL and token (checked first; rejects with the reason when it does not answer). */
+  addTeam(config: TeamConfig): Promise<TeamsView>
+  /** Joins a team from an invite code (adk1_...). Joining the same server again updates that team. */
+  joinTeam(code: string, user: string): Promise<TeamsView>
+  /** Leaves a team on this computer. Its sessions keep running and move to Personal. */
+  leaveTeam(teamId: string): Promise<TeamsView>
+  /** Your role and the team's name; null for Personal and for Supabase teams. */
+  teamInfo(teamId: string): Promise<TeamInfo | null>
+  members(teamId: string): Promise<Member[]>
   /** Creates a member and returns their invite code (shown once). */
-  inviteMember(name: string): Promise<string>
-  revokeMember(id: string): Promise<void>
+  inviteMember(teamId: string, name: string): Promise<string>
+  revokeMember(teamId: string, memberId: string): Promise<void>
   /** Invite code for a Supabase team (the shared key). */
-  shareCode(): Promise<string>
+  shareCode(teamId: string): Promise<string>
   prerequisites(): Promise<Prerequisites>
-  /** Starts the team server on this computer with Docker and connects to it as admin. */
-  setupLocalServer(teamName: string, user: string): Promise<TeamStatus>
+  /** Starts the team server on this computer with Docker and adds it as a team you admin. */
+  setupLocalServer(teamName: string, user: string): Promise<TeamsView>
   /** Absolute path of the project, for showing copyable deploy commands. */
   projectDir(): Promise<string>
   /** Teammates' running sessions (not this machine's), freshest first. */
@@ -94,6 +100,19 @@ export interface TeamConfig {
   token?: string
   /** The team's display name, from the server or the invite. */
   team?: string
+}
+
+export interface TeamSummary extends TeamStatus {
+  id: string
+  name: string
+  /** Your name in this team. */
+  user: string
+}
+
+/** Every team you are in. 'personal' (this computer only) is always first. */
+export interface TeamsView {
+  user: string
+  teams: TeamSummary[]
 }
 
 export interface TeamInfo {
@@ -134,6 +153,8 @@ export interface Presence {
   agent: AgentId
   status: SessionStatus
   updatedAt: string
+  /** Set on this side: which of your teams this teammate is in. */
+  teamId?: string
 }
 
 export interface TeamStatus {

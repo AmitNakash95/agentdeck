@@ -3,7 +3,7 @@
 // Run with `npm run test:team` (needs Docker). Remote backends are skipped with SKIP_DOCKER=1.
 import { createServer, request } from 'node:http'
 import { createHmac } from 'node:crypto'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Session, TeamConfig } from '../../src/shared/types'
@@ -15,6 +15,8 @@ function check(cond: unknown, msg: string) {
   console.log(cond ? 'ok  ' : 'FAIL', msg)
   if (!cond) failed++
 }
+const encodeInviteFor = (c: { backend: string; url: string; token: string; team?: string }) =>
+  'adk1_' + Buffer.from(JSON.stringify({ u: c.url, t: c.token, k: c.backend, n: c.team })).toString('base64url')
 const tmp = mkdtempSync(join(tmpdir(), 'agentdeck-team-'))
 let n = 0
 /** A Team as if on its own machine, with its own ~/.agentdeck. */
@@ -177,6 +179,59 @@ if (process.env.SKIP_DOCKER) {
         { backend: 'cloud', user: '', url: 'http://127.0.0.1:18789', token: jwt('test-jwt-secret-at-least-32-characters-long') },
         { backend: 'cloud', user: '', url: 'http://127.0.0.1:18789', token: jwt('not-the-project-secret-at-least-32-chars') }
       )
+
+      // Several teams on one machine: a team server and a Supabase project, sharing one repo.
+      {
+        const { Teams, PERSONAL } = await import('../../src/main/team/registry')
+        const serverCfg = { backend: 'selfhosted' as const, user: 'Amit', url: server, token: 'test-team-token-0123456789', team: 'Acme' }
+        const cloudCfg = { backend: 'cloud' as const, user: 'Amit', url: 'http://127.0.0.1:18789', token: jwt('test-jwt-secret-at-least-32-characters-long'), team: 'Side project' }
+
+        // Migration from the single-team layout.
+        const home = join(tmp, 'multi-home')
+        mkdirSync(join(home, 'team'), { recursive: true })
+        writeFileSync(join(home, 'config.json'), JSON.stringify(serverCfg))
+        writeFileSync(join(home, 'team', 'outbox.json'), '[]')
+        process.env.AGENTDECK_MACHINE = 'amit-mbp'
+        const teams = new Teams(home)
+        const acme = teams.all().find((t) => t.id !== PERSONAL)!
+        check(teams.all().length === 2 && acme.name === 'Acme' && !existsSync(join(home, 'config.json')), 'teams: the old single team moves into the registry')
+        check(teams.teamFor('github.com/acme/anything') === acme.id, 'teams: sessions from before keep their team')
+        check(teams.all()[0].id === PERSONAL, 'teams: Personal is always there, first')
+
+        const side = await teams.add(cloudCfg)
+        check(teams.all().length === 3, 'teams: a second team is added')
+        const again = await teams.join(encodeInviteFor(serverCfg), 'Amit')
+        check(again.id === acme.id && teams.all().length === 3, 'teams: joining the same server again updates it, no duplicate')
+        const before = teams.all().length
+        const bad = await teams.add({ ...serverCfg, url: 'http://127.0.0.1:9' }).then(() => '', (e: Error) => e.message)
+        check(!!bad && teams.all().length === before, 'teams: a team that does not answer is not added')
+
+        // One repo, two teams: each team sees only its own sessions and lessons.
+        const repo = `github.com/acme/shared-${Date.now()}`
+        const mine = [
+          { ...session('acme-s', repo), teamId: acme.id },
+          { ...session('side-s', repo), teamId: side.id },
+          { ...session('solo-s', repo), teamId: PERSONAL }
+        ]
+        await teams.publish(mine)
+        const acmeMate = machine('acme-mate', { ...serverCfg, user: 'Dana' })
+        const sideMate = machine('side-mate', { ...cloudCfg, user: 'Noa' })
+        const seenAcme = (await acmeMate.presence([repo])).map((p) => p.id)
+        const seenSide = (await sideMate.presence([repo])).map((p) => p.id)
+        check(seenAcme.join() === 'acme-s', `teams: Acme sees only its session (${seenAcme.join() || 'none'})`)
+        check(seenSide.join() === 'side-s', `teams: the other team sees only its session (${seenSide.join() || 'none'})`)
+        await acme.addLearning({ repo, text: 'acme only', session: 's', agent: 'claude' })
+        check(!(await side.learnings(repo)).some((l) => l.text === 'acme only'), "teams: one team's lessons stay out of the other's")
+        await acmeMate.publish([{ ...session('dana-s', repo), teamId: undefined }])
+        const back = await teams.presence(mine)
+        check(back.some((p) => p.id === 'dana-s' && p.teamId === acme.id), 'teams: teammates come back tagged with their team')
+
+        teams.assign(repo, side.id)
+        teams.leave(side.id)
+        check(teams.all().length === 2 && teams.teamFor(repo) === acme.id, 'teams: leaving forgets the team; its repos fall back')
+        await teams.publish([])
+        await acmeMate.publish([])
+      }
     } finally {
       proxy.close()
     }

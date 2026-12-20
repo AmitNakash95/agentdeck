@@ -25,8 +25,8 @@ function check(cond: unknown, msg: string) {
 }
 
 const { SessionManager } = await import('../src/main/sessions')
-const { Team } = await import('../src/main/team')
-const m = new SessionManager(new Team(process.env.AGENTDECK_HOME!))
+const { Teams } = await import('../src/main/team/registry')
+const m = new SessionManager(new Teams(process.env.AGENTDECK_HOME!))
 const s = await m.create({ repo, agent: 'shell', title: 'Smoke test' })
 check(existsSync(s.worktree), 'worktree created')
 check(sh(['branch', '--list', s.branch]).includes(s.branch), `branch ${s.branch} exists`)

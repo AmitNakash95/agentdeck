@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, symlinkSync, writeFileSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { EventEmitter } from 'node:events'
@@ -9,6 +9,7 @@ import * as g from './git'
 import { INSTALL_HINT, resolveAgent } from './agents'
 import { CONTEXT, WORKTREES, loadSessions, saveSessions } from './store'
 import { Team } from './team'
+import type { Teams } from './team/registry'
 
 const BACKLOG_LIMIT = 1_000_000 // characters of terminal output kept per session for replay
 const QUIET_MS = 2_500 // no output for this long while alive => "waiting"
@@ -26,8 +27,9 @@ function slug(text: string): string {
 }
 
 /** Shared, per-repo context that every session sees as .agentdeck/ in its worktree. */
-function contextDir(repoKey: string): string {
-  const dir = join(CONTEXT, repoKey.replace(/[^a-zA-Z0-9]+/g, '-'))
+/** One context folder per team and repo, so two teams on the same repo keep their lessons apart. */
+function contextDir(teamId: string, repoKey: string): string {
+  const dir = join(CONTEXT, teamId, repoKey.replace(/[^a-zA-Z0-9]+/g, '-'))
   mkdirSync(dir, { recursive: true })
   return dir
 }
@@ -69,10 +71,12 @@ export class SessionManager extends EventEmitter {
   private timer = setInterval(() => this.tick(), 1000)
   private teamTimer = setInterval(() => void this.syncTeam(), 15_000)
 
-  constructor(readonly team: Team) {
+  constructor(readonly teams: Teams) {
     super()
     // Sessions saved before repo keys existed get one now.
     for (const s of this.sessions) s.repoKey ??= `local/${basename(s.repo).toLowerCase()}`
+    // Sessions from before multiple teams, or whose team was left, belong to the repo's team.
+    for (const s of this.sessions) if (!teams.has(s.teamId)) s.teamId = teams.teamFor(s.repoKey)
     void Promise.all(this.sessions.map(async (s) => (s.repoKey = await g.repoKey(s.repo).catch(() => s.repoKey)))).then(
       () => this.changed()
     )
@@ -80,17 +84,34 @@ export class SessionManager extends EventEmitter {
 
   /** Publishes presence and uploads queued learnings. */
   async syncTeam(): Promise<void> {
-    await this.team.flush().catch(() => undefined)
-    await this.team.publish(this.sessions)
+    await this.teams.flush()
+    await this.teams.publish(this.sessions)
   }
 
-  /** Rewrites .agentdeck/LEARNINGS.md for a repo from the team's learnings. Returns its path. */
-  async refreshLearnings(repoKey: string): Promise<string> {
-    const file = join(contextDir(repoKey), 'LEARNINGS.md')
-    // Keep notes written by hand before learnings were managed here.
-    if (existsSync(file) && !readFileSync(file, 'utf8').includes(Team.MARKER)) renameSync(file, file.replace(/\.md$/, '.old.md'))
-    writeFileSync(file, Team.render(repoKey, await this.team.learnings(repoKey)))
+  /**
+   * Rewrites .agentdeck/LEARNINGS.md from a team's learnings for a repo: in its context folder and in every
+   * session of that team and repo (older sessions may link an older folder). Returns the context folder's copy.
+   */
+  async refreshLearnings(teamId: string, repoKey: string): Promise<string> {
+    const text = Team.render(repoKey, await this.teams.get(teamId).learnings(repoKey))
+    const file = join(contextDir(teamId, repoKey), 'LEARNINGS.md')
+    const targets = new Set([file])
+    for (const s of this.sessions) {
+      if (s.repoKey === repoKey && this.teams.get(s.teamId).id === teamId && existsSync(join(s.worktree, '.agentdeck')))
+        targets.add(join(realpathSync(join(s.worktree, '.agentdeck')), 'LEARNINGS.md'))
+    }
+    for (const f of targets) {
+      // Keep notes written by hand before learnings were managed here.
+      if (existsSync(f) && !readFileSync(f, 'utf8').includes(Team.MARKER)) renameSync(f, f.replace(/\.md$/, '.old.md'))
+      writeFileSync(f, text)
+    }
     return file
+  }
+
+  /** Learnings for every team and repo that has a session, e.g. after joining a team. */
+  async refreshAllLearnings(): Promise<void> {
+    const pairs = new Set(this.sessions.map((s) => `${this.teams.get(s.teamId).id}\n${s.repoKey}`))
+    await Promise.all([...pairs].map((p) => this.refreshLearnings(...(p.split('\n') as [string, string])).catch(() => '')))
   }
 
   list(): Session[] {
@@ -113,7 +134,7 @@ export class SessionManager extends EventEmitter {
   /** Status changes reach teammates within a second, batched. */
   private publishSoon(): void {
     clearTimeout(this.publishTimer)
-    this.publishTimer = setTimeout(() => void this.team.publish(this.sessions), 1000)
+    this.publishTimer = setTimeout(() => void this.teams.publish(this.sessions), 1000)
   }
 
   async create(input: NewSessionInput): Promise<Session> {
@@ -127,9 +148,11 @@ export class SessionManager extends EventEmitter {
 
     // Link the shared context folder into the worktree and keep it out of git.
     const key = await g.repoKey(repo)
+    const teamId = this.teams.has(input.teamId) ? input.teamId! : this.teams.teamFor(key)
+    this.teams.assign(key, teamId)
     await g.excludeInRepo(repo, '.agentdeck')
-    symlinkSync(contextDir(key), join(worktree, '.agentdeck'))
-    await this.refreshLearnings(key)
+    symlinkSync(contextDir(teamId, key), join(worktree, '.agentdeck'))
+    await this.refreshLearnings(teamId, key)
 
     const session: Session = {
       id,
@@ -139,6 +162,7 @@ export class SessionManager extends EventEmitter {
       branch,
       baseBranch,
       repoKey: key,
+      teamId,
       worktree,
       createdAt: Date.now(),
       status: 'running'
@@ -257,17 +281,31 @@ export class SessionManager extends EventEmitter {
 
   async addLearning(id: string, text: string): Promise<string> {
     const s = this.get(id)
-    await this.team.addLearning({ repo: s.repoKey, text: text.trim(), session: s.title, agent: s.agent })
-    return this.refreshLearnings(s.repoKey)
+    const team = this.teams.get(s.teamId)
+    await team.addLearning({ repo: s.repoKey, text: text.trim(), session: s.title, agent: s.agent })
+    return this.refreshLearnings(team.id, s.repoKey)
   }
 
   learnings(id: string) {
-    return this.team.learnings(this.get(id).repoKey)
+    const s = this.get(id)
+    return this.teams.get(s.teamId).learnings(s.repoKey)
   }
 
-  /** Teammates' sessions on the repos you have sessions in. */
+  /** Teammates' sessions, per team, on the repos you work on with that team. */
   teamPresence() {
-    return this.team.presence([...new Set(this.sessions.map((s) => s.repoKey))])
+    return this.teams.presence(this.sessions)
+  }
+
+  /** After leaving a team: its sessions keep running, now private to this computer. */
+  reassignOrphans(): void {
+    let moved = false
+    for (const s of this.sessions) {
+      if (!this.teams.has(s.teamId)) {
+        s.teamId = this.teams.teamFor(s.repoKey)
+        moved = true
+      }
+    }
+    if (moved) this.changed()
   }
 
   async archive(id: string, deleteBranch: boolean): Promise<void> {

@@ -1,44 +1,37 @@
 import { useEffect, useState } from 'react'
-import type { Member, Prerequisites, TeamConfig, TeamInfo, TeamStatus } from '../../shared/types'
+import type { Member, Prerequisites, TeamConfig, TeamInfo, TeamSummary, TeamsView } from '../../shared/types'
 
 type Where = 'local' | 'gcp' | 'aws' | 'railway' | 'cloud'
-type Screen = { name: 'home' } | { name: 'join' } | { name: 'create'; where?: Where } | { name: 'manual' }
+type Screen = { name: 'home' } | { name: 'add' } | { name: 'team'; id: string } | { name: 'join' } | { name: 'create'; where?: Where } | { name: 'manual' }
 
 const cleanError = (e: unknown) =>
   (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 
-/** Team setup and membership: join with an invite code, create a team anywhere, invite and remove people. */
-export function TeamDialog({ onClose }: { onClose: () => void }) {
-  const [config, setConfig] = useState<TeamConfig | null>(null)
-  const [status, setStatus] = useState<TeamStatus | null>(null)
-  const [screen, setScreen] = useState<Screen>({ name: 'home' })
-  const reload = () => {
-    void window.api.getTeamConfig().then(setConfig)
-    void window.api.teamStatus().then(setStatus)
-  }
+/** Your teams: see each one, add more (join with an invite code or create one), invite and remove people. */
+export function TeamDialog({ onClose, initial }: { onClose: () => void; initial?: Screen }) {
+  const [view, setView] = useState<TeamsView | null>(null)
+  const [screen, setScreen] = useState<Screen>(initial ?? { name: 'home' })
+  const reload = () => void window.api.teams().then(setView)
   useEffect(reload, [])
-  if (!config) return null
-  const connected = config.backend !== 'local'
+  if (!view) return null
   const done = () => {
     reload()
     setScreen({ name: 'home' })
   }
+  const team = screen.name === 'team' ? view.teams.find((t) => t.id === screen.id) : undefined
+  const back: Screen | null =
+    screen.name === 'home' ? null : screen.name === 'team' || screen.name === 'add' ? { name: 'home' } : { name: 'add' }
 
   return (
     <div className="modal-bg" onClick={onClose}>
       <div className="modal wide" onClick={(e) => e.stopPropagation()}>
-        {screen.name !== 'home' && (
-          <button className="link back" onClick={() => setScreen({ name: 'home' })}>← Back</button>
-        )}
-        {screen.name === 'home' &&
-          (connected ? (
-            <Connected config={config} status={status} onLeave={done} />
-          ) : (
-            <Start onPick={setScreen} />
-          ))}
-        {screen.name === 'join' && <Join user={config.user} onJoined={done} />}
-        {screen.name === 'create' && <Create user={config.user} where={screen.where} onPick={(w) => setScreen({ name: 'create', where: w })} onDone={done} />}
-        {screen.name === 'manual' && <Manual config={config} onSaved={done} />}
+        {back && <button className="link back" onClick={() => setScreen(back)}>← Back</button>}
+        {screen.name === 'home' && <TeamList view={view} onPick={setScreen} />}
+        {screen.name === 'add' && <Start onPick={setScreen} />}
+        {screen.name === 'team' && team && <Connected team={team} onLeave={done} />}
+        {screen.name === 'join' && <Join user={view.user} onJoined={done} />}
+        {screen.name === 'create' && <Create user={view.user} where={screen.where} onPick={(w) => setScreen({ name: 'create', where: w })} onDone={done} />}
+        {screen.name === 'manual' && <Manual config={{ backend: 'selfhosted', user: view.user }} onSaved={done} />}
         <div className="row end">
           <button onClick={onClose}>Close</button>
         </div>
@@ -47,12 +40,39 @@ export function TeamDialog({ onClose }: { onClose: () => void }) {
   )
 }
 
+function TeamList({ view, onPick }: { view: TeamsView; onPick: (s: Screen) => void }) {
+  return (
+    <>
+      <h2>Your teams</h2>
+      <p className="muted">Each session belongs to one team. Its lessons and live status are shared only with that team.</p>
+      <div className="team-list">
+        {view.teams.map((t) => (
+          <button key={t.id} className="team-row" onClick={() => onPick({ name: 'team', id: t.id })} disabled={t.id === 'personal'}>
+            <span className={`dot ${t.ok ? 'running static' : 'waiting'}`} />
+            <span className="team-row-name">
+              <strong>{t.name}</strong>
+              <span className="muted">
+                {t.id === 'personal' ? 'Only on this computer' : `${KIND_LABEL[t.backend]} · you are ${t.user}`}
+                {!t.ok && ` · offline: ${t.error}`}
+                {!!t.pending && ` · ${t.pending} waiting to upload`}
+              </span>
+            </span>
+            {t.id !== 'personal' && <span className="chev">›</span>}
+          </button>
+        ))}
+      </div>
+      <button className="primary add-team" onClick={() => onPick({ name: 'add' })}>+ Add a team</button>
+    </>
+  )
+}
+
 function Start({ onPick }: { onPick: (s: Screen) => void }) {
   return (
     <>
-      <h2>Work as a team</h2>
+      <h2>Add a team</h2>
       <p className="muted">
-        Share what agents learn and see who is working on what. Your code never leaves your computer and git.
+        Share what agents learn and see who is working on what. You can be in as many teams as you like. Your code
+        never leaves your computer and git.
       </p>
       <div className="cards">
         <button className="card" onClick={() => onPick({ name: 'join' })}>
@@ -280,7 +300,7 @@ function Manual({ config: initial, onSaved, fixed }: { config: TeamConfig; onSav
     setBusy(true)
     setError('')
     try {
-      await window.api.setTeamConfig(config)
+      await window.api.addTeam(config)
       onSaved()
     } catch (e) {
       setError(cleanError(e))
@@ -317,23 +337,23 @@ function Manual({ config: initial, onSaved, fixed }: { config: TeamConfig; onSav
   )
 }
 
-function Connected({ config, status, onLeave }: { config: TeamConfig; status: TeamStatus | null; onLeave: () => void }) {
+function Connected({ team, onLeave }: { team: TeamSummary; onLeave: () => void }) {
   const [info, setInfo] = useState<TeamInfo | null>(null)
   const [members, setMembers] = useState<Member[]>([])
   const [invitee, setInvitee] = useState('')
   const [code, setCode] = useState('')
   const [error, setError] = useState('')
   const load = () => {
-    void window.api.teamInfo().then((i) => {
+    void window.api.teamInfo(team.id).then((i) => {
       setInfo(i)
-      if (i?.role === 'admin') void window.api.members().then(setMembers)
+      if (i?.role === 'admin') void window.api.members(team.id).then(setMembers)
     })
   }
-  useEffect(load, [])
+  useEffect(load, [team.id])
   const invite = async () => {
     setError('')
     try {
-      setCode(await window.api.inviteMember(invitee.trim()))
+      setCode(await window.api.inviteMember(team.id, invitee.trim()))
       setInvitee('')
       load()
     } catch (e) {
@@ -341,20 +361,20 @@ function Connected({ config, status, onLeave }: { config: TeamConfig; status: Te
     }
   }
   const leave = async () => {
-    if (!confirm('Leave the team? Your sessions keep working; shared lessons stop syncing until you join again.')) return
-    await window.api.setTeamConfig({ backend: 'local', user: config.user })
+    if (!confirm(`Leave ${team.name} on this computer? Its sessions keep working and become Personal. Join again any time with an invite code.`)) return
+    await window.api.leaveTeam(team.id)
     onLeave()
   }
-  const isSupabase = config.backend === 'cloud'
+  const isSupabase = team.backend === 'cloud'
 
   return (
     <>
-      <h2>{info?.team ?? config.team ?? 'Your team'}</h2>
+      <h2>{info?.team ?? team.name}</h2>
       <p className="muted">
-        {KIND_LABEL[config.backend]} · you are <strong>{config.user}</strong>
+        {KIND_LABEL[team.backend]} · you are <strong>{team.user}</strong>
         {info?.role === 'admin' && ' (admin)'} ·{' '}
-        {status?.ok === false ? <span className="warn">offline: {status.error}</span> : 'connected'}
-        {!!status?.pending && ` · ${status.pending} lesson(s) waiting to upload`}
+        {team.ok ? 'connected' : <span className="warn">offline: {team.error}</span>}
+        {!!team.pending && ` · ${team.pending} lesson(s) waiting to upload`}
       </p>
 
       {info?.role === 'admin' && (
@@ -366,7 +386,7 @@ function Connected({ config, status, onLeave }: { config: TeamConfig; status: Te
           </form>
           {code && (
             <div className="invite">
-              <p>Send this code to them privately (it works as their password). In AgentDeck they choose Team → Join a team.</p>
+              <p>Send this code to them privately (it works as their password). In AgentDeck they choose Team → Add a team → Join a team.</p>
               <Copy text={code} />
             </div>
           )}
@@ -375,16 +395,14 @@ function Connected({ config, status, onLeave }: { config: TeamConfig; status: Te
           {members.every((m) => m.revoked) && <p className="muted">Nobody yet. Invite your first teammate above.</p>}
           {members.filter((m) => !m.revoked).map((m) => (
             <div key={m.id} className="member">
-              <span className={m.revoked ? 'muted strike' : ''}>{m.name}</span>
-              <span className="muted">{m.revoked ? 'removed' : `since ${m.createdAt.slice(0, 10)}`}</span>
-              {!m.revoked && (
-                <button
-                  className="danger"
-                  onClick={() => confirm(`Remove ${m.name}? Their invite code stops working at once.`) && void window.api.revokeMember(m.id).then(load)}
-                >
-                  Remove
-                </button>
-              )}
+              <span>{m.name}</span>
+              <span className="muted">since {m.createdAt.slice(0, 10)}</span>
+              <button
+                className="danger"
+                onClick={() => confirm(`Remove ${m.name}? Their invite code stops working at once.`) && void window.api.revokeMember(team.id, m.id).then(load)}
+              >
+                Remove
+              </button>
             </div>
           ))}
         </>
@@ -394,7 +412,7 @@ function Connected({ config, status, onLeave }: { config: TeamConfig; status: Te
         <>
           <h3>Invite someone</h3>
           <p className="muted">Supabase teams share one key, so everyone gets the same code. To remove someone, rotate the key in Supabase.</p>
-          {code ? <Copy text={code} /> : <button onClick={() => void window.api.shareCode().then(setCode)}>Show invite code</button>}
+          {code ? <Copy text={code} /> : <button onClick={() => void window.api.shareCode(team.id).then(setCode)}>Show invite code</button>}
         </>
       )}
 

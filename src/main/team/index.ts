@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { hostname, userInfo } from 'node:os'
 import { join } from 'node:path'
-import type { Learning, Member, Presence, Session, TeamConfig, TeamInfo, TeamStatus } from '../../shared/types'
+import type { Learning, Member, Presence, Session, TeamConfig, TeamInfo, TeamStatus, TeamSummary } from '../../shared/types'
 import { AGENTS } from '../../shared/types'
 import { PRESENCE_TTL_MS, type TeamBackend } from './backend'
 import { CloudBackend } from './cloud'
@@ -30,10 +30,19 @@ export class Team {
   private lastError: string | undefined
   private published = new Set<string>()
 
-  constructor(private home: string) {
-    this.configFile = join(home, 'config.json')
-    this.outboxFile = join(home, 'team', 'outbox.json')
-    this.cacheDir = join(home, 'team', 'cache')
+  /**
+   * @param home AgentDeck's home folder (local learnings live there).
+   * @param dir this team's folder: its config.json, outbox and cache. Defaults to home (single-team layout).
+   * @param id this team's id in the Teams registry.
+   */
+  constructor(
+    private home: string,
+    readonly dir: string = home,
+    readonly id: string = 'default'
+  ) {
+    this.configFile = join(dir, 'config.json')
+    this.outboxFile = join(dir, 'team', 'outbox.json')
+    this.cacheDir = join(dir, 'team', 'cache')
     mkdirSync(this.cacheDir, { recursive: true })
     this.config = this.readConfig()
     try {
@@ -63,6 +72,7 @@ export class Team {
     chmodSync(this.configFile, 0o600) // holds the token
     this.lastError = undefined
     if (old.kind !== backend.kind) this.published.clear()
+    await this.learnName()
     await this.flush()
     return this.status()
   }
@@ -102,6 +112,25 @@ export class Team {
   shareCode(): string {
     if (this.config.backend !== 'cloud' || !this.config.url || !this.config.token) throw new Error('Only for Supabase teams')
     return encodeInvite({ url: this.config.url, token: this.config.token, kind: 'cloud', team: this.config.team ?? 'AgentDeck team' })
+  }
+
+  /** Fills in the team's name from its server when it is not known yet (teams set up by URL and token). */
+  async learnName(): Promise<void> {
+    if (this.config.team || !(this.backend instanceof SelfHostedBackend)) return
+    const team = (await this.backend.whoami().catch(() => null))?.team
+    if (!team) return
+    this.config = { ...this.config, team }
+    writeFileSync(this.configFile, JSON.stringify(this.config, null, 2))
+    chmodSync(this.configFile, 0o600)
+  }
+
+  /** The team's display name. */
+  get name(): string {
+    return this.config.backend === 'local' ? 'Personal' : this.config.team || new URL(this.config.url ?? 'http://team').hostname
+  }
+
+  summary(): TeamSummary {
+    return { id: this.id, name: this.name, user: this.config.user, ...this.status() }
   }
 
   status(): TeamStatus {
@@ -219,6 +248,6 @@ export class Team {
   async presence(repos: string[]): Promise<Presence[]> {
     const since = new Date(Date.now() - PRESENCE_TTL_MS).toISOString()
     const rows = await this.attempt(() => this.backend.listPresence(repos, since)).catch(() => [] as Presence[])
-    return rows.filter((p) => p.machine !== this.machine)
+    return rows.filter((p) => p.machine !== this.machine).map((p) => ({ ...p, teamId: this.id }))
   }
 }

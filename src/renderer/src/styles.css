@@ -192,6 +192,39 @@ kbd { font: 11px system-ui; opacity: 0.6; margin-inline-start: 6px; letter-spaci
 .steps { padding-inline-start: 18px; display: flex; flex-direction: column; gap: 8px; }
 .warn { color: var(--amber); }
 
+/* Sidebar tree: team › project › sessions. Disclosure rows rotate their chevron; bodies open with a grid-rows
+   animation (height follows content, interruptible because it animates from the current size). */
+.tree { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
+.tree-team + .tree-team { margin-top: 8px; }
+.tree-head { display: flex; align-items: center; }
+.disclosure { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; background: transparent; border-color: transparent; padding: 5px 6px; text-align: start; }
+.disclosure:hover:not(:disabled) { background: rgba(255, 255, 255, 0.05); border-color: transparent; }
+.disclosure:active:not(:disabled) { transform: none; background: rgba(255, 255, 255, 0.08); }
+.chev { display: inline-block; width: 10px; color: var(--muted); font-size: 13px; line-height: 1; transition: transform var(--move) var(--ease); }
+.disclosure[aria-expanded='true'] .chev { transform: rotate(90deg); }
+.tree-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.team-head .tree-name { font-size: 12px; font-weight: 700; letter-spacing: 0.01em; }
+.project-head .tree-name { color: var(--muted); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em; }
+.count { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.tree-add { background: transparent; border-color: transparent; color: var(--muted); width: 24px; height: 24px; padding: 0; font-size: 16px; line-height: 1; opacity: 0; }
+.team-head:hover .tree-add, .tree-add:focus-visible { opacity: 1; }
+.tree-add:hover:not(:disabled) { color: var(--text); background: rgba(255, 255, 255, 0.07); border-color: transparent; }
+.tree-body { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--move) var(--ease), opacity var(--move) var(--ease); opacity: 0; }
+.tree-body.open { grid-template-rows: 1fr; opacity: 1; }
+.tree-inner { overflow: hidden; min-height: 0; }
+.tree-team > .tree-body .tree-inner { padding-inline-start: 8px; }
+.tree-project .tree-inner { display: flex; flex-direction: column; gap: 1px; padding-inline-start: 6px; }
+.tree-empty { color: var(--muted); font-size: 12px; margin: 2px 0 4px 26px; }
+.small-dot { font-size: 8px; }
+.teammate .who { font-style: normal; color: var(--accent); opacity: 0.8; }
+.dot.static { animation: none; }
+.team-list { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 4px; }
+.team-row { display: flex; align-items: center; gap: 12px; text-align: start; padding: 10px 12px; border-radius: 10px; }
+.team-row:disabled { opacity: 1; }
+.team-row-name { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.team-row .chev { font-size: 18px; }
+.add-team { align-self: flex-start; margin-top: 6px; }
+
 /* Accessibility: gentler equivalents, not no feedback. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; }
