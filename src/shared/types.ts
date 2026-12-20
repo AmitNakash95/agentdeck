@@ -45,6 +45,8 @@ export interface Session {
   branchState?: BranchState
   /** How many times its conversation was handed off to a fresh one. */
   handoffs?: number
+  /** A handoff under way, and its step. */
+  handoff?: 'finishing' | 'wrapping-up' | 'exiting' | 'stopping' | 'starting'
   /** The Linear ticket this session works on. */
   ticket?: { identifier: string; title: string; url: string }
   /** The model the agent runs (empty: the agent's own default). */
@@ -483,7 +485,8 @@ export interface Api {
   /** Does the step its branch state calls for (push, ask the agent, archive, open the pull request). */
   runNext(id: string): Promise<'done' | 'archived' | 'none'>
   /** Ends the agent's conversation and starts a fresh one here, briefed on the work so far. */
-  handoff(id: string): Promise<void>
+  /** Asks the agent to stop, waits for it to exit, then starts a fresh conversation briefed on the work. force: stop it right away. */
+  handoff(id: string, force?: boolean): Promise<void>
   /** A new name; the branch keeps its own. */
   renameSession(id: string, title: string): Promise<Session>
   openInEditor(id: string): Promise<void>

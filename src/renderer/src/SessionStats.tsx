@@ -33,8 +33,18 @@ const shortModel = (m: string) => m.replace(/^claude-/, '').replace(/-\d{8}$/, '
 /** Past this, every turn re-reads a lot: a fresh conversation is cheaper. */
 const HEAVY_CONTEXT = 120_000
 
+const HANDOFF_STEP: Record<NonNullable<Session['handoff']>, string> = {
+  finishing: 'Letting it finish…',
+  'wrapping-up': 'Wrapping up…',
+  exiting: 'Exiting…',
+  stopping: 'Stopping…',
+  starting: 'Starting fresh…'
+}
+
 export function SessionStats({ session, onError }: { session: Session; onError?: (m: string) => void }) {
   const [handing, setHanding] = useState(false)
+  const [asking, setAsking] = useState(false)
+  const [force, setForce] = useState(false)
   const [now, setNow] = useState(Date.now())
   const [metrics, setMetrics] = useState<SessionMetrics | null>(null)
   const [changes, setChanges] = useState<SessionChanges | null>(null)
@@ -115,24 +125,50 @@ export function SessionStats({ session, onError }: { session: Session; onError?:
       ))}
       {metrics?.model && <span className="stat-item model opt" title={metrics.model}>{shortModel(metrics.model)}</span>}
       {session.agent !== 'shell' && (
+        <span className={`handoff-wrap ${metrics?.model ? '' : 'push'}`}>
         <button
-          className={`handoff ${heavy ? 'suggested' : ''} ${metrics?.model ? '' : 'push'}`}
-          disabled={handing}
+          className={`handoff ${heavy ? 'suggested' : ''}`}
+          disabled={handing || !!session.handoff}
+          aria-expanded={asking}
           title={
             (heavy ? 'This conversation is large: each turn re-reads all of it. ' : '') +
             'Hand off: end this conversation and start a fresh one in the same worktree, briefed on the work so far (your recent requests, the last report, the branch).' +
             (session.handoffs ? ` Handed off ${session.handoffs}× so far.` : '')
           }
-          onClick={async () => {
-            if (session.status === 'running' && !window.confirm('The agent is working. Stop it and hand off to a fresh conversation?')) return
-            setHanding(true)
-            await window.api.handoff(session.id).catch((e: Error) => onError?.(e.message))
-            setHanding(false)
-          }}
+          onClick={() => setAsking((a) => !a)}
         >
           <Icon name="restart" size={12} />
-          {handing ? 'Handing off…' : heavy ? 'Hand off to save tokens' : 'Hand off'}
+          {session.handoff ? HANDOFF_STEP[session.handoff] : handing ? 'Handing off…' : heavy ? 'Hand off to save tokens' : 'Hand off'}
         </button>
+        {asking && (
+          <div className="handoff-pop" role="dialog" aria-label="Hand off">
+            <p>
+              AgentDeck asks the agent to stop and say where things stand, waits for it to exit, then starts a fresh conversation in this
+              worktree that picks up from there.
+            </p>
+            <label className="check-row">
+              <input type="checkbox" checked={force} onChange={(e) => setForce(e.target.checked)} />
+              Stop it right away (skip the wrap-up)
+            </label>
+            <div className="row end">
+              <button onClick={() => setAsking(false)}>Cancel</button>
+              <button
+                className="primary"
+                autoFocus
+                onClick={async () => {
+                  setAsking(false)
+                  setHanding(true)
+                  await window.api.handoff(session.id, force).catch((e: Error) => onError?.(e.message))
+                  setHanding(false)
+                  setForce(false)
+                }}
+              >
+                Hand off
+              </button>
+            </div>
+          </div>
+        )}
+        </span>
       )}
     </div>
   )

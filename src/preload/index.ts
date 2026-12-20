@@ -50,7 +50,7 @@ const api: Api = {
   openPr: (id) => ipcRenderer.invoke('sessions:pr', id),
   refreshBranch: (id) => ipcRenderer.invoke('sessions:branch', id),
   runNext: (id) => ipcRenderer.invoke('sessions:next', id),
-  handoff: (id) => ipcRenderer.invoke('sessions:handoff', id),
+  handoff: (id, force) => ipcRenderer.invoke('sessions:handoff', id, force === true),
   renameSession: (id, title) => ipcRenderer.invoke('sessions:rename', id, title),
   openInEditor: (id) => ipcRenderer.invoke('sessions:open', id),
   onData: (cb) => {

@@ -564,7 +564,26 @@ ipcMain.on('sessions:menu', (e, id: string) => {
     live
       ? { label: 'Stop', toolTip: 'Stop the agent; Resume continues it', click: () => void sessions.pause(id).catch(fail) }
       : { label: s.ran ? 'Resume' : 'Start', click: () => void sessions.restart(id).catch(fail) },
-    ...(s.agent !== 'shell' ? [{ label: 'Hand off to a fresh conversation', click: () => void sessions.handoff(id).catch(fail) }] : []),
+    ...(s.agent !== 'shell'
+      ? [
+          {
+            label: 'Hand off to a fresh conversation…',
+            click: () =>
+              void dialog
+                .showMessageBox(win!, {
+                  type: 'question',
+                  message: `Hand off "${s.title}"?`,
+                  detail: 'AgentDeck asks the agent to stop and say where things stand, waits for it to exit, then starts a fresh conversation that picks up from there.',
+                  buttons: ['Hand off', 'Cancel'],
+                  defaultId: 0,
+                  cancelId: 1,
+                  checkboxLabel: 'Stop it right away (skip the wrap-up)'
+                })
+                .then((r) => (r.response === 0 ? sessions.handoff(id, r.checkboxChecked) : undefined))
+                .catch(fail)
+          }
+        ]
+      : []),
     { type: 'separator' },
     ...(s.branchState?.next && s.branchState.next.kind !== 'open-pr' && s.branchState.next.kind !== 'closed'
       ? [{ label: s.branchState.next.label, toolTip: s.branchState.next.hint, click: () => void runNext(id).catch(fail) }]
@@ -625,7 +644,7 @@ async function runNext(id: string): Promise<'done' | 'archived' | 'none'> {
   }
   return 'done'
 }
-ipcMain.handle('sessions:handoff', (_e, id: string) => sessions.handoff(id))
+ipcMain.handle('sessions:handoff', (_e, id: string, force: boolean) => sessions.handoff(id, force === true))
 ipcMain.handle('sessions:rename', (_e, id: string, title: string) => sessions.rename(id, title))
 ipcMain.handle('sessions:backlog', (_e, id: string) => sessions.backlog(id))
 ipcMain.handle('sessions:diff', (_e, id: string) => sessions.diff(id))

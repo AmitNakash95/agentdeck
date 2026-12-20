@@ -7,6 +7,7 @@ import { AGENTS, MODEL_NAME, type BranchState, type Insights, type NewSessionInp
 import { SESSION_FILE, findPr, nextStep, prNumber, sessionContext, upstreamOf } from './branch'
 import * as g from './git'
 import { handoffPrompt, sessionRecap } from './metrics'
+import { HANDOFF_PHASE, stopAgent, type HandoffPhase } from './handoff'
 import { INSTALL_HINT, resolveAgent } from './agents'
 import { CONTEXT, WORKTREES, contextSlug, loadSessions, saveSessions } from './store'
 import { Team } from './team'
@@ -360,7 +361,8 @@ export class SessionManager extends EventEmitter {
       const note = `\r\n\x1b[2m[process exited with code ${exitCode}]\x1b[0m\r\n`
       live.backlog += note
       this.emit('data', session.id, note)
-      this.emit('attention', session, 'exited')
+      // Ending for a handoff is not news.
+      if (!session.handoff) this.emit('attention', session, 'exited')
       this.changed()
     })
   }
@@ -414,9 +416,47 @@ export class SessionManager extends EventEmitter {
     this.changed()
   }
 
-  async handoff(id: string): Promise<void> {
+  async handoff(id: string, force = false): Promise<void> {
     const s = this.get(id)
     if (s.agent === 'shell') throw new Error('A shell has no conversation to hand off')
+    if (s.handoff) throw new Error('A handoff is already under way.')
+    const note = (text: string) => {
+      const line = `\r\n\x1b[2m[handoff · ${text}]\x1b[0m\r\n`
+      const live = this.live.get(id)
+      if (live) live.backlog += line
+      this.emit('data', id, line)
+    }
+    const setPhase = (p: HandoffPhase | undefined) => {
+      if (p) {
+        s.handoff = p
+        note(HANDOFF_PHASE[p])
+      } else delete s.handoff
+      this.changed()
+    }
+    try {
+      // The old conversation ends before the new one starts: never two agents in one worktree.
+      const how = await stopAgent(
+        s.agent,
+        {
+          status: () => s.status,
+          live: () => this.live.has(id),
+          screen: () => this.live.get(id)?.backlog.slice(-20_000) ?? '',
+          write: (d) => this.write(id, d),
+          kill: () => this.stop(id)
+        },
+        { force, onPhase: setPhase }
+      )
+      if (how === 'killed' && !force) note('it did not exit in time, so it was stopped')
+      setPhase('starting')
+      await this.startFresh(s)
+    } finally {
+      setPhase(undefined)
+    }
+  }
+
+  /** A new conversation in the same worktree, briefed on the work so far. */
+  private async startFresh(s: Session): Promise<void> {
+    const id = s.id
     const files = await g
       .git(s.worktree, ['diff', '--name-only', `${s.baseBranch}...HEAD`])
       .then((o) => o.split('\n').filter(Boolean))
@@ -428,8 +468,7 @@ export class SessionManager extends EventEmitter {
     }
     const commits = Number((await g.git(s.worktree, ['rev-list', '--count', `${s.baseBranch}..HEAD`]).catch(() => '0')).trim()) || 0
     const prompt = handoffPrompt(s, sessionRecap(s), { commits, files, uncommitted: status.trim().length > 0 })
-    this.live.get(id)?.proc.kill()
-    this.live.delete(id)
+    await this.stop(id)
     this.notes.delete(id)
     this.firstPrompt.set(id, prompt)
     s.handoffs = (s.handoffs ?? 0) + 1
@@ -538,7 +577,16 @@ export class SessionManager extends EventEmitter {
     this.live.delete(id)
     const exited = new Promise<void>((resolve) => live.proc.onExit(() => resolve()))
     live.proc.kill()
-    await Promise.race([exited, new Promise((r) => setTimeout(r, 3000))])
+    const gone = await Promise.race([exited.then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), 3000))])
+    if (!gone && process.platform !== 'win32') {
+      // Ignored the hang-up: end it for sure.
+      try {
+        live.proc.kill('SIGKILL')
+      } catch {
+        /* already gone */
+      }
+      await Promise.race([exited, new Promise((r) => setTimeout(r, 2000))])
+    }
   }
 
   /** Stops the agent; Resume starts it again where it left off. The worktree and branch stay. */
