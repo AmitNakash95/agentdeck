@@ -19,7 +19,12 @@
   <img alt="No telemetry" src="https://img.shields.io/badge/telemetry-none-brightgreen">
 </p>
 
-<p align="center"><img src="docs/screenshot.png" alt="AgentDeck: your sessions grouped by team and project, a terminal running tests, teammates and a remote CI agent in the sidebar" width="900"></p>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/screenshot-light.png">
+    <img src="docs/screenshot.png" alt="AgentDeck in its liquid-glass design: sessions grouped by team and project, a terminal running tests, teammates and a remote CI agent in the sidebar" width="900">
+  </picture>
+</p>
 
 ## Why AgentDeck?
 
@@ -177,6 +182,11 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 - Limits: 20,000 characters of preprompt, 20 text files of up to 200 KB, 600 KB in all. Files are copied into AgentDeck as data and never run; binary files are refused.
 - On a team server it is shared: the admin's change reaches teammates' new sessions at once, a member's change is a proposal the admin approves. Personal and Supabase teams keep it on this computer.
 
+**Knowledge vault**
+- Point Settings at an **Obsidian vault** (or any folder) and agents write fixes, gotchas and decisions there as plain Markdown notes, so what they learn outlives the session and you can read it without any agent.
+- Agents get three tools (`knowledge_search`, `knowledge_get`, `knowledge_save`) in Claude Code, Codex and local models. Duplicates are folded, related notes are linked, and index notes make the vault browsable.
+- Search by keyword, or by meaning with an optional local Ollama model (`bge-m3`, multilingual). Nothing leaves your computer unless you mark a note `share: team`; team lessons, tools and skills come back as reference notes. See [`docs/design/knowledge-vault.md`](docs/design/knowledge-vault.md).
+
 **Team skills**
 - Share an agent skill (a folder with a `SKILL.md`) from `~/.claude/skills` with a team. A member's share waits for the admin, who reads its files and approves it.
 - Approved skills reach every teammate's sessions as `.claude/skills/<name>` (kept out of git), listed in `.agentdeck/SKILLS.md` for other agents. Needs a team server: Supabase teams have no admin.
@@ -191,7 +201,7 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 
 **Comfort**
 - **Menu bar / tray icon** with the sessions that need you; closing the window keeps agents running. **Open at login**, quietly into the menu bar or tray.
-- **Light, dark or system theme**, terminals and logo included.
+- **Liquid-glass design** that follows your theme: light, dark or system, terminals and logo included. It falls back to solid surfaces with reduced transparency or increased contrast.
 - **Accessibility**: text size for the whole window (terminals too), reduced motion, increased contrast, always-visible focus rings, and real switches and radio groups for screen readers.
 - **Shortcuts**: `⌘N` / `Ctrl+N` new session, `⌘1`–`⌘9` / `Ctrl+1`–`9` switch session, `⌘0` / `Ctrl+0` Overview, `⌘K` / `Ctrl+K` search, `⌘,` / `Ctrl+,` Settings, `⌘+` / `⌘−` text size.
 
