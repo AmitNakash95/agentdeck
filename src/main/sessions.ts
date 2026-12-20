@@ -428,7 +428,11 @@ export class SessionManager extends EventEmitter {
   }
 
   write(id: string, data: string): void {
-    this.live.get(id)?.proc.write(data)
+    try {
+      this.live.get(id)?.proc.write(data)
+    } catch {
+      /* the process just exited: node-pty throws a native error that would otherwise take the whole app down */
+    }
   }
 
   /** What you type: sending the agent something (Enter) reopens a resolved session. */
@@ -454,7 +458,11 @@ export class SessionManager extends EventEmitter {
     if (!live || cols < 2 || rows < 2 || (live.cols === cols && live.rows === rows)) return
     live.cols = cols
     live.rows = rows
-    live.proc.resize(cols, rows)
+    try {
+      live.proc.resize(cols, rows)
+    } catch {
+      /* exited a moment ago */
+    }
   }
 
   backlog(id: string): string {

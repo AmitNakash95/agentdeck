@@ -393,7 +393,8 @@ const routes = {
     }
     const repo = str(url.searchParams.get('repo'), 'repo')
     if (!(await repoRules.accepts(repo))) return []
-    const { rows } = await pool.query('select * from learnings where repo = $1 order by created_at limit 2000', [repo])
+    // The newest 2000 (oldest first), so a busy repository never loses its latest lessons.
+    const { rows } = await pool.query('select * from (select * from learnings where repo = $1 order by created_at desc limit 2000) recent order by created_at', [repo])
     return rows.map(learningRow)
   },
 
@@ -467,8 +468,8 @@ const routes = {
     if (!repos.length && !all) return []
     const { rows } = await pool.query(
       all
-        ? 'select * from presence where updated_at >= $1 order by updated_at desc limit 500'
-        : 'select * from presence where repo = any($2) and updated_at >= $1 order by updated_at desc limit 500',
+        ? 'select * from presence where updated_at >= $1 order by updated_at desc limit 5000'
+        : 'select * from presence where repo = any($2) and updated_at >= $1 order by updated_at desc limit 5000',
       all ? [since] : [since, repos]
     )
     return (await acceptedOnly(rows, (r) => r.repo)).map(presenceRow)
