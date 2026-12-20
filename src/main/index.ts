@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { BrowserWindow, Notification, app, dialog, ipcMain, shell } from 'electron'
+import { BrowserWindow, Notification, app, dialog, ipcMain, shell, nativeTheme } from 'electron'
 import { agentAvailability } from './agents'
 import { listBranches } from './git'
 import { SessionManager } from './sessions'
@@ -11,6 +11,8 @@ let win: BrowserWindow | null = null
 const sessions = new SessionManager(new Team(HOME))
 
 function createWindow(): void {
+  // AgentDeck is a dark app: keep native controls (scrollbars, menus, dialogs) dark even in light mode.
+  nativeTheme.themeSource = 'dark'
   // The packaged app gets its icon from build/icon.png; in development, show it in the Dock too.
   if (!app.isPackaged && process.platform === 'darwin') app.dock?.setIcon(join(app.getAppPath(), 'build', 'icon.png'))
   win = new BrowserWindow({

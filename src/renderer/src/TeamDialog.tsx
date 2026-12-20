@@ -372,8 +372,8 @@ function Connected({ config, status, onLeave }: { config: TeamConfig; status: Te
           )}
           {error && <div className="error">{error}</div>}
           <h3>Members</h3>
-          {members.length === 0 && <p className="muted">Nobody invited yet.</p>}
-          {members.map((m) => (
+          {members.every((m) => m.revoked) && <p className="muted">Nobody yet. Invite your first teammate above.</p>}
+          {members.filter((m) => !m.revoked).map((m) => (
             <div key={m.id} className="member">
               <span className={m.revoked ? 'muted strike' : ''}>{m.name}</span>
               <span className="muted">{m.revoked ? 'removed' : `since ${m.createdAt.slice(0, 10)}`}</span>
