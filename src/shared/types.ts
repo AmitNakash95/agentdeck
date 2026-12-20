@@ -76,6 +76,13 @@ export interface Settings {
   contrast: 'system' | 'more'
   /** Show the focus ring on every focused control, not only during keyboard navigation. */
   focusRings: boolean
+  /** Desktop notifications (only while AgentDeck is not the app in front). */
+  notifyWaiting: boolean
+  notifyDone: boolean
+  /** A teammate or remote agent starts on a project where you have a live session. */
+  notifyTeam: boolean
+  /** A teammate saves a lesson on one of your projects. */
+  notifyLessons: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -85,7 +92,11 @@ export const DEFAULT_SETTINGS: Settings = {
   textSize: 'default',
   reduceMotion: 'system',
   contrast: 'system',
-  focusRings: false
+  focusRings: false,
+  notifyWaiting: true,
+  notifyDone: true,
+  notifyTeam: true,
+  notifyLessons: true
 }
 
 /** What the platform allows for "open at login" (not from a development build on macOS or Linux). */

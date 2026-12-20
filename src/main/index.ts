@@ -1,9 +1,10 @@
 import { join } from 'node:path'
 import { BrowserWindow, Notification, app, clipboard, dialog, ipcMain, shell, nativeTheme } from 'electron'
-import type { AppCommand, LoginSupport, Settings } from '../shared/types'
+import type { AppCommand, LoginSupport, Session, Settings } from '../shared/types'
 import { ZOOM, linuxAutostart, loadSettings, sanitize, saveSettings } from './settings'
 import { AppTray } from './tray'
 import { installMenu } from './menu'
+import { NOTE_SETTING, TeamWatch, sessionNote, type Note } from './notify'
 import { agentAvailability } from './agents'
 import { listBranches } from './git'
 import { SessionManager } from './sessions'
@@ -146,13 +147,29 @@ sessions.on('sessions', (list) => {
   send('sessions', list)
   tray.update(list)
 })
-sessions.on('attention', (s: { title: string }, why: 'waiting' | 'exited') => {
-  if (win?.isFocused() || !Notification.isSupported()) return
-  new Notification({
-    title: s.title,
-    body: why === 'waiting' ? 'Waiting for you' : 'Agent exited'
-  }).show()
-})
+/**
+ * Desktop notifications, while AgentDeck is not the app in front (hidden in the menu bar counts). The OS decides the
+ * rest: Do Not Disturb / Focus, and whether AgentDeck may notify at all. A click opens what the note is about.
+ */
+function notify(note: Note): void {
+  if (quitting || !settings[NOTE_SETTING[note.kind]] || (win?.isVisible() && win.isFocused()) || !Notification.isSupported()) return
+  const n = new Notification({ title: note.title, body: note.body, silent: note.kind === 'lesson' })
+  n.on('click', () => command(note.command))
+  n.show()
+}
+sessions.on('attention', (s: Session, why: 'waiting' | 'exited') => notify(sessionNote(s, why)))
+
+// Team news: polled here, not in the window, so it arrives while the window is closed to the menu bar.
+const teamWatch = new TeamWatch()
+async function watchTeam(): Promise<void> {
+  try {
+    const [teammates, lessons] = await Promise.all([teams.presence(), sessions.teamLessons()])
+    for (const note of teamWatch.diff(sessions.list(), teammates, lessons, (t) => sessions.nameIn(t), (s) => sessions.teamOf(s))) notify(note)
+  } catch {
+    /* offline: try again next time */
+  }
+}
+setInterval(() => void watchTeam(), 30_000)
 
 ipcMain.handle('clipboard:write', (_e, text: string) => clipboard.writeText(String(text).slice(0, 100_000)))
 ipcMain.handle('settings:get', () => ({ settings, login: loginSupport() }))
@@ -216,6 +233,7 @@ app.whenReady().then(() => {
   if (loginSupport().supported && process.platform !== 'linux') settings.openAtLogin = app.getLoginItemSettings().openAtLogin
   apply(null, settings)
   installMenu(command, (next) => updateSettings({ textSize: next(settings.textSize) }))
+  void watchTeam() // baseline: only what happens from now on is news
   createWindow()
   app.on('activate', () => showWindow())
 })

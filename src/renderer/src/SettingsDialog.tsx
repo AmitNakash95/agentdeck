@@ -44,6 +44,20 @@ export function SettingsDialog({ settings, onClose }: { settings: Settings; onCl
           />
         </section>
 
+        <section aria-labelledby="s-notify">
+          <h3 id="s-notify">Notifications</h3>
+          <p className="setting-hint section-hint">Sent while AgentDeck is in the background. Click one to jump to it. Focus and Do Not Disturb still apply.</p>
+          <Toggle label="A session needs you" hint="An agent is waiting for your input." checked={settings.notifyWaiting} onChange={(v) => set({ notifyWaiting: v })} />
+          <Toggle label="A session finished" hint="Its changes are ready to review." checked={settings.notifyDone} onChange={(v) => set({ notifyDone: v })} />
+          <Toggle
+            label="Someone starts on your project"
+            hint="A teammate or remote agent begins work where you have a live session, so you can avoid doing the same work twice."
+            checked={settings.notifyTeam}
+            onChange={(v) => set({ notifyTeam: v })}
+          />
+          <Toggle label="New team lessons" hint="A teammate saves a lesson on one of your projects (silent)." checked={settings.notifyLessons} onChange={(v) => set({ notifyLessons: v })} />
+        </section>
+
         <section aria-labelledby="s-appearance">
           <h3 id="s-appearance">Appearance</h3>
           <Choice

@@ -292,18 +292,31 @@ export class SessionManager extends EventEmitter {
         if (st) changes[s.id] = { commits: st.commits, files: st.files, added: st.added, removed: st.removed, uncommitted: st.uncommitted }
       })
     )
+    return { changes, lessons: (await this.teamLessons()).slice(0, 30) }
+  }
+
+  /** The team each session shares with (a session of a team you left falls back to Personal). */
+  teamOf(s: Session): string {
+    return this.teams.get(s.teamId).id
+  }
+
+  /** Your name in a team, as teammates see it. */
+  nameIn(teamId: string): string {
+    return this.teams.get(teamId).config.user
+  }
+
+  /** Lessons on the projects you have sessions in, per team, newest first. */
+  async teamLessons(): Promise<Insights['lessons']> {
     const pairs = new Map<string, { teamId: string; repo: string }>()
     for (const s of this.sessions) {
-      const teamId = this.teams.get(s.teamId).id
+      const teamId = this.teamOf(s)
       pairs.set(`${teamId}\n${s.repoKey}`, { teamId, repo: s.repoKey })
     }
-    const lessons = (
+    return (
       await Promise.all([...pairs.values()].map(async (p) => (await this.teams.get(p.teamId).learnings(p.repo).catch(() => [])).map((l) => ({ ...l, teamId: p.teamId }))))
     )
       .flat()
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      .slice(0, 30)
-    return { changes, lessons }
   }
 
   /** After leaving a team: its sessions keep running, now private to this computer. */

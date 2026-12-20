@@ -398,3 +398,4 @@ html[data-platform='win32'] body { font-family: 'Segoe UI Variable', 'Segoe UI',
 .ask-ai > div { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
 .ask-ai .muted { font-size: 12px; line-height: 1.4; }
 .ask-ai button { flex-shrink: 0; }
+.section-hint { display: block; margin: -2px 0 2px; }

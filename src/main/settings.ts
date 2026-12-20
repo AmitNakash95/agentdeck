@@ -32,7 +32,11 @@ export function sanitize(raw: unknown): Settings {
     textSize: pick(r.textSize, ['small', 'default', 'large', 'larger'] as const, d.textSize),
     reduceMotion: pick(r.reduceMotion, ['system', 'on'] as const, d.reduceMotion),
     contrast: pick(r.contrast, ['system', 'more'] as const, d.contrast),
-    focusRings: bool(r.focusRings, d.focusRings)
+    focusRings: bool(r.focusRings, d.focusRings),
+    notifyWaiting: bool(r.notifyWaiting, d.notifyWaiting),
+    notifyDone: bool(r.notifyDone, d.notifyDone),
+    notifyTeam: bool(r.notifyTeam, d.notifyTeam),
+    notifyLessons: bool(r.notifyLessons, d.notifyLessons)
   }
 }
 
