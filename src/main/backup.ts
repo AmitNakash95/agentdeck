@@ -159,6 +159,13 @@ export class BackupScheduler {
     return { ...this.status, dir: settings.backupDir || this.defaultDir }
   }
 
+  /** Status with whether the folder is versioned with git now. */
+  async describe(settings: Settings): Promise<BackupStatus> {
+    const dir = settings.backupDir || this.defaultDir
+    const { isGitRepo } = await import('./gitbackup')
+    return { ...this.current(settings), git: settings.backupGit && (await isGitRepo(dir)) }
+  }
+
   due(settings: Settings, now = Date.now()): boolean {
     if (settings.backupSchedule === 'off') return false
     const every = settings.backupSchedule === 'daily' ? DAY : 7 * DAY
@@ -179,14 +186,26 @@ export class BackupScheduler {
     try {
       const b = await collect(this.teams)
       const partial = incomplete(b)
-      const file = join(dir, `${PREFIX}${stamp()}${partial.length ? '-partial' : ''}.md`)
-      writePrivate(file, writeBackup(b))
-      prune(dir, settings.backupKeep)
+      const { gitBackup, isGitRepo } = await import('./gitbackup')
+      let file: string
+      let gitNote: string | undefined
+      if (settings.backupGit && (await isGitRepo(dir))) {
+        // Versioned: one file, a commit when it changed; git keeps every earlier version.
+        const lessons = count(b)
+        const msg = `AgentDeck backup: ${lessons} lesson${lessons === 1 ? '' : 's'}, ${b.tools?.accepted.length ?? 0} tools, ${b.skills?.length ?? 0} skills${partial.length ? ' (partial)' : ''}`
+        const r = await gitBackup(dir, writeBackup(b), msg)
+        file = r.file
+        gitNote = r.note
+      } else {
+        file = join(dir, `${PREFIX}${stamp()}${partial.length ? '-partial' : ''}.md`)
+        writePrivate(file, writeBackup(b))
+        prune(dir, settings.backupKeep)
+      }
       const now = new Date().toISOString()
       // A partial backup does not count as the scheduled one: it is tried again (at most every 6 hours) until complete.
       this.status = partial.length
-        ? { ...this.status, dir, lastAttemptAt: now, lastFile: file, lastError: null, incomplete: partial }
-        : { dir, lastAt: now, lastAttemptAt: now, lastFile: file, lastError: null, incomplete: [] }
+        ? { ...this.status, dir, lastAttemptAt: now, lastFile: file, lastError: null, incomplete: partial, gitNote }
+        : { dir, lastAt: now, lastAttemptAt: now, lastFile: file, lastError: null, incomplete: [], gitNote }
     } catch (e) {
       this.status = {
         ...this.status,

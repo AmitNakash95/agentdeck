@@ -95,8 +95,11 @@ export function LessonsSection({
           <span className="setting-label">Automatic backups</span>
           <span className="setting-hint">
             {settings.backupSchedule === 'off'
-              ? 'Off. Turn on to keep dated copies in a folder you choose. A folder that syncs (iCloud, OneDrive, Dropbox) keeps them off this computer too.'
-              : `Keeps the newest ${settings.backupKeep}. Last: ${when(status?.lastAt ?? null)}.`}
+              ? 'Off. Turn on to keep backups in a folder you choose. Pick a git repository (a private one) to keep every version, pushed for you.'
+              : status?.git
+                ? `Versioned with git: each change is a commit, pushed to origin. Last: ${when(status?.lastAt ?? null)}.`
+                : `Keeps the newest ${settings.backupKeep}. Last: ${when(status?.lastAt ?? null)}.`}
+            {status?.git && status.gitNote && <span> {status.gitNote}</span>}
             {status?.lastError && <span className="error-text"> Last attempt failed: {status.lastError}</span>}
             {!!status?.incomplete?.length && (
               <span className="error-text"> The last backup is not complete ({status.incomplete.join('; ')}); it is tried again every 6 hours.</span>
@@ -133,6 +136,25 @@ export function LessonsSection({
             </button>
           </span>
         </div>
+      )}
+      {settings.backupSchedule !== 'off' && (
+        <label className="setting">
+          <span className="setting-text">
+            <span className="setting-label">Keep versions in git</span>
+            <span className="setting-hint">
+              When the folder is a git repository: one file, a commit each time something changed, pushed to its origin. Use a private
+              repository; AgentDeck does not push to one GitHub reports as public.
+              {settings.backupGit && status && !status.git && ' This folder is not a git repository, so dated copies are kept instead.'}
+            </span>
+          </span>
+          <input
+            type="checkbox"
+            role="switch"
+            className="switch"
+            checked={settings.backupGit}
+            onChange={(e) => void Promise.resolve(set({ backupGit: e.target.checked })).then(() => window.api.backupStatus().then(setStatus))}
+          />
+        </label>
       )}
     </section>
   )

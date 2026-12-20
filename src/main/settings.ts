@@ -40,6 +40,7 @@ export function sanitize(raw: unknown): Settings {
     notifyTools: bool(r.notifyTools, d.notifyTools),
     backupSchedule: pick(r.backupSchedule, ['off', 'daily', 'weekly'] as const, d.backupSchedule),
     backupDir: typeof r.backupDir === 'string' ? r.backupDir.slice(0, 1024) : d.backupDir,
+    backupGit: typeof r.backupGit === 'boolean' ? r.backupGit : d.backupGit,
     backupKeep: typeof r.backupKeep === 'number' && Number.isInteger(r.backupKeep) && r.backupKeep >= 1 && r.backupKeep <= 1000 ? r.backupKeep : d.backupKeep
   }
 }

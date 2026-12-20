@@ -233,7 +233,9 @@ async function skillsView(): Promise<SkillsView> {
           const [info, skills] = await Promise.all([t.info(), server.listSkills()])
           return { ...base, admin: info?.role === 'admin', skills }
         } catch (e) {
-          return { ...base, error: (e as Error).message }
+          const m = (e as Error).message
+          // A team server from before skills: it needs the new version (its data stays).
+          return { ...base, error: / 404/.test(m) ? 'this team server is older than skills. Run its setup again to update it (lessons and members are kept).' : m }
         }
       })
   )
@@ -355,8 +357,8 @@ ipcMain.handle('tools:applyImport', (_e, file: string, choices: Record<string, s
   const picked = Object.fromEntries(Object.entries(choices ?? {}).filter(([, c]) => allowed.includes(c))) as Record<string, ToolImportChoice>
   return finder.applyImport(readBackupFile(pickedBackup(file)).tools ?? { accepted: [], dismissed: [] }, picked)
 })
-ipcMain.handle('backup:status', () => backups.current(settings))
-ipcMain.handle('backup:now', () => backups.run(settings))
+ipcMain.handle('backup:status', () => backups.describe(settings))
+ipcMain.handle('backup:now', async () => (await backups.run(settings), backups.describe(settings)))
 ipcMain.handle('backup:dir', async () => {
   const opts = { title: 'Folder for lesson backups', properties: ['openDirectory' as const, 'createDirectory' as const] }
   const res = await (parent() ? dialog.showOpenDialog(parent()!, opts) : dialog.showOpenDialog(opts))

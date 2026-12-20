@@ -253,6 +253,8 @@ export interface Settings {
   backupDir: string
   /** How many scheduled backups to keep; older ones are deleted. */
   backupKeep: number
+  /** When the backup folder is a git repository: commit one file and push it, instead of dated copies. */
+  backupGit: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -270,7 +272,8 @@ export const DEFAULT_SETTINGS: Settings = {
   notifyTools: false,
   backupSchedule: 'off',
   backupDir: '',
-  backupKeep: 30
+  backupKeep: 30,
+  backupGit: true
 }
 
 /** What the platform allows for "open at login" (not from a development build on macOS or Linux). */
@@ -321,6 +324,10 @@ export interface BackupStatus {
   lastAttemptAt?: string | null
   /** Teams the last scheduled backup could not list in full, with the reason. */
   incomplete?: string[]
+  /** The folder is a git repository and backups are versioned there. */
+  git?: boolean
+  /** What happened with git last time (nothing changed, not pushed and why). */
+  gitNote?: string
 }
 
 export interface Api {
