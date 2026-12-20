@@ -86,6 +86,17 @@ export interface SessionNext {
   prompt?: string
 }
 
+export interface UpdateStatus {
+  state: 'idle' | 'checking' | 'none' | 'available' | 'downloading' | 'ready' | 'error'
+  /** auto: downloaded and installed on restart; manual: you download it (unsigned macOS, .deb); off: development build. */
+  mode: 'auto' | 'manual' | 'off'
+  current: string
+  version?: string
+  percent?: number
+  error?: string
+  checkedAt?: number
+}
+
 export interface SessionTiming {
   working: number
   waiting: number
@@ -338,6 +349,8 @@ export interface Settings {
   favoriteAgent: AgentId | ''
   /** Each agent's default model ('' or missing: the agent's own default). */
   agentModels: Partial<Record<AgentId, string>>
+  /** Check GitHub releases for a new version every 6 hours. */
+  autoUpdate: boolean
   /** When the backup folder is a git repository: commit one file and push it, instead of dated copies. */
   backupGit: boolean
 }
@@ -360,7 +373,8 @@ export const DEFAULT_SETTINGS: Settings = {
   backupKeep: 30,
   backupGit: true,
   favoriteAgent: '',
-  agentModels: {}
+  agentModels: {},
+  autoUpdate: true
 }
 
 /** What the platform allows for "open at login" (not from a development build on macOS or Linux). */
@@ -457,6 +471,11 @@ export interface Api {
   /** Turns, tool calls and tokens from the agent's transcript; null for agents without one. */
   sessionMetrics(id: string): Promise<SessionMetrics | null>
   skills(): Promise<SkillsView>
+  updateStatus(): Promise<UpdateStatus>
+  checkForUpdates(): Promise<UpdateStatus>
+  /** Restarts into a downloaded update; with a manual one, opens its download page. */
+  installUpdate(): Promise<void>
+  onUpdate(cb: (s: UpdateStatus) => void): () => void
   /** Shared tools of each team on a team server, with your trust. */
   teamTools(): Promise<TeamToolsView[]>
   /** Shares one of your tools with a team (the admin approves it). */

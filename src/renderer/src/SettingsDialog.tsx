@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { ImportPreview, LoginSupport, Settings } from '../../shared/types'
+import type { ImportPreview, LoginSupport, Settings, UpdateStatus } from '../../shared/types'
 import { ImportFlow, LessonsSection } from './Lessons'
 import { Icon } from './Icon'
 import { LinearSection } from './Linear'
@@ -60,6 +60,8 @@ export function SettingsDialog({ settings, onClose }: { settings: Settings; onCl
                 onChange={(v) => set({ tray: v })}
               />
             </section>
+
+            <UpdatesSection settings={settings} set={set} />
 
             <section aria-labelledby="s-notify">
               <h3 id="s-notify">
@@ -211,5 +213,67 @@ function Choice<T extends string>(props: { label: string; hint?: string; value: 
         ))}
       </div>
     </div>
+  )
+}
+
+/** Settings → Updates: the version, whether it updates itself, and the one button that fits. */
+function UpdatesSection({ settings, set }: { settings: Settings; set: (p: Partial<Settings>) => void }) {
+  const [u, setU] = useState<UpdateStatus | null>(null)
+  useEffect(() => {
+    void window.api.updateStatus().then(setU)
+    return window.api.onUpdate(setU)
+  }, [])
+  if (!u) return null
+  const line =
+    u.mode === 'off'
+      ? 'Development build: updates are off.'
+      : u.state === 'checking'
+        ? 'Checking…'
+        : u.state === 'downloading'
+          ? `Downloading ${u.version ?? ''}${u.percent ? ` (${u.percent}%)` : ''}…`
+          : u.state === 'ready'
+            ? `${u.version} is downloaded and checked. Restart to use it.`
+            : u.state === 'available'
+              ? `${u.version} is out. ${navigator.platform.startsWith('Mac') ? 'This copy is not signed, so macOS needs you to install it: download it, then replace the app.' : 'Download it from the release page.'}`
+              : u.state === 'none'
+                ? 'You have the latest version.'
+                : u.state === 'error'
+                  ? u.error
+                  : u.mode === 'auto'
+                    ? 'Updates download in the background, checked against their checksum, and install when you restart.'
+                    : 'You are told when there is a new version.'
+  return (
+    <section aria-labelledby="s-updates">
+      <h3 id="s-updates">
+        <Icon name="download" size={15} />
+        Updates
+      </h3>
+      <div className="setting">
+        <span className="setting-text">
+          <span className="setting-label">AgentDeck {u.current}</span>
+          <span className="setting-hint" role="status">
+            {line}
+          </span>
+        </span>
+        <span className="row">
+          {u.state === 'ready' || u.state === 'available' ? (
+            <button className="primary" onClick={() => void window.api.installUpdate()}>
+              {u.state === 'ready' ? 'Restart to update' : 'Download'}
+            </button>
+          ) : (
+            <button disabled={u.mode === 'off' || u.state === 'checking' || u.state === 'downloading'} onClick={() => void window.api.checkForUpdates().then(setU)}>
+              Check now
+            </button>
+          )}
+        </span>
+      </div>
+      <Toggle
+        label="Check for updates automatically"
+        hint="Every 6 hours, from AgentDeck's GitHub releases. Nothing about you or your sessions is sent."
+        checked={settings.autoUpdate}
+        disabled={u.mode === 'off'}
+        onChange={(v) => set({ autoUpdate: v })}
+      />
+    </section>
   )
 }

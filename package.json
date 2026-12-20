@@ -22,6 +22,7 @@
     "dist:win": "electron-vite build && electron-builder --win"
   },
   "dependencies": {
+    "electron-updater": "6.8.11",
     "node-pty": "1.1.0"
   },
   "devDependencies": {
@@ -122,7 +123,13 @@
           "tray*.png"
         ]
       }
-    ]
+    ],
+    "publish": {
+      "provider": "github",
+      "owner": "AmitNakash95",
+      "repo": "agentdeck",
+      "releaseType": "release"
+    }
   },
   "author": "Amit Nakash",
   "homepage": "https://github.com/AmitNakash95/agentdeck#readme",
@@ -144,5 +151,8 @@
   ],
   "engines": {
     "node": ">=22"
+  },
+  "overrides": {
+    "semver": "7.8.6"
   }
 }

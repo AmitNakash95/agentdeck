@@ -1,6 +1,6 @@
 import type { AppCommand, BranchState, Learning, Presence, Session, Settings } from '../shared/types'
 
-export type NoteKind = 'waiting' | 'done' | 'team' | 'lesson' | 'tool' | 'pr'
+export type NoteKind = 'waiting' | 'done' | 'team' | 'lesson' | 'tool' | 'pr' | 'update'
 
 export interface Note {
   kind: NoteKind
@@ -17,7 +17,8 @@ export const NOTE_SETTING: Record<NoteKind, keyof Settings> = {
   team: 'notifyTeam',
   lesson: 'notifyLessons',
   tool: 'notifyTools',
-  pr: 'notifyDone'
+  pr: 'notifyDone',
+  update: 'autoUpdate'
 }
 
 /** New team-tool suggestions, folded into one note. */

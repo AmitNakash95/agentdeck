@@ -3,6 +3,7 @@ import { BrowserWindow, Menu, Notification, app, clipboard, dialog, ipcMain, saf
 import type { AgentId, AppCommand, BranchState, TeamToolsView, LoginSupport, NewSessionInput, SkillsView, TeamSkill, TeamSkillsView, Session, Settings, ToolDraft, ToolImportChoice } from '../shared/types'
 import { sessionMetrics } from './metrics'
 import { CLAUDE_MODELS, ollamaModels } from './commands'
+import { RELEASES, Updates } from './updates'
 import { openPr } from './pr'
 import { searchSessions } from './search'
 import { cleanSkill, linkSkills, localSkills, skillsIndex, writeTeamSkills } from './skills'
@@ -429,11 +430,19 @@ function updateSettings(patch: Partial<Settings>): Settings {
   const prev = settings
   settings = next
   apply(prev, next)
+  if (prev.autoUpdate !== next.autoUpdate) updates?.schedule(next.autoUpdate)
   saveSettings(next)
   send('settings', next)
   return next
 }
 ipcMain.handle('settings:set', (_e, patch: Partial<Settings>) => updateSettings(patch))
+let updates: Updates | undefined
+ipcMain.handle('updates:status', () => updates?.status ?? { state: 'idle', mode: 'off', current: app.getVersion() })
+ipcMain.handle('updates:check', () => updates?.check())
+ipcMain.handle('updates:install', async () => {
+  if (updates?.status.state === 'ready') await updates.install()
+  else void shell.openExternal(RELEASES)
+})
 ipcMain.handle('sessions:list', () => sessions.list())
 ipcMain.handle('agents', () => agentAvailability())
 ipcMain.handle('agents:models', (_e, agent: AgentId) => (agent === 'ollama' ? ollamaModels() : agent === 'claude' ? CLAUDE_MODELS : []))
@@ -670,6 +679,14 @@ app.whenReady().then(() => {
   scanTools(20_000)
   setTimeout(() => void syncSkills(), 15_000)
   void backups.tick(settings)
+  updates = new Updates((s, prev) => {
+    send('updates:status', s)
+    if (s.state === 'ready' && prev.state !== 'ready')
+      notify({ kind: 'update', title: `AgentDeck ${s.version} is ready`, body: 'Restart to update. Your sessions resume where they were.', command: { type: 'settings' } })
+    if (s.state === 'available' && prev.state !== 'available' && s.mode === 'manual')
+      notify({ kind: 'update', title: `AgentDeck ${s.version} is out`, body: 'Download it from the release page (Settings → Updates).', command: { type: 'settings' } })
+  })
+  updates.schedule(settings.autoUpdate)
   createWindow()
   app.on('activate', () => showWindow())
 })

@@ -1,0 +1,104 @@
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import { app } from 'electron'
+import type { UpdateStatus } from '../shared/types'
+
+const run = promisify(execFile)
+
+/**
+ * Updates from AgentDeck's GitHub releases (electron-updater checks the release's latest*.yml and the file's sha512).
+ * Installed in place where the platform allows it: Windows, the Linux AppImage, and a macOS build signed with a
+ * Developer ID (macOS refuses to update an unsigned app in place). Elsewhere you are told and given the download.
+ */
+
+export const RELEASES = 'https://github.com/AmitNakash95/agentdeck/releases/latest'
+
+/** How this build can update: in place, by download, or not at all (development). */
+export async function updateMode(platform = process.platform, packaged = app.isPackaged, env = process.env): Promise<UpdateStatus['mode']> {
+  if (!packaged) return 'off'
+  if (platform === 'linux') return env.APPIMAGE ? 'auto' : 'manual' // .deb: your package manager's job
+  if (platform === 'darwin') {
+    const r = await run('codesign', ['-dv', '--verbose=2', app.getPath('exe')]).then(
+      (x) => x.stderr,
+      (e: { stderr?: string }) => e.stderr ?? ''
+    )
+    return /Authority=Developer ID Application/.test(r) ? 'auto' : 'manual'
+  }
+  return 'auto'
+}
+
+/** Is `latest` newer than `current`? (x.y.z, prerelease tags ignored) */
+export function newer(latest: string, current: string): boolean {
+  const n = (v: string) => v.replace(/^v/, '').split(/[-+]/)[0].split('.').map((x) => Number(x) || 0)
+  const [a, b] = [n(latest), n(current)]
+  for (let i = 0; i < 3; i++) if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) > (b[i] ?? 0)
+  return false
+}
+
+export class Updates {
+  status: UpdateStatus = { state: 'idle', mode: 'off', current: app.getVersion() }
+  private timer?: NodeJS.Timeout
+  private ready = this.init()
+
+  constructor(private onChange: (s: UpdateStatus, prev: UpdateStatus) => void) {}
+
+  private set(patch: Partial<UpdateStatus>): void {
+    const prev = this.status
+    this.status = { ...this.status, ...patch }
+    this.onChange(this.status, prev)
+  }
+
+  private async init(): Promise<typeof import('electron-updater').autoUpdater | null> {
+    const mode = await updateMode().catch(() => 'manual' as const)
+    this.set({ mode })
+    if (mode === 'off') return null
+    const { autoUpdater } = await import('electron-updater')
+    autoUpdater.autoDownload = mode === 'auto'
+    autoUpdater.autoInstallOnAppQuit = mode === 'auto'
+    autoUpdater.allowPrerelease = false
+    autoUpdater.allowDowngrade = false
+    autoUpdater.logger = null
+    autoUpdater.on('checking-for-update', () => this.set({ state: 'checking', error: undefined }))
+    autoUpdater.on('update-not-available', () => this.set({ state: 'none', checkedAt: Date.now() }))
+    autoUpdater.on('update-available', (i) =>
+      // Never a downgrade, whatever the feed says.
+      newer(i.version, this.status.current)
+        ? this.set({ state: mode === 'auto' ? 'downloading' : 'available', version: i.version, checkedAt: Date.now() })
+        : this.set({ state: 'none', checkedAt: Date.now() })
+    )
+    autoUpdater.on('download-progress', (p) => this.set({ state: 'downloading', percent: Math.round(p.percent) }))
+    autoUpdater.on('update-downloaded', (i) => this.set({ state: 'ready', version: i.version, percent: 100 }))
+    autoUpdater.on('error', (e) => this.set({ state: 'error', error: friendly(e), checkedAt: Date.now() }))
+    return autoUpdater
+  }
+
+  /** Checks now, then every 6 hours while `enabled`. */
+  schedule(enabled: boolean): void {
+    clearInterval(this.timer)
+    this.timer = undefined
+    if (!enabled) return
+    setTimeout(() => void this.check(), 30_000)
+    this.timer = setInterval(() => void this.check(), 6 * 60 * 60 * 1000)
+  }
+
+  async check(): Promise<UpdateStatus> {
+    const u = await this.ready
+    if (!u) return this.status
+    await u.checkForUpdates().catch((e: Error) => this.set({ state: 'error', error: friendly(e) }))
+    return this.status
+  }
+
+  /** Restarts into the downloaded version. */
+  async install(): Promise<void> {
+    const u = await this.ready
+    if (u && this.status.state === 'ready') u.quitAndInstall(false, true)
+  }
+}
+
+function friendly(e: Error): string {
+  const m = e.message ?? String(e)
+  if (/404|Not Found|Unable to find latest version/i.test(m)) return 'No published release to update from yet.'
+  if (/ENOTFOUND|ETIMEDOUT|ECONNRESET|net::/i.test(m)) return 'Offline: will try again later.'
+  if (/sha512 checksum mismatch|signature/i.test(m)) return 'The download did not match its checksum or signature, so it was not installed.'
+  return m.split('\n')[0].slice(0, 200)
+}

@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { Api, AppCommand, Session, Settings } from '../shared/types'
+import type { Api, AppCommand, Session, Settings, UpdateStatus } from '../shared/types'
 
 const api: Api = {
   platform: process.platform,
@@ -35,6 +35,14 @@ const api: Api = {
   addLearning: (id, text) => ipcRenderer.invoke('sessions:learning', id, text),
   sessionMetrics: (id) => ipcRenderer.invoke('sessions:metrics', id),
   skills: () => ipcRenderer.invoke('skills:list'),
+  updateStatus: () => ipcRenderer.invoke('updates:status'),
+  checkForUpdates: () => ipcRenderer.invoke('updates:check'),
+  installUpdate: () => ipcRenderer.invoke('updates:install'),
+  onUpdate: (cb) => {
+    const h = (_e: Electron.IpcRendererEvent, s: UpdateStatus) => cb(s)
+    ipcRenderer.on('updates:status', h)
+    return () => ipcRenderer.off('updates:status', h)
+  },
   teamTools: () => ipcRenderer.invoke('tools:team'),
   shareTool: (teamId, toolId) => ipcRenderer.invoke('tools:share', teamId, toolId),
   decideTool: (teamId, id, approve) => ipcRenderer.invoke('tools:decide', teamId, id, approve),
