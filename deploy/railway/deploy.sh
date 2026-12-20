@@ -4,6 +4,7 @@
 # Needs the Railway CLI (brew install railway) signed in (railway login). Re-running redeploys the same project.
 set -euo pipefail
 cd "$(dirname "$0")"
+# shellcheck source=../preflight.sh
 source ../preflight.sh
 TEAM="${1:-AgentDeck team}"
 SERVICE=agentdeck-server
@@ -16,6 +17,7 @@ command -v railway >/dev/null && signed_in "railway whoami" "railway login"
 done_preflight
 
 STATE=.railway-team # remembers the admin token between runs (git-ignored)
+# shellcheck disable=SC1090 # our own state file, written below
 if [ -f "$STATE" ]; then source "$STATE"; else
   TEAM_TOKEN="$(openssl rand -hex 24)"
   printf 'TEAM_TOKEN=%s\n' "$TEAM_TOKEN" > "$STATE" && chmod 600 "$STATE"
@@ -34,6 +36,7 @@ if ! railway variables --service "$SERVICE" >/dev/null 2>&1; then
   railway add --service "$SERVICE"
 fi
 echo "Setting the server's variables"
+# shellcheck disable=SC2016 # ${{Postgres.DATABASE_URL}} is a Railway reference, expanded by Railway
 railway variables --service "$SERVICE" --skip-deploys \
   --set "TEAM_TOKEN=$TEAM_TOKEN" \
   --set "TEAM_NAME=$TEAM" \

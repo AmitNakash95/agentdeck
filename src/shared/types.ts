@@ -59,6 +59,8 @@ export interface Api {
   archive(id: string, deleteBranch: boolean): Promise<void>
   addLearning(id: string, text: string): Promise<string>
   openInEditor(id: string): Promise<void>
+  /** 'darwin', 'linux' or 'win32'. */
+  platform: string
   /** Every team you are in, with each one's connection status. */
   teams(): Promise<TeamsView>
   /** Adds a team from a URL and token (checked first; rejects with the reason when it does not answer). */
@@ -73,6 +75,8 @@ export interface Api {
   /** Creates a member and returns their invite code (shown once). */
   inviteMember(teamId: string, name: string): Promise<string>
   revokeMember(teamId: string, memberId: string): Promise<void>
+  /** The team's MCP endpoint and your token, for connecting remote agents. Null for Personal and Supabase. */
+  mcpEndpoint(teamId: string): Promise<{ url: string; token: string } | null>
   /** Invite code for a Supabase team (the shared key). */
   shareCode(teamId: string): Promise<string>
   prerequisites(): Promise<Prerequisites>

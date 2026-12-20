@@ -5,6 +5,7 @@ import { listBranches } from './git'
 import { SessionManager } from './sessions'
 import { HOME } from './store'
 import { Teams } from './team/registry'
+import { iconPath, kitDir } from './kit'
 import { prerequisites, startLocalServer } from './team/setup'
 
 let win: BrowserWindow | null = null
@@ -15,24 +16,35 @@ function createWindow(): void {
   // AgentDeck is a dark app: keep native controls (scrollbars, menus, dialogs) dark even in light mode.
   nativeTheme.themeSource = 'dark'
   // The packaged app gets its icon from build/icon.png; in development, show it in the Dock too.
-  if (!app.isPackaged && process.platform === 'darwin') app.dock?.setIcon(join(app.getAppPath(), 'build', 'icon.png'))
+  if (!app.isPackaged && process.platform === 'darwin') app.dock?.setIcon(iconPath())
   win = new BrowserWindow({
     width: 1400,
     height: 900,
     minWidth: 900,
     minHeight: 560,
     title: 'AgentDeck',
-    titleBarStyle: 'hiddenInset',
+    // macOS: content under the traffic lights. Windows and Linux: the system's own title bar.
+    ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset' as const } : { icon: iconPath(), autoHideMenuBar: true }),
     backgroundColor: '#0f1115',
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
-      sandbox: false
+      nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true
     }
   })
   if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(process.env.ELECTRON_RENDERER_URL)
   else void win.loadFile(join(__dirname, '../renderer/index.html'))
   win.on('closed', () => (win = null))
+  // The UI never opens other windows or leaves its own page: links go to the system browser.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https:\/\//.test(url)) void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  win.webContents.on('will-navigate', (e, url) => {
+    if (url !== win?.webContents.getURL()) e.preventDefault()
+  })
 
   // Dev aid: AGENTDECK_SCREENSHOT=/path.png captures the window after load and quits.
   const shotPath = process.env.AGENTDECK_SCREENSHOT
@@ -80,11 +92,12 @@ ipcMain.handle('team:info', (_e, id: string) => teams.get(id).info().catch(() =>
 ipcMain.handle('team:members', (_e, id: string) => teams.get(id).members())
 ipcMain.handle('team:invite', (_e, id: string, name: string) => teams.get(id).invite(name))
 ipcMain.handle('team:revoke', (_e, id: string, memberId: string) => teams.get(id).revoke(memberId))
+ipcMain.handle('team:mcp', (_e, id: string) => teams.get(id).mcpEndpoint())
 ipcMain.handle('team:shareCode', (_e, id: string) => teams.get(id).shareCode())
 ipcMain.handle('team:prereqs', () => prerequisites())
-ipcMain.handle('app:projectDir', () => app.getAppPath())
+ipcMain.handle('app:projectDir', () => kitDir())
 ipcMain.handle('team:setupLocal', async (_e, teamName: string, user: string) => {
-  const { url, token } = await startLocalServer(app.getAppPath(), teamName)
+  const { url, token } = await startLocalServer(kitDir(), teamName)
   await teams.add({ backend: 'selfhosted', url, token, user, team: teamName })
   return teamsChanged()
 })

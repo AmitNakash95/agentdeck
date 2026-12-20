@@ -135,6 +135,46 @@ if (process.env.SKIP_DOCKER) {
       check(rt.kind === 'railway' && rt.team === 'Ops', 'invites: Railway codes round-trip')
     }
 
+    // MCP: remote agents use the team's memory over /mcp with a member token.
+    {
+      const admin = machine('mcp-admin', { backend: 'selfhosted', user: 'Amit', url: server, token: 'test-team-token-0123456789' })
+      const { decodeInvite } = await import('../../src/main/team/invite')
+      const token = decodeInvite(await admin.invite('Cloud agent')).token
+      let n = 0
+      const rpc = async (method: string, params: object = {}, tok = token, notify = false) => {
+        const r = await fetch(`${server}/mcp`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${tok}` },
+          body: JSON.stringify({ jsonrpc: '2.0', method, params, ...(notify ? {} : { id: ++n }) })
+        })
+        return { status: r.status, body: r.status === 200 ? ((await r.json()) as { result?: any; error?: any }) : undefined }
+      }
+      const call = async (name: string, args: object) => (await rpc('tools/call', { name, arguments: args })).body!.result
+      const init = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'claude-code', version: '1' } })
+      check(init.body?.result?.serverInfo?.name === 'agentdeck' && init.body.result.protocolVersion === '2025-06-18', 'mcp: initialize')
+      check((await rpc('notifications/initialized', {}, token, true)).status === 202, 'mcp: notifications get 202')
+      const names = (await rpc('tools/list')).body!.result.tools.map((t: { name: string }) => t.name)
+      check(['team_lessons', 'save_lesson', 'who_is_working', 'announce_work', 'finish_work'].every((t) => names.includes(t)), 'mcp: tools listed')
+      const repoUrl = `git@github.com:Acme/mcp-${Date.now()}.git`
+      const key = normalizeRemote(repoUrl)
+      await call('save_lesson', { repo: repoUrl, text: 'Seed data lives in db/seed.sql', task: 'CI fix' })
+      check((await admin.learnings(key)).some((l) => l.text.includes('db/seed.sql') && l.author === 'Cloud agent'), 'mcp: a remote lesson reaches the app')
+      await admin.addLearning({ repo: key, text: 'Run make db-up before tests', session: 's', agent: 'claude' })
+      check((await call('team_lessons', { repo: `https://github.com/acme/${key.split('/').pop()}` })).content[0].text.includes('make db-up'), 'mcp: the agent reads the app\'s lessons (any remote URL form)')
+      await call('announce_work', { repo: repoUrl, title: 'Nightly dependency bump', ttl_minutes: 5 })
+      const desk = machine('mcp-desk', { backend: 'selfhosted', user: 'Dana', url: server, token: 'test-team-token-0123456789' })
+      check((await desk.presence([key])).some((p) => p.title === 'Nightly dependency bump'), 'mcp: announced work shows in teammates\' sidebars')
+      check((await call('who_is_working', { repo: key })).content[0].text.includes('Nightly dependency bump'), 'mcp: who_is_working lists it')
+      await call('finish_work', { repo: repoUrl, title: 'Nightly dependency bump' })
+      check(!(await desk.presence([key])).some((p) => p.title === 'Nightly dependency bump'), 'mcp: finish_work removes it')
+      const bad = await call('save_lesson', { repo: key, text: '' })
+      check(bad.isError === true, 'mcp: bad arguments come back as a tool error')
+      check((await rpc('tools/list', {}, 'not-a-real-token-123456')).status === 401, 'mcp: a wrong token is rejected')
+      const m = (await admin.members()).find((x) => x.name === 'Cloud agent')!
+      await admin.revoke(m.id)
+      check((await rpc('tools/list')).status === 401, 'mcp: a removed member\'s agent is locked out')
+    }
+
     // Google Cloud, AWS and Railway run this same server (deploy/gcp, deploy/aws); the app talks to it the same way.
     for (const kind of ['gcp', 'aws', 'railway'] as const) {
       await sharedBehaviour(

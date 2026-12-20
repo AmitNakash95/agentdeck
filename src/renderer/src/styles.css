@@ -225,6 +225,11 @@ kbd { font: 11px system-ui; opacity: 0.6; margin-inline-start: 6px; letter-spaci
 .team-row .chev { font-size: 18px; }
 .add-team { align-self: flex-start; margin-top: 6px; }
 
+/* Windows and Linux have a system title bar, so no room is kept for traffic lights and nothing drags the window. */
+html:not([data-platform='darwin']) .sidebar { padding-top: 14px; -webkit-app-region: no-drag; }
+html:not([data-platform='darwin']) .toolbar { -webkit-app-region: no-drag; }
+html[data-platform='win32'] body { font-family: 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif; }
+
 /* Accessibility: gentler equivalents, not no feedback. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; }

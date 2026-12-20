@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Sourced by the deploy scripts: checks tools up front and says exactly how to fix what is missing.
 need() { # need <command> <how to install> [how to sign in check command]
   if ! command -v "$1" >/dev/null 2>&1; then

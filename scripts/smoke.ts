@@ -1,7 +1,7 @@
 // End-to-end check of the session engine without the UI: worktree, real PTY, status, diff, commit, learning, archive.
 // Run with `npm run smoke` (executes under Electron's Node so the node-pty build matches).
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -9,7 +9,7 @@ const tmp = mkdtempSync(join(tmpdir(), 'agentdeck-smoke-'))
 process.env.AGENTDECK_HOME = join(tmp, 'home')
 const repo = join(tmp, 'repo')
 const sh = (args: string[], cwd = repo) => execFileSync('git', args, { cwd }).toString()
-execFileSync('mkdir', ['-p', repo])
+mkdirSync(repo, { recursive: true })
 sh(['init', '-q', '-b', 'main'])
 writeFileSync(join(repo, 'README.md'), 'hello\n')
 sh(['add', '.'])
@@ -32,8 +32,16 @@ check(existsSync(s.worktree), 'worktree created')
 check(sh(['branch', '--list', s.branch]).includes(s.branch), `branch ${s.branch} exists`)
 check(existsSync(join(s.worktree, '.agentdeck', 'LEARNINGS.md')), 'shared context linked into worktree')
 
-m.write(s.id, 'echo changed >> README.md && echo new > added.txt && echo DONE-$((40+2))\r')
-await wait(1500)
+// The session runs the user's shell: PowerShell on Windows, $SHELL elsewhere. Either way the marker is computed,
+// so finding it proves the command ran (not just that the input was echoed).
+m.write(
+  s.id,
+  process.platform === 'win32'
+    ? 'Add-Content README.md changed; Set-Content added.txt new; "DONE-$(40+2)"\r'
+    : 'echo changed >> README.md && echo new > added.txt && echo DONE-$((40+2))\r'
+)
+// Shells start at different speeds (PowerShell on a CI runner is slow): wait up to 30 s.
+for (let i = 0; i < 300 && !m.backlog(s.id).includes('DONE-42'); i++) await wait(100)
 check(m.backlog(s.id).includes('DONE-42'), 'PTY ran the command')
 await wait(3500)
 check(m.list()[0].status === 'waiting', 'quiet session is marked waiting')
@@ -65,7 +73,7 @@ process.env.CLAUDE_CONFIG_DIR = join(tmp, 'claude-config')
 const { agentCommand } = await import('../src/main/sessions')
 check(!agentCommand('claude', '/bin/claude', true, s.worktree).includes('--continue'), 'no --continue without a saved conversation')
 const convDir = join(process.env.CLAUDE_CONFIG_DIR, 'projects', s.worktree.replace(/[^a-zA-Z0-9]/g, '-'))
-execFileSync('mkdir', ['-p', convDir])
+mkdirSync(convDir, { recursive: true })
 writeFileSync(join(convDir, 'abc.jsonl'), '{}\n')
 check(agentCommand('claude', '/bin/claude', true, s.worktree).includes('--continue'), '--continue once a conversation exists')
 check(!agentCommand('claude', '/bin/claude', false, s.worktree).includes('--continue'), 'a fresh start never continues')

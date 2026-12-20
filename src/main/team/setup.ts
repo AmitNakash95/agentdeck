@@ -1,18 +1,11 @@
-import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync, chmodSync } from 'node:fs'
 import { join } from 'node:path'
-import { promisify } from 'node:util'
 import type { Prerequisites } from '../../shared/types'
+import { runInShell, which } from '../platform'
 
-const run = promisify(execFile)
-const shell = process.env.SHELL || '/bin/zsh'
-
-/** Runs a command in the user's login shell, so tools installed with Homebrew, nvm and the like are found. */
-function sh(cmd: string, cwd?: string, timeout = 15_000) {
-  return run(shell, ['-lc', cmd], { cwd, timeout, maxBuffer: 16 * 1024 * 1024 })
-}
-const has = (tool: string) => sh(`command -v ${tool}`).then(() => true, () => false)
+const sh = runInShell
+const has = (tool: string) => which(tool).then(Boolean)
 
 export async function prerequisites(): Promise<Prerequisites> {
   const [docker, terraform, gcloud, aws, railway, node] = await Promise.all(['docker', 'terraform', 'gcloud', 'aws', 'railway', 'node'].map(has))
@@ -30,7 +23,7 @@ export async function startLocalServer(projectDir: string, teamName: string): Pr
   const dir = join(projectDir, 'server')
   if (!existsSync(join(dir, 'docker-compose.yml'))) throw new Error(`Server files not found in ${dir}`)
   const pre = await prerequisites()
-  if (!pre.docker) throw new Error('Docker is not installed. Install Docker Desktop (https://docker.com/products/docker-desktop), open it once, then try again.')
+  if (!pre.docker) throw new Error('Docker is not installed. Install Docker Desktop (https://docker.com/products/docker-desktop) or, on Linux, Docker Engine, then try again.')
   if (!pre.dockerRunning) throw new Error('Docker is installed but not running. Open Docker Desktop, wait until it says it is running, then try again.')
 
   const envFile = join(dir, '.env')

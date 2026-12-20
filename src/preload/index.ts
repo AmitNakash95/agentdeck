@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { Api, Session } from '../shared/types'
 
 const api: Api = {
+  platform: process.platform,
   listSessions: () => ipcRenderer.invoke('sessions:list'),
   agents: () => ipcRenderer.invoke('agents'),
   teams: () => ipcRenderer.invoke('team:list'),
@@ -12,6 +13,7 @@ const api: Api = {
   members: (id) => ipcRenderer.invoke('team:members', id),
   inviteMember: (id, name) => ipcRenderer.invoke('team:invite', id, name),
   revokeMember: (id, memberId) => ipcRenderer.invoke('team:revoke', id, memberId),
+  mcpEndpoint: (id) => ipcRenderer.invoke('team:mcp', id),
   shareCode: (id) => ipcRenderer.invoke('team:shareCode', id),
   prerequisites: () => ipcRenderer.invoke('team:prereqs'),
   setupLocalServer: (teamName, user) => ipcRenderer.invoke('team:setupLocal', teamName, user),

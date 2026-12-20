@@ -8,7 +8,10 @@ const RECENT_KEY = 'agentdeck.recentRepos'
 const recentRepos = (): string[] => JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]')
 const rememberRepo = (repo: string) =>
   localStorage.setItem(RECENT_KEY, JSON.stringify([repo, ...recentRepos().filter((r) => r !== repo)].slice(0, 8)))
-const repoName = (path: string) => path.split('/').pop() ?? path
+const isMac = window.api.platform === 'darwin'
+/** Shortcut modifier: Cmd on macOS, Ctrl elsewhere. */
+const MOD = isMac ? '⌘' : 'Ctrl+'
+
 const projectName = (repoKey: string) => repoKey.split('/').pop() ?? repoKey
 
 const COLLAPSED_KEY = 'agentdeck.collapsed'
@@ -83,7 +86,7 @@ export function App() {
   // Cmd+N new session, Cmd+1..9 jump to a session.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!e.metaKey) return
+      if (!(isMac ? e.metaKey : e.ctrlKey)) return
       if (e.key === 'n') {
         e.preventDefault()
         setShowNew(true)
@@ -118,7 +121,7 @@ export function App() {
           {waiting > 0 && <span className="badge" title="Sessions waiting for you">{waiting}</span>}
         </div>
         <button className="primary" onClick={() => setShowNew(true)}>
-          + New session <kbd>⌘N</kbd>
+          + New session <kbd>{MOD}N</kbd>
         </button>
         <nav className="tree">
           {tree.map((team) => {
@@ -213,7 +216,7 @@ export function App() {
             <img className="hero" src={mark} alt="" />
             <h1>Deal your agents in.</h1>
             <p>Claude, Codex and Gemini side by side, each on its own branch, so nobody steps on anybody. Your team's lessons follow every session.</p>
-            <button className="primary" onClick={() => setShowNew(true)}>Deal a session <kbd>⌘N</kbd></button>
+            <button className="primary" onClick={() => setShowNew(true)}>Deal a session <kbd>{MOD}N</kbd></button>
           </div>
         )}
       </main>

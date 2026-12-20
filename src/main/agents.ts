@@ -1,11 +1,9 @@
-import { execFile } from 'node:child_process'
 import { accessSync, constants, readdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { promisify } from 'node:util'
 import { AGENTS, type AgentId } from '../shared/types'
+import { isWindows, userShell, which } from './platform'
 
-const run = promisify(execFile)
 const home = homedir()
 
 function executable(path: string): boolean {
@@ -31,6 +29,10 @@ function versions(dir: string): string[] {
 
 /** Places CLIs are often installed that a GUI app's PATH does not include. */
 function fallbacks(command: string): string[] {
+  if (isWindows) {
+    const appData = process.env.APPDATA ?? join(home, 'AppData', 'Roaming')
+    return [join(appData, 'npm', `${command}.cmd`), join(home, '.bun', 'bin', `${command}.exe`), join(home, '.local', 'bin', `${command}.exe`)]
+  }
   const dirs = [
     join(home, '.local/bin'),
     join(home, '.claude/local'),
@@ -57,19 +59,13 @@ const cache = new Map<AgentId, string | null>()
 
 /** Absolute path of the agent's CLI, or null when it is not installed. */
 export async function resolveAgent(agent: AgentId): Promise<string | null> {
-  if (agent === 'shell') return process.env.SHELL || '/bin/zsh'
+  if (agent === 'shell') return userShell()
   if (cache.has(agent)) return cache.get(agent)!
   const command = AGENTS[agent].command
   let found: string | null = null
-  try {
-    // An interactive login shell reads .zprofile and .zshrc, where nvm, asdf and friends set PATH.
-    const shell = process.env.SHELL || '/bin/zsh'
-    const { stdout } = await run(shell, ['-lic', `command -v ${command}`], { timeout: 8000 })
-    const line = stdout.trim().split('\n').pop() ?? ''
-    if (line.startsWith('/') && executable(line)) found = line
-  } catch {
-    // not on PATH
-  }
+  // An interactive login shell reads .zprofile and .zshrc, where nvm, asdf and friends set PATH.
+  const onPath = await which(command)
+  if (onPath && executable(onPath)) found = onPath
   found ??= fallbacks(command).find(executable) ?? null
   cache.set(agent, found)
   return found

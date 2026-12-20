@@ -4,6 +4,7 @@
 # Safe to run again: it keeps the same token and data. (AgentDeck's Team → Create a team → This computer does the same.)
 set -euo pipefail
 cd "$(dirname "$0")"
+# shellcheck source=../deploy/preflight.sh
 source ../deploy/preflight.sh
 TEAM="${1:-AgentDeck team}"
 

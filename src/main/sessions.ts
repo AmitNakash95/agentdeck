@@ -1,14 +1,14 @@
 import { randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, symlinkSync, writeFileSync, realpathSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, realpathSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { EventEmitter } from 'node:events'
 import * as pty from 'node-pty'
-import { AGENTS, type AgentId, type NewSessionInput, type Session } from '../shared/types'
+import { AGENTS, type NewSessionInput, type Session } from '../shared/types'
 import * as g from './git'
 import { INSTALL_HINT, resolveAgent } from './agents'
 import { CONTEXT, WORKTREES, loadSessions, saveSessions } from './store'
 import { Team } from './team'
+import { linkDir, shellArgs, userShell } from './platform'
 import type { Teams } from './team/registry'
 
 const BACKLOG_LIMIT = 1_000_000 // characters of terminal output kept per session for replay
@@ -34,34 +34,9 @@ function contextDir(teamId: string, repoKey: string): string {
   return dir
 }
 
-const quote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
 
-/**
- * Whether Claude Code saved a conversation for this folder. It keeps them in
- * <config>/projects/<path with every non-alphanumeric character as '-'>/<id>.jsonl.
- * `claude --continue` fails with "No conversation found" when there is none.
- */
-export function hasClaudeConversation(cwd: string): boolean {
-  const config = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
-  const dir = join(config, 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'))
-  try {
-    return readdirSync(dir).some((f) => f.endsWith('.jsonl'))
-  } catch {
-    return false
-  }
-}
-
-/** The command line for an agent. `resume` continues the agent's last conversation where there is one. */
-export function agentCommand(agent: AgentId, bin: string, resume: boolean, cwd: string): string {
-  const base = quote(bin)
-  if (agent === 'claude') {
-    const hint = 'Lessons from earlier sessions on this repo are in .agentdeck/LEARNINGS.md. Read it before you start.'
-    const cont = resume && hasClaudeConversation(cwd) ? ' --continue' : ''
-    return `${base}${cont} --append-system-prompt ${JSON.stringify(hint)}`
-  }
-  if (agent === 'codex' && resume) return `${base} resume --last`
-  return base
-}
+export { agentCommand, hasClaudeConversation } from './commands'
+import { agentCommand } from './commands'
 
 export class SessionManager extends EventEmitter {
   private sessions: Session[] = loadSessions()
@@ -151,7 +126,7 @@ export class SessionManager extends EventEmitter {
     const teamId = this.teams.has(input.teamId) ? input.teamId! : this.teams.teamFor(key)
     this.teams.assign(key, teamId)
     await g.excludeInRepo(repo, '.agentdeck')
-    symlinkSync(contextDir(teamId, key), join(worktree, '.agentdeck'))
+    linkDir(contextDir(teamId, key), join(worktree, '.agentdeck'))
     await this.refreshLearnings(teamId, key)
 
     const session: Session = {
@@ -174,7 +149,6 @@ export class SessionManager extends EventEmitter {
   }
 
   private async spawn(session: Session, resume: boolean): Promise<void> {
-    const shell = process.env.SHELL || '/bin/zsh'
     // Full terminal reset, so a restart does not draw over the previous run's screen.
     this.emit('data', session.id, '\x1bc')
     const bin = await resolveAgent(session.agent)
@@ -190,10 +164,10 @@ export class SessionManager extends EventEmitter {
       this.changed()
       return
     }
-    const cmd = session.agent === 'shell' ? [] : ['-c', agentCommand(session.agent, bin, resume && !!session.ran, session.worktree)]
+    const cmd = session.agent === 'shell' ? undefined : agentCommand(session.agent, bin, resume && !!session.ran, session.worktree)
     session.ran = true
     // A login shell gives the agent the same PATH the user has in their terminal.
-    const proc = pty.spawn(shell, ['-l', '-i', ...cmd], {
+    const proc = pty.spawn(userShell(), shellArgs(cmd), {
       name: 'xterm-256color',
       cwd: session.worktree,
       cols: 120,

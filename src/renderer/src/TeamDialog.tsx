@@ -418,9 +418,41 @@ function Connected({ team, onLeave }: { team: TeamSummary; onLeave: () => void }
 
       {info?.role === 'member' && <p className="muted">Ask your team admin to invite more people.</p>}
 
+      <ConnectAgent teamId={team.id} />
+
       <div className="row">
         <button className="danger" onClick={() => void leave()}>Leave team</button>
       </div>
+    </>
+  )
+}
+
+/** Commands that connect any MCP-capable agent (cloud sessions, CI, other machines) to this team's memory. */
+function ConnectAgent({ teamId }: { teamId: string }) {
+  const [ep, setEp] = useState<{ url: string; token: string } | null>(null)
+  const [show, setShow] = useState(false)
+  useEffect(() => void window.api.mcpEndpoint(teamId).then(setEp), [teamId])
+  if (!ep) return null
+  const auth = `Authorization: Bearer ${ep.token}`
+  const claude = `claude mcp add --transport http agentdeck ${ep.url} --header "${auth}"`
+  const json = JSON.stringify({ mcpServers: { agentdeck: { type: 'http', url: ep.url, headers: { Authorization: `Bearer ${ep.token}` } } } })
+  return (
+    <>
+      <h3>Connect a remote agent (MCP)</h3>
+      <p className="muted">
+        Agents outside AgentDeck (a cloud session, a CI job, another machine) can read and save team lessons and show what they
+        are working on. The command contains your token: for a shared or CI agent, invite it as its own member instead.
+      </p>
+      {show ? (
+        <>
+          <label>Claude Code</label>
+          <Copy text={claude} />
+          <label>Other MCP clients (JSON config)</label>
+          <Copy text={json} />
+        </>
+      ) : (
+        <button type="button" onClick={() => setShow(true)}>Show connection commands</button>
+      )}
     </>
   )
 }

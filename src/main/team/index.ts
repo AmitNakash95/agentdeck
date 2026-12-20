@@ -104,6 +104,12 @@ export class Team {
     return encodeInvite({ url: shareableUrl(this.config.url), token: m.token, kind: s.kind, team })
   }
 
+  /** Where remote agents connect over MCP, with your token. Only team servers have it (not Supabase or Personal). */
+  mcpEndpoint(): { url: string; token: string } | null {
+    if (!this.server() || !this.config.url || !this.config.token) return null
+    return { url: `${shareableUrl(this.config.url)}/mcp`, token: this.config.token }
+  }
+
   async revoke(id: string): Promise<void> {
     await this.server()?.revokeMember(id)
   }

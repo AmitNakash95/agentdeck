@@ -4,6 +4,7 @@
 # Terraform shows each plan and asks before creating anything.
 set -euo pipefail
 cd "$(dirname "$0")"
+# shellcheck source=../preflight.sh
 source ../preflight.sh
 REGION="${1:-eu-central-1}"
 TEAM="${2:-AgentDeck team}"

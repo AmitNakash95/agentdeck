@@ -4,6 +4,7 @@ import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import pg from 'pg'
+import { mcp } from './mcp.mjs'
 
 const { DATABASE_URL, TEAM_TOKEN, PORT = '8787' } = process.env
 if (!DATABASE_URL || !TEAM_TOKEN) {
@@ -22,7 +23,7 @@ const ssl = { require: { rejectUnauthorized: false }, verify: { rejectUnauthoriz
 const pool = new pg.Pool({ connectionString: DATABASE_URL, max: Number(process.env.DATABASE_POOL ?? 10), ssl })
 await pool.query(readFileSync(new URL('./schema.sql', import.meta.url), 'utf8'))
 
-const AGENTS = new Set(['claude', 'codex', 'gemini', 'shell'])
+const AGENTS = new Set(['claude', 'codex', 'gemini', 'shell', 'mcp'])
 const STATUSES = new Set(['running', 'waiting', 'exited'])
 const MAX_BODY = 1_000_000
 
@@ -196,6 +197,12 @@ const routes = {
 // Rows nobody refreshed for a day are gone for good.
 setInterval(() => void pool.query(`delete from presence where updated_at < now() - interval '1 day'`).catch(() => {}), 3_600_000)
 
+const handleMcp = mcp({
+  pool,
+  teamName: process.env.TEAM_NAME ?? 'AgentDeck team',
+  version: JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version
+})
+
 createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x')
   const send = (status, data) => {
@@ -204,6 +211,24 @@ createServer(async (req, res) => {
   }
   try {
     if (url.pathname === '/health') return send(200, { ok: true })
+    if (url.pathname === '/mcp') {
+      // Streamable HTTP without server-sent streams: POST in, JSON out. GET (a stream) is not offered.
+      if (req.method !== 'POST') {
+        res.writeHead(405, { allow: 'POST' })
+        return res.end()
+      }
+      const who = await identify(req)
+      if (!who) {
+        res.writeHead(401, { 'content-type': 'application/json', 'www-authenticate': 'Bearer realm="agentdeck"' })
+        return res.end(JSON.stringify({ error: 'invalid token' }))
+      }
+      const [status, out] = await handleMcp(await body(req), who, req.headers)
+      if (out === undefined) {
+        res.writeHead(status)
+        return res.end()
+      }
+      return send(status, out)
+    }
     const route = routes[`${req.method} ${url.pathname}`]
     if (!route) return send(404, { error: 'not found' })
     const who = await identify(req)

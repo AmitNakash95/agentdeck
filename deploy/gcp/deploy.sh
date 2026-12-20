@@ -4,6 +4,7 @@
 # Terraform shows each plan and asks before creating anything.
 set -euo pipefail
 cd "$(dirname "$0")"
+# shellcheck source=../preflight.sh
 source ../preflight.sh
 PROJECT="${1:?usage: ./deploy.sh <project-id> [region] [\"Team name\"]}"
 REGION="${2:-europe-west1}"

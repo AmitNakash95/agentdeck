@@ -74,7 +74,12 @@ export function normalizeRemote(url: string): string {
   return u.replace(/\/+$/, '').toLowerCase()
 }
 
+/** Key for a repo with no remote: its folder name. Works for Windows paths too. */
+export function localKey(repo: string): string {
+  return `local/${(repo.split(/[\\/]/).filter(Boolean).pop() ?? repo).toLowerCase()}`
+}
+
 export async function repoKey(repo: string): Promise<string> {
   const url = (await git(repo, ['remote', 'get-url', 'origin']).catch(() => '')).trim()
-  return url ? normalizeRemote(url) : `local/${repo.split('/').pop()!.toLowerCase()}`
+  return url ? normalizeRemote(url) : localKey(repo)
 }

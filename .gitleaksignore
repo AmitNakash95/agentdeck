@@ -1,0 +1,2 @@
+# Test-only JWT secret for the local PostgREST container in the team integration test (not a real credential).
+a8697581a98c2c0144d19c332f321b829b2bb6d7:scripts/team-test/docker-compose.yml:generic-api-key:30
