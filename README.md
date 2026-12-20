@@ -30,7 +30,8 @@ AgentDeck deals each agent its own hand:
 | 👀 **Who needs me?** | Tab through terminals | 🟢 working · 🟠 waiting for you · ⚫ done, plus a desktop ping |
 | 🧠 **Lessons** | Lost when the chat ends | "Save learning" once and every future session, yours or a teammate's, starts with it |
 | 👥 **Teams** | "Is anyone on the checkout bug?" | Teammates' live sessions show up next to yours, grouped by team and project. Be in as many teams as you like |
-| 🌐 **Remote agents** | Cloud and CI agents start from zero | They connect over MCP: read the team's lessons, save new ones, say what they're working on |
+| 🌐 **Remote agents** | Cloud and CI agents are invisible and start from zero | Over MCP they register sessions that show up in everyone's sidebar, read and save lessons, and see who is on what |
+| 📊 **Overview** | Status meetings and Slack pings | One screen: what waits for you and since when, what changed and needs review, who is on which project, what the team just learned |
 | ✅ **Review** | `git diff` gymnastics | A Changes tab shows everything since the branch began; commit in one click |
 | 🔒 **Privacy** | n/a | No account, no telemetry; code stays in git. Team data is only titles, statuses and lessons |
 
@@ -74,12 +75,13 @@ claude mcp add --transport http agentdeck https://your-team.example.com/mcp --he
 
 | Tool | What the agent can do |
 |---|---|
-| `team_lessons` | Read the team's lessons for a repo before starting |
-| `save_lesson` | Save something that would have saved it time |
-| `who_is_working` | See who is on the repo right now |
-| `announce_work` / `finish_work` | Show its task in teammates' sidebars, then clear it |
+| `start_session` / `update_session` / `end_session` | Register its work on a project: it appears in every teammate's sidebar (tagged *remote*) and Overview, with status (working or waiting for a person), title and branch, until it ends |
+| `list_sessions` / `list_projects` | See who (people and agents) is on what, before starting duplicate work |
+| `team_lessons` / `save_lesson` | Read the team's lessons for a repo, and save new ones |
+| `team_info` | Team name, its own name and role |
+| `invite_member` / `remove_member` | Admin tokens only: add or remove members and their agents |
 
-Give a shared or CI agent its own invite, so you can remove it on its own.
+An agent can only change its own sessions. Give a shared or CI agent its own invite, so you can remove it on its own.
 
 ## Features
 
@@ -90,8 +92,9 @@ Give a shared or CI agent its own invite, so you can remove it on its own.
 - **Resume** after a restart (`claude --continue`, `codex resume --last`), and **Archive** removes the worktree and, if you want, the branch.
 - **Teams**: Personal plus any number of teams. Each session belongs to one; the sidebar groups Team › Project › sessions, collapsible, with teammates inline. "Share with" picks the team per session.
 - **Team presence** by repo, matched on the `origin` URL (SSH and HTTPS count as the same repo).
-- **MCP endpoint** on every team server for remote agents.
-- **Shortcuts**: `⌘N` / `Ctrl+N` new session, `⌘1`–`⌘9` / `Ctrl+1`–`9` switch session.
+- **Overview** (`⌘0` / `Ctrl+0`): sessions waiting for you, longest first; changes to review per session, sized in lines; who is on which project across your teams, people and remote agents, with overlaps flagged; the latest lessons.
+- **MCP endpoint** on every team server: remote agents do what a person in AgentDeck does.
+- **Shortcuts**: `⌘N` / `Ctrl+N` new session, `⌘1`–`⌘9` / `Ctrl+1`–`9` switch session, `⌘0` / `Ctrl+0` Overview.
 
 ## Trust and security
 

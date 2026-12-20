@@ -185,10 +185,14 @@ const routes = {
   'GET /v1/presence': async (_req, url) => {
     const repos = url.searchParams.getAll('repo')
     const since = time(url.searchParams.get('since') ?? new Date(Date.now() - 60_000).toISOString(), 'since')
-    if (!repos.length) return []
+    // all=1: every live session in the team, on any project (people and remote agents).
+    const all = url.searchParams.get('all') === '1'
+    if (!repos.length && !all) return []
     const { rows } = await pool.query(
-      'select * from presence where repo = any($1) and updated_at >= $2 order by updated_at desc limit 500',
-      [repos, since]
+      all
+        ? 'select * from presence where updated_at >= $1 order by updated_at desc limit 500'
+        : 'select * from presence where repo = any($2) and updated_at >= $1 order by updated_at desc limit 500',
+      all ? [since] : [since, repos]
     )
     return rows.map(presenceRow)
   }
@@ -200,6 +204,9 @@ setInterval(() => void pool.query(`delete from presence where updated_at < now()
 const handleMcp = mcp({
   pool,
   teamName: process.env.TEAM_NAME ?? 'AgentDeck team',
+  // For invite codes made over MCP: where members reach this server, and how it is hosted.
+  publicUrl: process.env.PUBLIC_URL,
+  kind: process.env.AGENTDECK_KIND ?? 'selfhosted',
   version: JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version
 })
 

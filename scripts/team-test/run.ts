@@ -135,7 +135,7 @@ if (process.env.SKIP_DOCKER) {
       check(rt.kind === 'railway' && rt.team === 'Ops', 'invites: Railway codes round-trip')
     }
 
-    // MCP: remote agents use the team's memory over /mcp with a member token.
+    // MCP: remote agents work with the team like a person: sessions, lessons, members.
     {
       const admin = machine('mcp-admin', { backend: 'selfhosted', user: 'Amit', url: server, token: 'test-team-token-0123456789' })
       const { decodeInvite } = await import('../../src/main/team/invite')
@@ -144,35 +144,64 @@ if (process.env.SKIP_DOCKER) {
       const rpc = async (method: string, params: object = {}, tok = token, notify = false) => {
         const r = await fetch(`${server}/mcp`, {
           method: 'POST',
-          headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${tok}` },
+          headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${tok}`, 'user-agent': 'claude-code/2.0' },
           body: JSON.stringify({ jsonrpc: '2.0', method, params, ...(notify ? {} : { id: ++n }) })
         })
         return { status: r.status, body: r.status === 200 ? ((await r.json()) as { result?: any; error?: any }) : undefined }
       }
-      const call = async (name: string, args: object) => (await rpc('tools/call', { name, arguments: args })).body!.result
-      const init = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'claude-code', version: '1' } })
+      const call = async (name: string, args: object = {}, tok = token) => (await rpc('tools/call', { name, arguments: args }, tok)).body!.result
+      const asAdmin = (name: string, args: object = {}) => call(name, args, 'test-team-token-0123456789')
+
+      const init = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'claude-code', version: '2' } })
       check(init.body?.result?.serverInfo?.name === 'agentdeck' && init.body.result.protocolVersion === '2025-06-18', 'mcp: initialize')
       check((await rpc('notifications/initialized', {}, token, true)).status === 202, 'mcp: notifications get 202')
-      const names = (await rpc('tools/list')).body!.result.tools.map((t: { name: string }) => t.name)
-      check(['team_lessons', 'save_lesson', 'who_is_working', 'announce_work', 'finish_work'].every((t) => names.includes(t)), 'mcp: tools listed')
+      const names: string[] = (await rpc('tools/list')).body!.result.tools.map((t: { name: string }) => t.name)
+      const expected = ['team_info', 'list_projects', 'list_sessions', 'start_session', 'update_session', 'end_session', 'team_lessons', 'save_lesson', 'invite_member', 'remove_member']
+      check(expected.every((t) => names.includes(t)), `mcp: ${names.length} tools listed`)
+      check((await call('team_info')).structuredContent.role === 'member', 'mcp: team_info knows who the agent is')
+
+      // A remote agent registers a session on a project nobody has open in AgentDeck.
       const repoUrl = `git@github.com:Acme/mcp-${Date.now()}.git`
       const key = normalizeRemote(repoUrl)
+      const started = await call('start_session', { repo: repoUrl, title: 'Nightly dependency bump', branch: 'bot/deps', agent: 'claude', ttl_minutes: 5 })
+      const sid = started.structuredContent.session_id as string
+      const desk = machine('mcp-desk', { backend: 'selfhosted', user: 'Dana', url: server, token: 'test-team-token-0123456789' })
+      const onDesk = (await desk.presence('all')).find((p) => p.id === sid)
+      check(onDesk?.repo === key && onDesk.user === 'Cloud agent' && onDesk.agent === 'claude' && onDesk.machine.startsWith('remote') && onDesk.branch === 'bot/deps',
+        'mcp: a remote session shows in AgentDeck under its project, with user, agent and branch')
+      await call('update_session', { session_id: sid, status: 'waiting', title: 'Deps bump: needs review' })
+      const updated = (await desk.presence([key])).find((p) => p.id === sid)
+      check(updated?.status === 'waiting' && updated.title === 'Deps bump: needs review', 'mcp: status and title updates sync to the app')
+      check((await call('list_sessions', { repo: key })).structuredContent.sessions.some((s: { session_id: string }) => s.session_id === sid), 'mcp: list_sessions includes it')
+      await desk.publish([{ ...session('dana-live', key), title: 'Dana in AgentDeck' }])
+      check((await call('list_sessions', { repo: repoUrl })).content[0].text.includes('Dana in AgentDeck'), "mcp: the agent sees people's AgentDeck sessions")
+      check((await call('list_projects')).structuredContent.projects.some((p: { repo: string }) => p.repo === key), 'mcp: list_projects includes the project')
+      const someoneElse = await call('update_session', { session_id: 'dana-live', status: 'waiting' })
+      check(someoneElse.isError === true, "mcp: an agent cannot change someone else's session")
+      await call('end_session', { session_id: sid })
+      check(!(await desk.presence([key])).some((p) => p.id === sid), 'mcp: end_session removes it from the app')
+      check((await call('end_session', { session_id: sid })).isError !== true, 'mcp: ending twice is harmless')
+      await desk.publish([])
+
+      // Lessons both ways.
       await call('save_lesson', { repo: repoUrl, text: 'Seed data lives in db/seed.sql', task: 'CI fix' })
       check((await admin.learnings(key)).some((l) => l.text.includes('db/seed.sql') && l.author === 'Cloud agent'), 'mcp: a remote lesson reaches the app')
       await admin.addLearning({ repo: key, text: 'Run make db-up before tests', session: 's', agent: 'claude' })
-      check((await call('team_lessons', { repo: `https://github.com/acme/${key.split('/').pop()}` })).content[0].text.includes('make db-up'), 'mcp: the agent reads the app\'s lessons (any remote URL form)')
-      await call('announce_work', { repo: repoUrl, title: 'Nightly dependency bump', ttl_minutes: 5 })
-      const desk = machine('mcp-desk', { backend: 'selfhosted', user: 'Dana', url: server, token: 'test-team-token-0123456789' })
-      check((await desk.presence([key])).some((p) => p.title === 'Nightly dependency bump'), 'mcp: announced work shows in teammates\' sidebars')
-      check((await call('who_is_working', { repo: key })).content[0].text.includes('Nightly dependency bump'), 'mcp: who_is_working lists it')
-      await call('finish_work', { repo: repoUrl, title: 'Nightly dependency bump' })
-      check(!(await desk.presence([key])).some((p) => p.title === 'Nightly dependency bump'), 'mcp: finish_work removes it')
-      const bad = await call('save_lesson', { repo: key, text: '' })
-      check(bad.isError === true, 'mcp: bad arguments come back as a tool error')
+      check((await call('team_lessons', { repo: `https://github.com/acme/${key.split('/').pop()}` })).content[0].text.includes('make db-up'), "mcp: the agent reads the app's lessons (any remote URL form)")
+
+      // Members: admin only.
+      check((await call('invite_member', { name: 'Eve' })).isError === true, 'mcp: a member cannot invite')
+      const inv = (await asAdmin('invite_member', { name: 'Bot' })).structuredContent
+      check(decodeInvite(inv.invite_code).token === inv.token, 'mcp: an admin agent invites; the code joins AgentDeck')
+      check((await call('team_info', {}, inv.token)).structuredContent.you === 'Bot', "mcp: the new member's token works")
+      await asAdmin('remove_member', { member_id: inv.member_id })
+      check((await rpc('tools/list', {}, inv.token)).status === 401, 'mcp: a removed member is locked out at once')
+
+      check((await call('save_lesson', { repo: key, text: '' })).isError === true, 'mcp: bad arguments come back as a tool error')
       check((await rpc('tools/list', {}, 'not-a-real-token-123456')).status === 401, 'mcp: a wrong token is rejected')
       const m = (await admin.members()).find((x) => x.name === 'Cloud agent')!
       await admin.revoke(m.id)
-      check((await rpc('tools/list')).status === 401, 'mcp: a removed member\'s agent is locked out')
+      check((await rpc('tools/list')).status === 401, "mcp: a removed member's agent is locked out")
     }
 
     // Google Cloud, AWS and Railway run this same server (deploy/gcp, deploy/aws); the app talks to it the same way.
@@ -263,7 +292,7 @@ if (process.env.SKIP_DOCKER) {
         await acme.addLearning({ repo, text: 'acme only', session: 's', agent: 'claude' })
         check(!(await side.learnings(repo)).some((l) => l.text === 'acme only'), "teams: one team's lessons stay out of the other's")
         await acmeMate.publish([{ ...session('dana-s', repo), teamId: undefined }])
-        const back = await teams.presence(mine)
+        const back = await teams.presence()
         check(back.some((p) => p.id === 'dana-s' && p.teamId === acme.id), 'teams: teammates come back tagged with their team')
 
         teams.assign(repo, side.id)

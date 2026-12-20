@@ -165,14 +165,12 @@ export class Teams {
     await Promise.all(this.all().map((t) => t.publish(sessions.filter((s) => this.get(s.teamId).id === t.id))))
   }
 
-  /** Teammates' sessions, per team, on the repos you work on with that team. */
-  async presence(sessions: Session[]): Promise<Presence[]> {
-    const rows = await Promise.all(
-      this.all().map((t) => {
-        const repos = [...new Set(sessions.filter((s) => this.get(s.teamId).id === t.id).map((s) => s.repoKey))]
-        return repos.length ? t.presence(repos) : Promise.resolve([])
-      })
-    )
+  /**
+   * Teammates' live sessions, per team, on every project of that team: people in AgentDeck and remote agents over
+   * MCP, including projects you have no session on yet.
+   */
+  async presence(): Promise<Presence[]> {
+    const rows = await Promise.all(this.all().map((t) => (t.id === PERSONAL ? Promise.resolve([]) : t.presence('all'))))
     return rows.flat()
   }
 }

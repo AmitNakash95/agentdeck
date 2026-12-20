@@ -160,6 +160,10 @@ resource "google_cloud_run_v2_service" "server" {
         container_port = 8787
       }
       env {
+        name  = "AGENTDECK_KIND"
+        value = "gcp"
+      }
+      env {
         name  = "TEAM_NAME"
         value = var.team_name
       }

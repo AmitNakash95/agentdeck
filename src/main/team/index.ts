@@ -251,7 +251,7 @@ export class Team {
   }
 
   /** Teammates' sessions on the given repos, excluding this machine's. */
-  async presence(repos: string[]): Promise<Presence[]> {
+  async presence(repos: string[] | 'all'): Promise<Presence[]> {
     const since = new Date(Date.now() - PRESENCE_TTL_MS).toISOString()
     const rows = await this.attempt(() => this.backend.listPresence(repos, since)).catch(() => [] as Presence[])
     return rows.filter((p) => p.machine !== this.machine).map((p) => ({ ...p, teamId: this.id }))

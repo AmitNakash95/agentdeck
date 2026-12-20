@@ -58,9 +58,10 @@ export class SelfHostedBackend implements TeamBackend {
     if (ids.length) await this.call('/v1/presence', 'DELETE', ids)
   }
 
-  listPresence(repos: string[], since: string): Promise<Presence[]> {
+  listPresence(repos: string[] | 'all', since: string): Promise<Presence[]> {
     const q = new URLSearchParams({ since })
-    for (const r of repos) q.append('repo', r)
+    if (repos === 'all') q.set('all', '1')
+    else for (const r of repos) q.append('repo', r)
     return this.call(`/v1/presence?${q}`)
   }
 }

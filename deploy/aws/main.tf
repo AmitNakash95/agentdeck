@@ -237,7 +237,10 @@ resource "aws_ecs_task_definition" "server" {
     image        = var.image
     essential    = true
     portMappings = [{ containerPort = 8787, protocol = "tcp" }]
-    environment  = [{ name = "PORT", value = "8787" }, { name = "DATABASE_SSL", value = "require" }, { name = "TEAM_NAME", value = var.team_name }]
+    environment = [{ name = "PORT", value = "8787" }, { name = "DATABASE_SSL", value = "require" }, { name = "TEAM_NAME", value = var.team_name },
+      { name = "AGENTDECK_KIND", value = "aws" },
+      # Behind CloudFront the Host header is the load balancer, so invites made over MCP use this URL.
+    { name = "PUBLIC_URL", value = "https://${aws_cloudfront_distribution.server.domain_name}" }]
     secrets = [
       { name = "TEAM_TOKEN", valueFrom = aws_secretsmanager_secret.team_token.arn },
       { name = "DATABASE_URL", valueFrom = aws_secretsmanager_secret.database_url.arn },

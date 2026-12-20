@@ -40,6 +40,7 @@ echo "Setting the server's variables"
 railway variables --service "$SERVICE" --skip-deploys \
   --set "TEAM_TOKEN=$TEAM_TOKEN" \
   --set "TEAM_NAME=$TEAM" \
+  --set "AGENTDECK_KIND=railway" \
   --set 'DATABASE_URL=${{Postgres.DATABASE_URL}}' >/dev/null
 echo "Deploying (builds server/Dockerfile)"
 railway up --service "$SERVICE" --ci

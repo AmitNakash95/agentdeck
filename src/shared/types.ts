@@ -27,6 +27,25 @@ export interface Session {
   ran?: boolean
   /** The team this session shares learnings and presence with ('personal' = only this computer). */
   teamId?: string
+  /** When the status last changed (ms), e.g. how long a session has been waiting for you. */
+  statusSince?: number
+}
+
+/** What a session changed since it branched, for the dashboard. */
+export interface SessionChanges {
+  /** Commits on the session's branch that are not on its base branch. */
+  commits: number
+  files: number
+  added: number
+  removed: number
+  /** Edits not committed yet (tracked or new files). */
+  uncommitted: boolean
+}
+
+export interface Insights {
+  changes: Record<string, SessionChanges>
+  /** Newest first, across every team and project you have sessions in. */
+  lessons: (Learning & { teamId: string })[]
 }
 
 export interface NewSessionInput {
@@ -61,6 +80,8 @@ export interface Api {
   openInEditor(id: string): Promise<void>
   /** 'darwin', 'linux' or 'win32'. */
   platform: string
+  /** Changes per session and recent team lessons, for the dashboard. */
+  insights(): Promise<Insights>
   /** Every team you are in, with each one's connection status. */
   teams(): Promise<TeamsView>
   /** Adds a team from a URL and token (checked first; rejects with the reason when it does not answer). */

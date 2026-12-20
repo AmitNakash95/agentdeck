@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { diffSinceBase, localKey, normalizeRemote, repoKey } from './git'
+import { changeStats, diffSinceBase, localKey, normalizeRemote, repoKey } from './git'
 
 describe('normalizeRemote', () => {
   it.each([
@@ -45,5 +45,22 @@ describe('with a real repository', () => {
     const d = await diffSinceBase(repo, 'main')
     expect(d.patch).toContain('+two')
     expect(d.patch).toContain('new.txt')
+  })
+})
+
+describe('changeStats', () => {
+  it('counts commits, files and lines since the branch point, including uncommitted and new files', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'adk-stats-'))
+    const git = (...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: dir })
+    git('init', '-q', '-b', 'main')
+    writeFileSync(join(dir, 'a.txt'), 'one\ntwo\n')
+    git('add', '.')
+    git('commit', '-qm', 'base')
+    git('checkout', '-qb', 'work')
+    writeFileSync(join(dir, 'a.txt'), 'one\nTWO\nthree\n')
+    git('commit', '-qam', 'edit')
+    writeFileSync(join(dir, 'new.txt'), 'x\n')
+    const st = await changeStats(dir, 'main')
+    expect(st).toMatchObject({ commits: 1, files: 2, added: 3, removed: 1, uncommitted: true })
   })
 })

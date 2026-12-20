@@ -84,6 +84,7 @@ async function teamsChanged() {
   await sessions.refreshAllLearnings()
   return teams.view()
 }
+ipcMain.handle('sessions:insights', () => sessions.insights())
 ipcMain.handle('team:list', () => teams.view())
 ipcMain.handle('team:add', async (_e, config) => (await teams.add(config), teamsChanged()))
 ipcMain.handle('team:join', async (_e, code: string, user: string) => (await teams.join(code, user), teamsChanged()))

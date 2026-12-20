@@ -50,11 +50,11 @@ export class CloudBackend implements TeamBackend {
     if (ids.length) await this.call(`presence?id=in.(${ids.map(encodeURIComponent).join(',')})`, 'DELETE')
   }
 
-  async listPresence(repos: string[], since: string): Promise<Presence[]> {
-    if (!repos.length) return []
-    const inList = repos.map((r) => `"${r.replace(/"/g, '')}"`).join(',')
+  async listPresence(repos: string[] | 'all', since: string): Promise<Presence[]> {
+    if (repos !== 'all' && !repos.length) return []
+    const filter = repos === 'all' ? '' : `repo=in.(${encodeURIComponent(repos.map((r) => `"${r.replace(/"/g, '')}"`).join(','))})&`
     const rows = await this.call<DbPresence[]>(
-      `presence?repo=in.(${encodeURIComponent(inList)})&updated_at=gte.${encodeURIComponent(since)}&order=updated_at.desc`
+      `presence?${filter}updated_at=gte.${encodeURIComponent(since)}&order=updated_at.desc&limit=500`
     )
     return rows.map(fromDbPresence)
   }

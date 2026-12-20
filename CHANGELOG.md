@@ -10,5 +10,7 @@ First public release.
 - Teams: Personal plus any number of teams; sidebar grouped by team and project. Invite codes, per-member tokens,
   removal, offline outbox.
 - Team storage on this computer (Docker), Railway, Google Cloud, AWS or Supabase, with guided setup.
-- MCP endpoint so remote agents can read and save lessons and announce their work.
+- Overview: what waits for you, changes to review, who is on which project (people and remote agents), recent lessons.
+- MCP endpoint: remote agents register and update sessions that show in every teammate's AgentDeck, read and save
+  lessons, list projects and sessions, and (admins) manage members.
 - macOS, Linux and Windows.

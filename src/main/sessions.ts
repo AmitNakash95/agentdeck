@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, realpat
 import { basename, join } from 'node:path'
 import { EventEmitter } from 'node:events'
 import * as pty from 'node-pty'
-import { AGENTS, type NewSessionInput, type Session } from '../shared/types'
+import { AGENTS, type Insights, type NewSessionInput, type Session } from '../shared/types'
 import * as g from './git'
 import { INSTALL_HINT, resolveAgent } from './agents'
 import { CONTEXT, WORKTREES, loadSessions, saveSessions } from './store'
@@ -99,7 +99,14 @@ export class SessionManager extends EventEmitter {
     return s
   }
 
+  private lastStatus = new Map<string, string>()
   private changed(): void {
+    for (const s of this.sessions) {
+      if (this.lastStatus.get(s.id) !== s.status) {
+        if (this.lastStatus.has(s.id) || !s.statusSince) s.statusSince = Date.now()
+        this.lastStatus.set(s.id, s.status)
+      }
+    }
     saveSessions(this.sessions)
     this.emit('sessions', this.sessions)
     this.publishSoon()
@@ -267,7 +274,30 @@ export class SessionManager extends EventEmitter {
 
   /** Teammates' sessions, per team, on the repos you work on with that team. */
   teamPresence() {
-    return this.teams.presence(this.sessions)
+    return this.teams.presence()
+  }
+
+  /** Changes per session and the newest team lessons on your projects. Best effort: a broken worktree is skipped. */
+  async insights(): Promise<Insights> {
+    const changes: Insights['changes'] = {}
+    await Promise.all(
+      this.sessions.map(async (s) => {
+        const st = await g.changeStats(s.worktree, s.baseBranch).catch(() => null)
+        if (st) changes[s.id] = { commits: st.commits, files: st.files, added: st.added, removed: st.removed, uncommitted: st.uncommitted }
+      })
+    )
+    const pairs = new Map<string, { teamId: string; repo: string }>()
+    for (const s of this.sessions) {
+      const teamId = this.teams.get(s.teamId).id
+      pairs.set(`${teamId}\n${s.repoKey}`, { teamId, repo: s.repoKey })
+    }
+    const lessons = (
+      await Promise.all([...pairs.values()].map(async (p) => (await this.teams.get(p.teamId).learnings(p.repo).catch(() => [])).map((l) => ({ ...l, teamId: p.teamId }))))
+    )
+      .flat()
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, 30)
+    return { changes, lessons }
   }
 
   /** After leaving a team: its sessions keep running, now private to this computer. */

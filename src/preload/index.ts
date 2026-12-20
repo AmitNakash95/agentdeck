@@ -5,6 +5,7 @@ const api: Api = {
   platform: process.platform,
   listSessions: () => ipcRenderer.invoke('sessions:list'),
   agents: () => ipcRenderer.invoke('agents'),
+  insights: () => ipcRenderer.invoke('sessions:insights'),
   teams: () => ipcRenderer.invoke('team:list'),
   addTeam: (config) => ipcRenderer.invoke('team:add', config),
   joinTeam: (code, user) => ipcRenderer.invoke('team:join', code, user),

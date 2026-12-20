@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AGENTS, type AgentId, type DiffResult, type Presence, type Session, type TeamsView } from '../../shared/types'
 import { disposeTerminal, getTerminal } from './terminals'
+import { Dashboard } from './Dashboard'
 import { TeamDialog } from './TeamDialog'
 import mark from '../../../assets/brand/mark.svg'
 
@@ -56,6 +57,15 @@ export function App() {
   const [teams, setTeams] = useState<TeamsView | null>(null)
   const [teammates, setTeammates] = useState<Presence[]>([])
   const [collapsed, setCollapsed] = useState(loadCollapsed)
+  const [view, setViewState] = useState<'sessions' | 'overview'>(() => (localStorage.getItem('agentdeck.view') === 'overview' ? 'overview' : 'sessions'))
+  const setView = (v: 'sessions' | 'overview') => {
+    localStorage.setItem('agentdeck.view', v)
+    setViewState(v)
+  }
+  const openSession = (id: string) => {
+    setActiveId(id)
+    setView('sessions')
+  }
   const toggle = (key: string) =>
     setCollapsed((cur) => {
       const next = new Set(cur)
@@ -90,9 +100,12 @@ export function App() {
       if (e.key === 'n') {
         e.preventDefault()
         setShowNew(true)
+      } else if (e.key === '0') {
+        e.preventDefault()
+        setView(view === 'overview' ? 'sessions' : 'overview')
       } else if (/^[1-9]$/.test(e.key)) {
         const s = ordered[Number(e.key) - 1]
-        if (s) setActiveId(s.id)
+        if (s) openSession(s.id)
       }
     }
     window.addEventListener('keydown', onKey)
@@ -123,6 +136,14 @@ export function App() {
         <button className="primary" onClick={() => setShowNew(true)}>
           + New session <kbd>{MOD}N</kbd>
         </button>
+        <div className="tabs view-switch" role="tablist" aria-label="View">
+          <button role="tab" aria-selected={view === 'sessions'} className={view === 'sessions' ? 'on' : ''} onClick={() => setView('sessions')}>
+            Sessions
+          </button>
+          <button role="tab" aria-selected={view === 'overview'} className={view === 'overview' ? 'on' : ''} onClick={() => setView('overview')} title={`Overview (${MOD}0)`}>
+            Overview
+          </button>
+        </div>
         <nav className="tree">
           {tree.map((team) => {
             const hideTeam = !multiTeam && team.id === 'personal'
@@ -168,17 +189,24 @@ export function App() {
                           <div className={`tree-body ${open ? 'open' : ''}`}>
                             <div className="tree-inner">
                               {p.sessions.map((s) => (
-                                <button key={s.id} className={`session ${s.id === activeId ? 'active' : ''}`} onClick={() => setActiveId(s.id)}>
+                                <button key={s.id} className={`session ${view === 'sessions' && s.id === activeId ? 'active' : ''}`} onClick={() => openSession(s.id)}>
                                   <span className={`dot ${s.status}`} title={s.status} />
                                   <span className="session-title">{s.title}</span>
                                   <span className="agent">{AGENTS[s.agent].label}</span>
                                 </button>
                               ))}
                               {p.teammates.map((m) => (
-                                <div key={m.id} className="session teammate" title={`${m.user} · ${m.branch} · ${m.machine}`}>
+                                <div
+                                  key={m.id}
+                                  className="session teammate"
+                                  title={`${m.user} · ${m.machine}${m.branch ? ` · ${m.branch}` : ''}${m.agent in AGENTS ? ` · ${AGENTS[m.agent].label}` : ''}`}
+                                >
                                   <span className={`dot ${m.status}`} />
                                   <span className="session-title">{m.title}</span>
-                                  <span className="agent who">{m.user}</span>
+                                  <span className="agent who">
+                                    {m.machine.startsWith('remote') && <span className="remote-tag">remote</span>}
+                                    {m.user}
+                                  </span>
                                 </div>
                               ))}
                             </div>
@@ -202,7 +230,9 @@ export function App() {
         </button>
       </aside>
       <main className="main">
-        {active ? (
+        {view === 'overview' ? (
+          <Dashboard sessions={sessions} teammates={teammates} teams={teams} onOpen={openSession} />
+        ) : active ? (
           <SessionView
             key={active.id}
             session={active}
@@ -229,7 +259,7 @@ export function App() {
           onCreated={(s) => {
             setShowNew(false)
             setNewTeam(undefined)
-            setActiveId(s.id)
+            openSession(s.id)
           }}
         />
       )}

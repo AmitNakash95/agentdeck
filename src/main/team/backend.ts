@@ -13,7 +13,8 @@ export interface TeamBackend {
   addLearning(learning: Learning): Promise<void>
   upsertPresence(rows: Presence[]): Promise<void>
   removePresence(ids: string[]): Promise<void>
-  listPresence(repos: string[], since: string): Promise<Presence[]>
+  /** repos 'all': every live session in the team, on any project. */
+  listPresence(repos: string[] | 'all', since: string): Promise<Presence[]>
 }
 
 /** Presence older than this is treated as gone (the app crashed or the laptop slept). */

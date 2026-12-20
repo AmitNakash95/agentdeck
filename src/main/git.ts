@@ -1,4 +1,5 @@
-import { existsSync, rmSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { join } from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 
@@ -90,4 +91,38 @@ export function localKey(repo: string): string {
 export async function repoKey(repo: string): Promise<string> {
   const url = (await git(repo, ['remote', 'get-url', 'origin']).catch(() => '')).trim()
   return url ? normalizeRemote(url) : localKey(repo)
+}
+
+/** Size of what a worktree changed since it branched from base: commits, files and lines (untracked files count). */
+export async function changeStats(worktree: string, base: string) {
+  const mergeBase = (await git(worktree, ['merge-base', base, 'HEAD'])).trim()
+  const [count, short, status, untracked] = await Promise.all([
+    git(worktree, ['rev-list', '--count', `${mergeBase}..HEAD`]),
+    git(worktree, ['diff', '--numstat', mergeBase]),
+    git(worktree, ['status', '--porcelain']),
+    git(worktree, ['ls-files', '--others', '--exclude-standard'])
+  ])
+  let added = 0
+  let removed = 0
+  const files = new Set<string>()
+  for (const line of short.split('\n').filter(Boolean)) {
+    const [a, r, file] = line.split('\t')
+    added += Number(a) || 0 // '-' for binary files
+    removed += Number(r) || 0
+    files.add(file)
+  }
+  const extra = untracked.split('\n').filter(Boolean)
+  for (const f of extra) {
+    files.add(f)
+    // New files count as added lines (small text files only; binaries and big files count as a file).
+    try {
+      const full = join(worktree, f)
+      if (statSync(full).size > 1_000_000) continue
+      const text = readFileSync(full, 'utf8')
+      if (!text.includes('\0')) added += text.split('\n').length - (text.endsWith('\n') ? 1 : 0)
+    } catch {
+      /* removed meanwhile */
+    }
+  }
+  return { commits: Number(count.trim()) || 0, files: files.size, added, removed, uncommitted: status.trim().length > 0, untracked: extra }
 }
