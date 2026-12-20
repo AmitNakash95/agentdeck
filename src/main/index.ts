@@ -119,7 +119,7 @@ function createWindow(visible = !startHidden()): void {
     minHeight: 560,
     title: 'AgentDeck',
     // macOS: content under the traffic lights. Windows and Linux: the system's own title bar.
-    ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset' as const } : { icon: iconPath(), autoHideMenuBar: true }),
+    ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 22, y: 20 } } : { icon: iconPath(), autoHideMenuBar: true }),
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#07090f' : '#eef1f8',
     show: visible,
     webPreferences: {
