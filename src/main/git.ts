@@ -1,3 +1,4 @@
+import { existsSync, rmSync } from 'node:fs'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 
@@ -26,7 +27,14 @@ export async function addWorktree(repo: string, path: string, branch: string, ba
 }
 
 export async function removeWorktree(repo: string, path: string, branch: string, deleteBranch: boolean): Promise<void> {
-  await git(repo, ['worktree', 'remove', '--force', path]).catch(() => git(repo, ['worktree', 'prune']))
+  // Windows can hold files open for a moment after a process exits: retry, then clean up whatever is left.
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const ok = await git(repo, ['worktree', 'remove', '--force', path]).then(() => true, () => false)
+    if (ok || !existsSync(path)) break
+    await new Promise((r) => setTimeout(r, 400 * (attempt + 1)))
+  }
+  if (existsSync(path)) rmSync(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 })
+  await git(repo, ['worktree', 'prune']).catch(() => undefined)
   if (deleteBranch) await git(repo, ['branch', '-D', branch]).catch(() => undefined)
 }
 

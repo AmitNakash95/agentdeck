@@ -87,6 +87,8 @@ check(seen[0] === '\x1bc', 'restart resets the terminal before new output')
 await m.archive(s.id, true)
 check(!existsSync(s.worktree), 'worktree removed on archive')
 check(!sh(['branch', '--list', s.branch]).trim(), 'branch deleted on archive')
+// Regression: on Windows, deleting the worktree could follow the .agentdeck junction into the shared lessons.
+check(existsSync(file) && readFileSync(file, 'utf8').includes('Tests live in scripts/'), 'shared lessons survive archiving')
 m.dispose()
 console.log('\nsmoke passed')
 process.exit(0)

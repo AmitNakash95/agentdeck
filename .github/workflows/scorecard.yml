@@ -11,8 +11,12 @@ permissions: read-all
 
 jobs:
   scorecard:
+    # Scorecard rates public repositories (its badge reads the published results).
+    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
     permissions:
+      contents: read
+      actions: read
       security-events: write
       id-token: write # publish results to the public Scorecard API (shown in the README badge)
     steps:

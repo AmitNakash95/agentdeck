@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { existsSync, symlinkSync } from 'node:fs'
+import { existsSync, lstatSync, rmdirSync, symlinkSync, unlinkSync } from 'node:fs'
 import { promisify } from 'node:util'
 
 /** Everything that differs between macOS, Linux and Windows lives here. */
@@ -60,4 +60,18 @@ export async function which(command: string): Promise<string | null> {
 /** Links a folder into another place. Windows uses a junction, which needs no admin rights. */
 export function linkDir(target: string, path: string): void {
   symlinkSync(target, path, isWindows ? 'junction' : 'dir')
+}
+
+/** Removes a link made by linkDir without touching what it points to. */
+export function unlinkDir(path: string): void {
+  try {
+    if (!lstatSync(path).isSymbolicLink()) return
+  } catch {
+    return
+  }
+  try {
+    unlinkSync(path)
+  } catch {
+    rmdirSync(path) // a junction on Windows: rmdir removes the link only
+  }
 }

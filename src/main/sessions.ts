@@ -8,7 +8,7 @@ import * as g from './git'
 import { INSTALL_HINT, resolveAgent } from './agents'
 import { CONTEXT, WORKTREES, loadSessions, saveSessions } from './store'
 import { Team } from './team'
-import { linkDir, shellArgs, userShell } from './platform'
+import { linkDir, shellArgs, unlinkDir, userShell } from './platform'
 import type { Teams } from './team/registry'
 
 const BACKLOG_LIMIT = 1_000_000 // characters of terminal output kept per session for replay
@@ -284,11 +284,22 @@ export class SessionManager extends EventEmitter {
 
   async archive(id: string, deleteBranch: boolean): Promise<void> {
     const s = this.get(id)
-    this.live.get(id)?.proc.kill()
-    this.live.delete(id)
+    await this.stop(id)
+    // Remove the link to the shared context first, so deleting the worktree can never reach into it.
+    unlinkDir(join(s.worktree, '.agentdeck'))
     await g.removeWorktree(s.repo, s.worktree, s.branch, deleteBranch)
     this.sessions = this.sessions.filter((x) => x.id !== id)
     this.changed()
+  }
+
+  /** Ends a session's process and waits for it to exit (Windows keeps the folder locked until then). */
+  private async stop(id: string): Promise<void> {
+    const live = this.live.get(id)
+    if (!live) return
+    this.live.delete(id)
+    const exited = new Promise<void>((resolve) => live.proc.onExit(() => resolve()))
+    live.proc.kill()
+    await Promise.race([exited, new Promise((r) => setTimeout(r, 3000))])
   }
 
   worktreeOf(id: string): string {
