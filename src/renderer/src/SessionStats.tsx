@@ -30,7 +30,11 @@ export function timing(s: Session, now: number) {
 
 const shortModel = (m: string) => m.replace(/^claude-/, '').replace(/-\d{8}$/, '')
 
-export function SessionStats({ session }: { session: Session }) {
+/** Past this, every turn re-reads a lot: a fresh conversation is cheaper. */
+const HEAVY_CONTEXT = 120_000
+
+export function SessionStats({ session, onError }: { session: Session; onError?: (m: string) => void }) {
+  const [handing, setHanding] = useState(false)
   const [now, setNow] = useState(Date.now())
   const [metrics, setMetrics] = useState<SessionMetrics | null>(null)
   const [changes, setChanges] = useState<SessionChanges | null>(null)
@@ -53,6 +57,8 @@ export function SessionStats({ session }: { session: Session }) {
   }, [session.id, session.status])
 
   const t = timing(session, now)
+  const pctFull = metrics?.contextWindow ? metrics.context / metrics.contextWindow : 0
+  const heavy = !!metrics && (metrics.context >= HEAVY_CONTEXT || pctFull >= 0.6)
   const tokens = metrics ? metrics.tokens.input + metrics.tokens.output + metrics.tokens.cacheRead + metrics.tokens.cacheWrite : 0
   const cached = tokens ? Math.round((metrics!.tokens.cacheRead / tokens) * 100) : 0
   const items: { icon: IconName; text: string; title: string; tone?: string; cls?: string }[] = [
@@ -108,6 +114,26 @@ export function SessionStats({ session }: { session: Session }) {
         </span>
       ))}
       {metrics?.model && <span className="stat-item model opt" title={metrics.model}>{shortModel(metrics.model)}</span>}
+      {session.agent !== 'shell' && (
+        <button
+          className={`handoff ${heavy ? 'suggested' : ''} ${metrics?.model ? '' : 'push'}`}
+          disabled={handing}
+          title={
+            (heavy ? 'This conversation is large: each turn re-reads all of it. ' : '') +
+            'Hand off: end this conversation and start a fresh one in the same worktree, briefed on the work so far (your recent requests, the last report, the branch).' +
+            (session.handoffs ? ` Handed off ${session.handoffs}× so far.` : '')
+          }
+          onClick={async () => {
+            if (session.status === 'running' && !window.confirm('The agent is working. Stop it and hand off to a fresh conversation?')) return
+            setHanding(true)
+            await window.api.handoff(session.id).catch((e: Error) => onError?.(e.message))
+            setHanding(false)
+          }}
+        >
+          <Icon name="restart" size={12} />
+          {handing ? 'Handing off…' : heavy ? 'Hand off to save tokens' : 'Hand off'}
+        </button>
+      )}
     </div>
   )
 }

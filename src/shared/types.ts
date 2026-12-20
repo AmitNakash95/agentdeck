@@ -31,6 +31,8 @@ export interface Session {
   statusSince?: number
   /** Time spent in each state so far (ms), not counting the current stretch since statusSince. */
   timing?: SessionTiming
+  /** How many times its conversation was handed off to a fresh one. */
+  handoffs?: number
   /** The Linear ticket this session works on. */
   ticket?: { identifier: string; title: string; url: string }
 }
@@ -303,6 +305,8 @@ export interface Api {
   addLearning(id: string, text: string): Promise<string>
   /** Turns, tool calls and tokens from the agent's transcript; null for agents without one. */
   sessionMetrics(id: string): Promise<SessionMetrics | null>
+  /** Ends the agent's conversation and starts a fresh one here, briefed on the work so far. */
+  handoff(id: string): Promise<void>
   /** A new name; the branch keeps its own. */
   renameSession(id: string, title: string): Promise<Session>
   openInEditor(id: string): Promise<void>

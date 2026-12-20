@@ -427,7 +427,7 @@ function SessionView({ session, onArchived }: { session: Session; onArchived: ()
           <Act icon="archive" label="Archive" className="danger" onClick={archive} />
         </div>
       </header>
-      <SessionStats session={session} />
+      <SessionStats session={session} onError={setError} />
       {error && <div className="error" onClick={() => setError('')}>{error}</div>}
       <TerminalPane id={session.id} visible={tab === 'terminal'} />
       {tab === 'changes' && <Changes session={session} onError={setError} />}

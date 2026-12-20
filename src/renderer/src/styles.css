@@ -531,3 +531,7 @@ h2 > .icon, h3 > .icon { color: var(--muted); }
 .stat-item.warn { color: var(--amber); }
 .stat-item.model { margin-inline-start: auto; font-family: var(--mono, ui-monospace, monospace); font-size: 11px; }
 @container session (max-width: 760px) { .stat-item.opt { display: none; } }
+
+.session-stats .handoff { padding: 1px 8px; font-size: 11px; border-radius: 6px; gap: 4px; }
+.session-stats .handoff.push { margin-inline-start: auto; }
+.session-stats .handoff.suggested { color: var(--accent); border-color: var(--accent); }

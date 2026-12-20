@@ -5,6 +5,7 @@ import { EventEmitter } from 'node:events'
 import * as pty from 'node-pty'
 import { AGENTS, type Insights, type NewSessionInput, type Session } from '../shared/types'
 import * as g from './git'
+import { handoffPrompt, sessionRecap } from './metrics'
 import { INSTALL_HINT, resolveAgent } from './agents'
 import { CONTEXT, WORKTREES, contextSlug, loadSessions, saveSessions } from './store'
 import { Team } from './team'
@@ -281,6 +282,34 @@ export class SessionManager extends EventEmitter {
     s.title = t
     this.changed()
     return s
+  }
+
+  /**
+   * Hand off: end the agent's conversation and start a fresh one in the same worktree, with a brief of the work so
+   * far as its first message. Long conversations re-read their whole context on every turn; a fresh one starts small.
+   */
+  async handoff(id: string): Promise<void> {
+    const s = this.get(id)
+    if (s.agent !== 'claude' && s.agent !== 'codex' && s.agent !== 'gemini') throw new Error('A shell has no conversation to hand off')
+    const files = await g
+      .git(s.worktree, ['diff', '--name-only', `${s.baseBranch}...HEAD`])
+      .then((o) => o.split('\n').filter(Boolean))
+      .catch(() => [] as string[])
+    const status = await g.git(s.worktree, ['status', '--porcelain']).catch(() => '')
+    for (const l of status.split('\n').filter(Boolean)) {
+      const f = l.slice(3).replace(/^.* -> /, '')
+      if (!files.includes(f) && !f.startsWith('.agentdeck')) files.push(f)
+    }
+    const commits = Number((await g.git(s.worktree, ['rev-list', '--count', `${s.baseBranch}..HEAD`]).catch(() => '0')).trim()) || 0
+    const prompt = handoffPrompt(s, sessionRecap(s), { commits, files, uncommitted: status.trim().length > 0 })
+    this.live.get(id)?.proc.kill()
+    this.live.delete(id)
+    this.notes.delete(id)
+    this.firstPrompt.set(id, prompt)
+    s.handoffs = (s.handoffs ?? 0) + 1
+    // A new conversation: not --continue / resume.
+    await this.spawn(s, false)
+    this.changed()
   }
 
   async restart(id: string): Promise<void> {

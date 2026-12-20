@@ -366,6 +366,7 @@ ipcMain.handle('sessions:metrics', (_e, id: string) => {
   const s = sessions.list().find((x) => x.id === id)
   return s ? sessionMetrics(s) : null
 })
+ipcMain.handle('sessions:handoff', (_e, id: string) => sessions.handoff(id))
 ipcMain.handle('sessions:rename', (_e, id: string, title: string) => sessions.rename(id, title))
 ipcMain.handle('sessions:backlog', (_e, id: string) => sessions.backlog(id))
 ipcMain.handle('sessions:diff', (_e, id: string) => sessions.diff(id))
