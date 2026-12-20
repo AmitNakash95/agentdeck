@@ -39,7 +39,13 @@ AgentDeck deals each agent its own hand:
 
 Press **⌘0** (Ctrl+0) for the whole picture: who is waiting on you and since when, what each session changed and how big it is, who (people and agents) is on which project right now, and what the team just learned. Click anything to jump to it.
 
-<p align="center"><img src="docs/overview.png" alt="The Overview: sessions waiting for you, changes to review sized in lines, who is on which project with teammates and a remote CI agent, and recent lessons" width="900"></p>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/overview-light.png">
+    <img src="docs/overview.png" alt="The Overview: sessions waiting for you, changes to review sized in lines, who is on which project with teammates and a remote CI agent, and recent lessons" width="900">
+  </picture>
+</p>
+<p align="center"><sub>Light, dark or system theme: <b>Settings</b> (⌘,).</sub></p>
 
 ## Quick start
 
