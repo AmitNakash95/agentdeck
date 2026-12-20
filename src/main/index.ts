@@ -1,4 +1,4 @@
-import { basename, isAbsolute, join } from 'node:path'
+import { basename, isAbsolute, join, sep } from 'node:path'
 import { BrowserWindow, Menu, Notification, app, clipboard, dialog, ipcMain, safeStorage, shell, nativeTheme } from 'electron'
 import type { AgentId, AppCommand, BranchState, TeamToolsView, LoginSupport, NewSessionInput, SkillsView, TeamSkill, TeamSkillsView, Session, Settings, ToolDraft, ToolImportChoice } from '../shared/types'
 import { sessionMetrics } from './metrics'
@@ -20,6 +20,8 @@ import { ToolFinder } from './tools'
 import { agentAvailability } from './agents'
 import { listBranches, repoKey, repoRoot } from './git'
 import { SessionManager } from './sessions'
+import { KnowledgeService } from './knowledge/service'
+import type { Reference } from './knowledge/lessons'
 import { HOME } from './store'
 import { InitialContext } from './initialcontext'
 import { Teams } from './team/registry'
@@ -46,6 +48,10 @@ const teams = new Teams(HOME)
 const sessions = new SessionManager(teams)
 const finder = new ToolFinder(() => sessions.list())
 sessions.onContext = (key) => finder.deliver(key)
+// The knowledge vault (an Obsidian folder): agents get notes tools, lessons become notes. `knowledge-mcp.js` is built next to this file.
+const knowledge = new KnowledgeService(() => settings, HOME, join(__dirname, 'knowledge-mcp.js'))
+sessions.knowledge = knowledge
+setInterval(() => void sessions.refreshDigests(), 2 * 60 * 1000)
 // Initial context (preprompt and files) of each team and project, given to every new agent session.
 const initialContext = new InitialContext(join(HOME, 'initial'))
 sessions.initial = initialContext
@@ -446,6 +452,75 @@ ipcMain.handle('backup:dir', async () => {
   return res.filePaths[0]
 })
 
+/** Team tools and approved skills as reference notes in the vault (once each). */
+async function referenceNotes(): Promise<void> {
+  if (!knowledge.enabled) return
+  const refs: Reference[] = finder.exportState().accepted.map((t) => ({
+    id: t.id,
+    kind: 'tool' as const,
+    name: t.name,
+    description: t.description || t.name,
+    project: t.repoKey,
+    detail: t.type === 'command' ? `run \`.agentdeck/bin/${t.name}\` from the repository root.` : oneLineText(t.content),
+    code: t.type === 'command' ? t.content : undefined,
+    author: 'AgentDeck',
+    team: '',
+    created: new Date(t.acceptedAt).toISOString()
+  }))
+  for (const t of (await skillsView().catch(() => null))?.teams ?? []) {
+    for (const s of t.skills.filter((x) => x.status === 'approved')) {
+      refs.push({
+        id: s.id,
+        kind: 'skill',
+        name: s.name,
+        description: s.description || s.name,
+        project: '',
+        detail: `use the \`${s.name}\` skill (files: ${s.files.map((f) => f.path).join(', ')}).`,
+        code: s.files.find((f) => f.path === 'SKILL.md')?.content,
+        author: s.author,
+        team: t.teamName,
+        created: s.createdAt
+      })
+    }
+  }
+  await knowledge.importReferences(refs).catch(() => 0)
+}
+const oneLineText = (s: string) => s.replace(/\s+/g, ' ').trim().slice(0, 1500)
+ipcMain.handle('knowledge:status', () => knowledge.status())
+ipcMain.handle('knowledge:search', (_e, q: string) => knowledge.search(String(q ?? '').slice(0, 500)))
+ipcMain.handle('knowledge:review', () => knowledge.review())
+ipcMain.handle('knowledge:resolve', async (_e, name: string, action: 'merge' | 'keep') => {
+  const msg = await knowledge.resolve(String(name), action === 'merge' ? 'merge' : 'keep')
+  void sessions.refreshDigests()
+  return msg
+})
+ipcMain.handle('knowledge:open-note', async (_e, rel: string) => {
+  const dir = settings.knowledgeDir
+  const file = join(dir, 'AgentDeck', String(rel))
+  if (!dir || !file.startsWith(join(dir, 'AgentDeck') + sep) || rel.includes('..')) return
+  await shell.openExternal(`obsidian://open?path=${encodeURIComponent(file)}`).catch(() => shell.openPath(file))
+})
+ipcMain.handle('knowledge:dir', async () => {
+  const opts = { title: 'Your Obsidian vault (or any folder for notes)', properties: ['openDirectory' as const, 'createDirectory' as const] }
+  const res = await (parent() ? dialog.showOpenDialog(parent()!, opts) : dialog.showOpenDialog(opts))
+  if (res.canceled || !res.filePaths[0]) return null
+  updateSettings({ knowledgeDir: res.filePaths[0] })
+  return res.filePaths[0]
+})
+ipcMain.handle('knowledge:sync', async () => {
+  await sessions.refreshAllLearnings()
+  await knowledge.sync()
+  await referenceNotes()
+  await sessions.refreshDigests()
+  return knowledge.status()
+})
+ipcMain.handle('knowledge:open', async () => {
+  const dir = settings.knowledgeDir
+  if (!dir) return
+  // Obsidian opens the vault when it is installed; otherwise show the folder.
+  await shell.openExternal(`obsidian://open?path=${encodeURIComponent(dir)}`).catch(() => shell.openPath(join(dir, 'AgentDeck')))
+})
+
 ipcMain.handle('clipboard:write', (_e, text: string) => clipboard.writeText(String(text).slice(0, 100_000)))
 ipcMain.handle('settings:get', () => ({ settings, login: loginSupport() }))
 function updateSettings(patch: Partial<Settings>): Settings {
@@ -454,6 +529,7 @@ function updateSettings(patch: Partial<Settings>): Settings {
   const prev = settings
   settings = next
   apply(prev, next)
+  if (prev.knowledgeDir !== next.knowledgeDir || prev.knowledgeEmbeddings !== next.knowledgeEmbeddings) setTimeout(() => void sessions.refreshAllLearnings().then(() => sessions.refreshDigests()), 0)
   if (prev.checkUpdates !== next.checkUpdates) updates?.schedule(next.checkUpdates)
   if (prev.autoUpdate !== next.autoUpdate) void updates?.setAuto(next.autoUpdate)
   saveSettings(next)

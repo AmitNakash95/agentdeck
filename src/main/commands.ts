@@ -52,12 +52,18 @@ export async function ollamaModels(fetchFn: typeof fetch = fetch, env: NodeJS.Pr
   }
 }
 
+/** What the knowledge vault adds to an agent's command line: its notes server (already shell-quoted) and a sentence for it to read. */
+export interface Extras {
+  flags: string
+  hint: string
+}
+
 /**
  * `initial`: the session has initial context (.agentdeck/INITIAL-CONTEXT.md). Claude Code and Ollama are pointed to it in
  * the system prompt on every start; Codex and Gemini in the first message of a new conversation (a resumed one has it).
  * Only the fixed pointer sentence is ever put on the command line, never the context text itself.
  */
-export function agentCommand(agent: AgentId, bin: string, resume: boolean, cwd: string, prompt?: string, model?: string, initial = false): string {
+export function agentCommand(agent: AgentId, bin: string, resume: boolean, cwd: string, prompt?: string, model?: string, extras?: Extras, initial = false): string {
   const base = invoke(bin)
   // A model the agent runs; checked by MODEL_NAME and quoted anyway.
   const m = model && MODEL_NAME.test(model) ? ` --model ${quoteArg(model)}` : ''
@@ -71,9 +77,12 @@ export function agentCommand(agent: AgentId, bin: string, resume: boolean, cwd: 
       'Lessons from earlier sessions on this repo are in .agentdeck/LEARNINGS.md, tools made for it (if any) in .agentdeck/TOOLS.md, and team skills (if any) in .agentdeck/SKILLS.md. Read them before you start. The branch and pull request of this session, and what to do with them, are in .agentdeck-session.md.'
     const cont = resume && hasClaudeConversation(cwd) ? ' --continue' : ''
     const text = initial ? `${hint} ${CONTEXT_POINTER}` : hint
-    return `${base}${cont}${m} --append-system-prompt ${JSON.stringify(text)}${first}`
+    // --mcp-config takes any number of values: a flag must follow it, or it would swallow the first message.
+    return `${base}${cont}${m}${extras?.flags ? ` ${extras.flags}` : ''} --append-system-prompt ${JSON.stringify(extras?.hint ? `${text} ${extras.hint}` : text)}${first}`
   }
-  if (agent === 'codex' && resume) return `${base} resume --last${m}`
+  const x = extras?.flags ? ` ${extras.flags}` : ''
+  if (agent === 'codex' && resume) return `${base}${x} resume --last${m}`
+  if (agent === 'codex') return `${base}${m}${x}${first}`
   if (agent === 'gemini' && first) return `${base}${m} --prompt-interactive${first}`
   return `${base}${m}${first}`
 }

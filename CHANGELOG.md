@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Knowledge vault: point Settings at an Obsidian vault (or any folder) and agents write fixes, gotchas and decisions there as plain
+  Markdown notes (`knowledge_search`, `knowledge_get`, `knowledge_save` for Claude Code, Codex and local models), with duplicates
+  folded, related notes linked, and index notes so you can browse it without any agent. Team lessons flow in as notes.
+  Optional search by meaning with a local Ollama model (`bge-m3`). Notes you mark `share: team` reach the team; team tools and
+  skills appear as reference notes; Gemini and agents without the tools use a settings file or an inbox folder; a review list
+  merges near-duplicate notes. See `docs/design/knowledge-vault.md`.
 - Initial context: a standing preprompt and text files per team and per project, given to every new Claude Code, Codex, Gemini or Ollama session (Tools → Initial context). Shared through a team server (admin approves a member's change). Team servers need the new version (run their setup again; data is kept).
 
 ## 0.1.0

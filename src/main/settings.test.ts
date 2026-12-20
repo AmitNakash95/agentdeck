@@ -24,6 +24,11 @@ describe('settings', () => {
     })
   })
 
+  it('checks the knowledge vault settings', () => {
+    expect(sanitize({ knowledgeDir: '/v', knowledgeEmbeddings: true, knowledgeModel: 'nomic-embed-text' })).toMatchObject({ knowledgeDir: '/v', knowledgeEmbeddings: true, knowledgeModel: 'nomic-embed-text' })
+    expect(sanitize({ knowledgeDir: 5, knowledgeEmbeddings: 'yes', knowledgeModel: 'a b; c' })).toMatchObject({ knowledgeDir: '', knowledgeEmbeddings: false, knowledgeModel: 'bge-m3' })
+  })
+
   it('round-trips through the file', () => {
     const file = join(mkdtempSync(join(tmpdir(), 'adk-set-')), 'nested', 'settings.json')
     const s = { ...DEFAULT_SETTINGS, theme: 'dark' as const, textSize: 'larger' as const, focusRings: true }

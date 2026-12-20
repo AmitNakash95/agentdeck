@@ -30,29 +30,29 @@ describe('agentCommand', () => {
     const pointer = '.agentdeck/INITIAL-CONTEXT.md'
 
     it('points Claude Code and Ollama to it in the system prompt, on every start', () => {
-      expect(agentCommand('claude', '/bin/claude', false, cwd, undefined, undefined, true)).toContain(pointer)
-      expect(agentCommand('claude', '/bin/claude', true, cwd, undefined, undefined, true)).toContain(pointer)
-      expect(agentCommand('ollama', '/bin/claude', false, cwd, undefined, 'qwen3-coder', true)).toContain(pointer)
+      expect(agentCommand('claude', '/bin/claude', false, cwd, undefined, undefined, undefined, true)).toContain(pointer)
+      expect(agentCommand('claude', '/bin/claude', true, cwd, undefined, undefined, undefined, true)).toContain(pointer)
+      expect(agentCommand('ollama', '/bin/claude', false, cwd, undefined, 'qwen3-coder', undefined, true)).toContain(pointer)
       expect(agentCommand('claude', '/bin/claude', false, cwd)).not.toContain(pointer)
     })
 
     it('starts a new Codex or Gemini conversation with the pointer, before any task', () => {
-      const codex = agentCommand('codex', '/bin/codex', false, cwd, undefined, undefined, true)
+      const codex = agentCommand('codex', '/bin/codex', false, cwd, undefined, undefined, undefined, true)
       expect(codex).toContain(pointer)
       expect(codex).toContain('wait for the person')
-      const task = agentCommand('gemini', '/bin/gemini', false, cwd, 'Fix the build', undefined, true)
+      const task = agentCommand('gemini', '/bin/gemini', false, cwd, 'Fix the build', undefined, undefined, true)
       expect(task).toContain('--prompt-interactive')
       expect(task.indexOf(pointer)).toBeLessThan(task.indexOf('Fix the build'))
       expect(task).not.toContain('wait for the person')
     })
 
     it('does not repeat itself when a Codex or Gemini conversation is resumed', () => {
-      expect(agentCommand('codex', '/bin/codex', true, cwd, undefined, undefined, true)).not.toContain(pointer)
-      expect(agentCommand('gemini', '/bin/gemini', true, cwd, undefined, undefined, true)).not.toContain(pointer)
+      expect(agentCommand('codex', '/bin/codex', true, cwd, undefined, undefined, undefined, true)).not.toContain(pointer)
+      expect(agentCommand('gemini', '/bin/gemini', true, cwd, undefined, undefined, undefined, true)).not.toContain(pointer)
     })
 
     it('never puts anything on the command line but a fixed sentence, which the shell cannot expand', () => {
-      const claude = agentCommand('claude', '/bin/claude', false, cwd, undefined, undefined, true)
+      const claude = agentCommand('claude', '/bin/claude', false, cwd, undefined, undefined, undefined, true)
       const sentence = /--append-system-prompt "([^"]*)"/.exec(claude)![1]
       expect(sentence).not.toMatch(/[$`\\]/)
     })
