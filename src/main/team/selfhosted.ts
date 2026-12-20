@@ -1,4 +1,4 @@
-import type { Learning, Member, Presence, SharedTool, SkillFile, TeamInfo, TeamSkill, ToolDraft } from '../../shared/types'
+import type { ContextEntry, ContextSet, Learning, Member, Presence, SharedTool, SkillFile, TeamInfo, TeamSkill, ToolDraft } from '../../shared/types'
 import { http, type TeamBackend } from './backend'
 
 /**
@@ -80,6 +80,24 @@ export class SelfHostedBackend implements TeamBackend {
 
   async removeTool(id: string): Promise<void> {
     await this.call('/v1/tools/remove', 'POST', { id })
+  }
+
+  /** Initial context: approved sets for everyone, plus your own proposals (the admin sees every proposal). */
+  listContext(): Promise<ContextEntry[]> {
+    return this.call('/v1/context')
+  }
+
+  /** The admin's set applies at once; a member's waits for the admin. */
+  saveContext(set: ContextSet & { scope: string }): Promise<{ id: string; status: ContextEntry['status'] }> {
+    return this.call('/v1/context', 'POST', set)
+  }
+
+  async decideContext(id: string, approve: boolean): Promise<void> {
+    await this.call('/v1/context/decide', 'POST', { id, approve })
+  }
+
+  async removeContext(id: string): Promise<void> {
+    await this.call('/v1/context/remove', 'POST', { id })
   }
 
   async listRepoRules(): Promise<string[]> {

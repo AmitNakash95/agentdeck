@@ -10,6 +10,7 @@ import { SearchBox, SearchResults } from './Search'
 import { Icon, type IconName } from './Icon'
 import { ToolsPanel } from './Tools'
 import { TeamDialog } from './TeamDialog'
+import { ContextNote } from './InitialContext'
 import { SettingsDialog } from './SettingsDialog'
 import mark from '../../../assets/brand/mark.svg'
 import markLight from '../../../assets/brand/mark-light.svg'
@@ -761,6 +762,7 @@ function NewSession({
             </select>
           </>
         )}
+        <ContextNote teamId={teamId} repo={repo} />
         <label htmlFor="ns-from">
           Work on <span className="optional">optional · an existing branch or pull request (#12 or its link)</span>
         </label>
