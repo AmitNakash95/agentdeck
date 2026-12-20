@@ -39,8 +39,10 @@ const LIGHT = {
 let theme = DARK
 
 /** Switches every terminal, open or not yet created, to the light or dark palette. */
-export function setTerminalTheme(light: boolean): void {
-  theme = light ? LIGHT : DARK
+export function setTerminalTheme(light: boolean, background?: string): void {
+  const base = light ? LIGHT : DARK
+  // A quiet look gives the terminal its own background, so it sits flush with the panels around it.
+  theme = background ? { ...base, background, ...(light ? { cursorAccent: background } : {}) } : base
   for (const e of entries.values()) e.term.options.theme = theme
 }
 

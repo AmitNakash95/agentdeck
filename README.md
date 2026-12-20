@@ -54,7 +54,7 @@ Press **⌘0** (Ctrl+0) for the whole picture: who is waiting on you and since w
     <img src="docs/overview.png" alt="The Overview: sessions that need you, changes to review sized in lines, who is on which project with teammates and a remote CI agent, and recent lessons" width="900">
   </picture>
 </p>
-<p align="center"><sub>Light, dark or system theme: <b>Settings</b> (⌘,).</sub></p>
+<p align="center"><sub>Light, dark or system theme, and a calmer solid style (Graphite, Slate, Sage or Sand): <b>Settings → Appearance</b> (⌘,).</sub></p>
 
 ## Quick start
 
@@ -88,7 +88,7 @@ live sessions and lessons with a team.
    If `npm install` fails while building node-pty, the toolchain from step 1 is missing: fix that and retry.
 3. Tell me how to start: ⌘N / Ctrl+N, pick a repo and an agent (★ makes it the default; a model is optional), then
    a task, or a branch or pull request (#12) to work on. ⌘0 / Ctrl+0 opens the Overview, ⌘K / Ctrl+K searches,
-   ⌘, / Ctrl+, opens Settings (updates, open at login, menu bar icon, theme, text size, accessibility, Linear).
+   ⌘, / Ctrl+, opens Settings (updates, open at login, menu bar icon, appearance, accessibility, Linear).
 4. Ask if I want to work with a team:
    - Joining: I paste my adk1_… invite code into Team → Add a team → Join a team. Never print the code anywhere else.
    - Creating: ask where it should live and explain the trade-off: this computer (Docker, free), Railway (~$5/mo),
@@ -203,6 +203,7 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 **Comfort**
 - **Menu bar / tray icon** with the sessions that need you; closing the window keeps agents running. **Open at login**, quietly into the menu bar or tray.
 - **Liquid-glass design** that follows your theme: light, dark or system, terminals and logo included. It falls back to solid surfaces with reduced transparency or increased contrast.
+- **Quiet styles**: prefer calm over glass? Pick Graphite, Slate, Sage or Sand in Settings → Appearance for solid colors with no blur or gradients, each in light and dark.
 - **Accessibility**: text size for the whole window (terminals too), reduced motion, increased contrast, always-visible focus rings, and real switches and radio groups for screen readers.
 - **Shortcuts**: `⌘N` / `Ctrl+N` new session, `⌘1`–`⌘9` / `Ctrl+1`–`9` switch session, `⌘0` / `Ctrl+0` Overview, `⌘K` / `Ctrl+K` search, `⌘,` / `Ctrl+,` Settings, `⌘+` / `⌘−` text size.
 

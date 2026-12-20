@@ -134,6 +134,19 @@ export function SettingsDialog({ settings, onClose }: { settings: Settings; onCl
                       onChange={(v) => set({ theme: v })}
                     />
                     <Choice
+                      label="Style"
+                      hint="Glass is translucent. The others are solid, quiet colors with no blur or gradients, in light and dark."
+                      value={settings.look}
+                      options={[
+                        ['glass', 'Glass'],
+                        ['graphite', 'Graphite'],
+                        ['slate', 'Slate'],
+                        ['sage', 'Sage'],
+                        ['sand', 'Sand']
+                      ]}
+                      onChange={(v) => set({ look: v })}
+                    />
+                    <Choice
                       label="Text size"
                       hint={`The whole window, terminals included. ${MOD}+ and ${MOD}− change it too.`}
                       value={settings.textSize}

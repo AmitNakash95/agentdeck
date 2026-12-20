@@ -930,7 +930,9 @@ function useAppearance(settings: Settings | null): void {
     const paint = () => {
       const light = settings.theme === 'light' || (settings.theme === 'system' && !media.matches)
       root.dataset.theme = light ? 'light' : 'dark'
-      setTerminalTheme(light)
+      root.dataset.look = settings.look
+      // Solid looks colour the terminal like their panels; read it back once the attributes have applied.
+      setTerminalTheme(light, settings.look === 'glass' ? undefined : getComputedStyle(root).getPropertyValue('--term-bg').trim() || undefined)
     }
     paint()
     root.dataset.motion = settings.reduceMotion === 'on' ? 'reduce' : ''

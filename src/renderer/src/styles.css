@@ -756,3 +756,29 @@ button.card, button.card:has(> .icon) { align-items: flex-start; justify-content
 .modal.confirm input { width: 100%; margin-bottom: 16px; }
 button.danger.solid { background: color-mix(in srgb, var(--red) 85%, #000); color: #fff; border-color: transparent; }
 button.danger.solid:disabled { opacity: 0.45; }
+
+/* Quiet looks: solid colors, no blur, no gradients, one muted accent. Each sets the same tokens in dark and in light;
+   the shared rule below flattens the glass materials onto them. */
+:root[data-look='graphite'] { --bg: #151618; --panel: #1e1f22; --sidebar-material: #1a1b1e; --text: #e8e9eb; --muted: #9a9da4; --accent: #8fa3c4; --accent-ink: #101419; --term-bg: #17181a; --exited: #5d6066; --focus: 0 0 0 3px color-mix(in srgb, #8fa3c4 45%, transparent); }
+:root[data-look='graphite'][data-theme='light'] { --bg: #eeeeed; --panel: #fbfbfa; --sidebar-material: #f4f4f2; --text: #1e1f22; --muted: #5d6168; --accent: #44546e; --accent-ink: #ffffff; --term-bg: #ffffff; --exited: #a6a8ac; --focus: 0 0 0 3px color-mix(in srgb, #44546e 45%, transparent); }
+:root[data-look='slate'] { --bg: #121a24; --panel: #1a2432; --sidebar-material: #161f2d; --text: #e6ecf3; --muted: #94a3b8; --accent: #7fb0e0; --accent-ink: #0c1722; --term-bg: #141d2a; --exited: #5a6a80; --focus: 0 0 0 3px color-mix(in srgb, #7fb0e0 45%, transparent); }
+:root[data-look='slate'][data-theme='light'] { --bg: #e9eef4; --panel: #f8fafc; --sidebar-material: #f0f4f8; --text: #172131; --muted: #526071; --accent: #2f5d8f; --accent-ink: #ffffff; --term-bg: #ffffff; --exited: #a2adba; --focus: 0 0 0 3px color-mix(in srgb, #2f5d8f 45%, transparent); }
+:root[data-look='sage'] { --bg: #141a17; --panel: #1c2420; --sidebar-material: #18201c; --text: #e5ebe7; --muted: #98a89f; --accent: #86b89a; --accent-ink: #0d1a12; --term-bg: #161d19; --exited: #5b6b62; --focus: 0 0 0 3px color-mix(in srgb, #86b89a 45%, transparent); }
+:root[data-look='sage'][data-theme='light'] { --bg: #ecf0ec; --panel: #f9fbf8; --sidebar-material: #f2f5f1; --text: #1a231e; --muted: #566259; --accent: #3d6b4e; --accent-ink: #ffffff; --term-bg: #ffffff; --exited: #a4aea7; --focus: 0 0 0 3px color-mix(in srgb, #3d6b4e 45%, transparent); }
+:root[data-look='sand'] { --bg: #1a1713; --panel: #241f19; --sidebar-material: #201c16; --text: #efe8de; --muted: #aa9f90; --accent: #d1a672; --accent-ink: #1d1407; --term-bg: #1d1914; --exited: #6e6454; --focus: 0 0 0 3px color-mix(in srgb, #d1a672 45%, transparent); }
+:root[data-look='sand'][data-theme='light'] { --bg: #f3eee6; --panel: #fdfaf5; --sidebar-material: #f8f4ec; --text: #26201a; --muted: #6b6154; --accent: #8a5a1f; --accent-ink: #ffffff; --term-bg: #ffffff; --exited: #b0a698; --focus: 0 0 0 3px color-mix(in srgb, #8a5a1f 45%, transparent); }
+
+:root[data-look]:not([data-look='glass']) {
+  --accent-top: var(--accent);
+  --accent-hover: color-mix(in srgb, var(--accent) 88%, var(--text));
+  --glass: var(--panel);
+  --glass-strong: var(--panel);
+  --backdrop: var(--bg);
+  --sheen: none;
+  --glass-edge: transparent;
+  --glass-rim: rgba(var(--ink), 0.08);
+  --panel-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+  --scrim: rgba(0, 0, 0, 0.38);
+}
+:root[data-look]:not([data-look='glass']) .app *,
+:root[data-look]:not([data-look='glass']) :is(.modal, .modal-bg, .handoff-pop, .pr-chip) { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }

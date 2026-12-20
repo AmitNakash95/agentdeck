@@ -29,6 +29,7 @@ export function sanitize(raw: unknown): Settings {
     openAtLogin: bool(r.openAtLogin, d.openAtLogin),
     tray: bool(r.tray, d.tray),
     theme: pick(r.theme, ['system', 'light', 'dark'] as const, d.theme),
+    look: pick(r.look, ['glass', 'graphite', 'slate', 'sage', 'sand'] as const, d.look),
     textSize: pick(r.textSize, ['small', 'default', 'large', 'larger'] as const, d.textSize),
     reduceMotion: pick(r.reduceMotion, ['system', 'on'] as const, d.reduceMotion),
     contrast: pick(r.contrast, ['system', 'more'] as const, d.contrast),

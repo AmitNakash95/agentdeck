@@ -421,6 +421,8 @@ export interface Settings {
   /** An icon in the macOS menu bar or the Windows / Linux tray; closing the window keeps sessions running. */
   tray: boolean
   theme: 'system' | 'light' | 'dark'
+  /** 'glass' is translucent; the others are solid, quiet colors (no blur, no gradients). Each has a light and a dark variant. */
+  look: 'glass' | 'graphite' | 'slate' | 'sage' | 'sand'
   /** Scales the whole window, terminals included. */
   textSize: 'small' | 'default' | 'large' | 'larger'
   /** 'system' follows the OS setting; 'on' always uses gentle cross-fades instead of motion. */
@@ -499,6 +501,7 @@ export const DEFAULT_SETTINGS: Settings = {
   openAtLogin: false,
   tray: true,
   theme: 'system',
+  look: 'glass',
   textSize: 'default',
   reduceMotion: 'system',
   contrast: 'system',
