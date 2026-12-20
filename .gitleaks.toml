@@ -7,3 +7,9 @@ description = "Test-only JWT secret for the local PostgREST container in the tea
 paths = ['''(^|/)scripts/team-test/docker-compose\.yml$''']
 regexes = ['''test-jwt-secret-at-least-32-characters-long''']
 condition = "AND"
+
+[[allowlists]]
+description = "Made-up credentials in the redaction test for team tools (they test that secrets are hidden; not real)"
+paths = ['''(^|/)src/main/tools/tools\.test\.ts$''']
+regexes = ['''abcdef1234567890''', '''sk-live-123''', '''ghp_abcdefghijkl1234''', '''u:pw@x\.io''']
+condition = "AND"

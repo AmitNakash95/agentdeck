@@ -1,4 +1,4 @@
-import { closeSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs'
+import { closeSync, fstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
@@ -202,16 +202,24 @@ export function parseCodex(content: string, worktree: string): Step[] {
 const cache = new Map<string, { key: string; steps: Step[] }>()
 
 export function readSteps(file: string, worktree: string, agent: 'claude' | 'codex'): Step[] {
-  let key: string
+  // One open handle for the check and the read, so the file measured is the file read.
+  let fd: number
   try {
-    const st = statSync(file)
-    key = `${st.size}:${st.mtimeMs}`
+    fd = openSync(file, 'r')
   } catch {
     return []
   }
-  const hit = cache.get(file)
-  if (hit?.key === key) return hit.steps
-  const content = readFileSync(file, 'utf8')
+  let key: string
+  let content: string
+  try {
+    const st = fstatSync(fd)
+    key = `${st.size}:${st.mtimeMs}`
+    const hit = cache.get(file)
+    if (hit?.key === key) return hit.steps
+    content = readFileSync(fd, 'utf8')
+  } finally {
+    closeSync(fd)
+  }
   const steps = agent === 'claude' ? parseClaude(content, worktree) : parseCodex(content, worktree)
   cache.set(file, { key, steps })
   return steps
