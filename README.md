@@ -83,8 +83,9 @@ with a team.
 4. Ask if I want to work with a team:
    - Joining: I paste my adk1_… invite code into Team → Add a team → Join a team. Never print the code anywhere else.
    - Creating: ask where it should live and explain the trade-off: this computer (Docker, free), Railway (~$5/mo),
-     Google Cloud (a few $/mo), AWS (~$30/mo) or Supabase (free tier). Run the matching script from the README
-     (server/setup.sh, deploy/railway, deploy/gcp, deploy/aws). Before anything that creates paid cloud resources,
+     Google Cloud (a few $/mo), AWS (~$30/mo), Supabase (free tier), or a computer of mine reached over SSH
+     (free; AgentDeck → Team → Create a team → Your remote computer does it). Otherwise run the matching script from
+     the README (server/setup.sh, deploy/railway, deploy/gcp, deploy/aws). Before anything that creates paid cloud resources,
      show me what it will create and wait for my yes. The script ends by printing my admin invite code.
 5. Optional: connect this assistant to the team over MCP so it shares lessons and shows its work in my teammates'
    sidebars: in AgentDeck open Team → my team → Connect a remote agent and run the command shown there.
@@ -134,29 +135,37 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 
 ## Features
 
-- **Sessions in worktrees**: `agent/<task>-<id>` under `~/.agentdeck/worktrees`, in a real terminal (xterm.js + node-pty).
-- **Status and notifications**: the sidebar badge counts sessions waiting on you.
-- **Changes and commit**: commits, edits and new files since the branch began, committed in one click.
-- **Shared learnings**: `.agentdeck/LEARNINGS.md` in every worktree, kept out of git; Claude Code is told to read it first.
-- **Resume** after a restart (`claude --continue`, `codex resume --last`), and **Archive** removes the worktree and, if you want, the branch.
-- **Teams**: Personal plus any number of teams. Each session belongs to one; the sidebar groups Team › Project › sessions, collapsible, with teammates inline. "Share with" picks the team per session.
-- **Team presence** by repo, matched on the `origin` URL (SSH and HTTPS count as the same repo).
-- **Overview** (`⌘0` / `Ctrl+0`): sessions waiting for you, longest first; changes to review per session, sized in lines; who is on which project across your teams, people and remote agents, with overlaps flagged; the latest lessons.
+**Sessions**
+- Each session gets its own git worktree and branch (`agent/<task>-<id>` under `~/.agentdeck/worktrees`) in a real terminal (xterm.js + node-pty).
+- Live status (working, waiting for you, done) in the sidebar, the menu bar or tray, and desktop notifications. Click any of them to jump to the session.
+- A **Changes** tab shows commits, edits and new files since the branch began; commit in one click.
+- **Resume** after a restart (`claude --continue`, `codex resume --last`); **Archive** removes the worktree and, if you want, the branch.
+
+**Team**
+- Be in any number of teams. Each session belongs to one; the sidebar groups Team › Project › sessions, with teammates inline.
+- Teammates' sessions appear by repo, matched on the `origin` URL (SSH and HTTPS count as the same repo).
+- **Shared lessons**: `.agentdeck/LEARNINGS.md` in every worktree, kept out of git; agents are told to read it first.
+- **Overview** (`⌘0` / `Ctrl+0`): what waits for you, longest first; changes to review, sized in lines; who is on which project, with overlaps flagged; the latest lessons.
 - **MCP endpoint** on every team server: remote agents do what a person in AgentDeck does.
-- **Your own hardware**: keep the team server on a remote computer you reach over SSH. AgentDeck installs it there, keeps it closed to the network, and connects through an encrypted tunnel that reopens after sleep or a network change.
-- **Lesson backups**: export every lesson from every team as one Markdown file that people and AI agents read as is, or schedule daily or weekly backups into a folder (keeps the newest 30). Import asks you about every lesson that changed since the backup: keep current, use the backup's, or keep both.
-- **Desktop notifications**: a session needs you or finished, a teammate or remote agent starts on a project you are working on, a new team lesson. Click one to jump there; each kind can be turned off.
-- **Menu bar / tray icon**: how many sessions wait for you, one click to any of them; closing the window keeps agents running.
-- **Open at login**, quietly into the menu bar or tray (macOS and Windows login items, a Linux autostart entry).
-- **Light, dark or system theme**, terminals included.
-- **Accessibility**: text size for the whole window (terminals too), reduced motion, increased contrast and always-visible focus rings. Each follows your OS setting unless you turn it on; real switches and radio groups for screen readers.
+- **Your own hardware**: put the team server on a remote computer you reach over SSH. AgentDeck installs it there, keeps it closed to the network, and connects through an encrypted tunnel that reopens after sleep or a network change.
+
+**Your data**
+- **Lesson backups**: export every lesson from every team as one Markdown file that people and AI agents can read as is. Or schedule daily or weekly backups into a folder; the newest 30 are kept. A backup that misses a team (offline, older server) says so, and is retried.
+- **Import** asks about each lesson that changed since the backup: keep current, use the backup's, or keep both. AgentDeck keeps a private snapshot before anything that would lose history.
+
+**Comfort**
+- **Menu bar / tray icon** with the sessions waiting for you; closing the window keeps agents running. **Open at login**, quietly into the menu bar or tray.
+- **Light, dark or system theme**, terminals and logo included.
+- **Accessibility**: text size for the whole window (terminals too), reduced motion, increased contrast, always-visible focus rings, and real switches and radio groups for screen readers.
 - **Shortcuts**: `⌘N` / `Ctrl+N` new session, `⌘1`–`⌘9` / `Ctrl+1`–`9` switch session, `⌘0` / `Ctrl+0` Overview, `⌘,` / `Ctrl+,` Settings, `⌘+` / `⌘−` text size.
 
 ## Trust and security
 
 - **Your code stays yours.** AgentDeck never uploads it; worktrees are local and agents talk only to their own providers.
 - **No telemetry, no account.** The only network calls go to team backends you add.
-- **Least privilege.** Per-member tokens (hashed on the server, revocable at once); agents over MCP can change only their own sessions; a sandboxed Electron renderer with a strict CSP.
+- **Least privilege.** Per-member tokens (hashed on the server, revocable at once). Members post lessons and sessions only under their own name and can change only their own sessions; overwriting a lesson is admin-only.
+- **Lessons are notes, not orders.** Agents get every lesson quoted, with a header saying they never outrank you.
+- **Hardened app.** A sandboxed renderer with a strict CSP; Electron fuses set (no running as Node, ASAR integrity); `~/.agentdeck` and backups readable only by you.
 - **Small attack surface.** The team server image is Alpine with Node and the app only (no npm), scanned for vulnerabilities on every change.
 - **Checked on every change.** CI on macOS, Linux and Windows; CodeQL, Trivy, gitleaks, npm audit, zizmor and OpenSSF Scorecard; Dependabot; actions pinned to SHAs.
 
@@ -167,7 +176,7 @@ Details and how to report a vulnerability: [SECURITY.md](SECURITY.md).
 ```bash
 npm run check          # type check + unit tests (Vitest)
 npm run smoke          # session engine end to end: worktree, PTY, diff, commit, archive
-npm run test:team      # every team backend in Docker, invites, MCP, multiple teams, offline outbox
+npm run test:team      # every team backend in Docker, invites, MCP, security rules, backups, SSH tunnel, outbox
 npm run simulate:team  # each team benefit, against a running server
 npm run dist           # unsigned, unpacked app for this OS in dist/
 ```
@@ -181,7 +190,9 @@ npm run dist           # unsigned, unpacked app for this OS in dist/
 | Sessions: worktrees, PTYs, status, resume | `src/main/sessions.ts` |
 | Git helpers: worktree, diff since base, commit | `src/main/git.ts` |
 | State in `~/.agentdeck/state.json` | `src/main/store.ts` |
-| Teams registry, storage backends, invites, outbox, presence | `src/main/team/` |
+| Teams registry, storage backends, invites, outbox, presence, SSH tunnel | `src/main/team/` |
+| Lesson backups (format, export, import, schedule) | `src/shared/lessons.ts`, `src/main/backup.ts` |
+| Desktop notifications | `src/main/notify.ts` |
 | OS differences (shells, links, lookups) | `src/main/platform.ts` |
 | Team server (Node + Postgres) and its MCP endpoint | `server/index.mjs`, `server/mcp.mjs` |
 | Supabase schema | `supabase/schema.sql` |
@@ -190,7 +201,7 @@ npm run dist           # unsigned, unpacked app for this OS in dist/
 
 ### Next up
 
-Status from Claude Code hooks · open a PR from a session · search across sessions · per-repo setup scripts · split view · signed releases.
+Team tools: AgentDeck spots work agents keep repeating and offers it as a shared, deterministic script or rule ([design](docs/design/team-tools.md)) · open a PR from a session · search across sessions · split view · signed releases.
 
 ## Contributing
 

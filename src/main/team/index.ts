@@ -28,7 +28,8 @@ export function makeBackend(config: TeamConfig, home: string): TeamBackend {
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g
 /** No control characters (they can hide text from people) and no HTML comments (they can hide text in previews). */
-const clean = (s: string) => s.replace(CONTROL, '').replace(/<!--/g, '&lt;!--').replace(/-->/g, '--&gt;')
+// Neutralizing every comment opening is enough: without one, no closing form (-->, --!>) has anything to end.
+const clean = (s: string) => s.replace(CONTROL, '').replace(/<!--/g, '&lt;!--')
 
 export class Team {
   config: TeamConfig

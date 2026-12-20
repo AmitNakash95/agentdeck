@@ -19,6 +19,8 @@ Please:
    - Google Cloud (Cloud Run + Cloud SQL, a few $/month) → deploy/gcp/deploy.sh <project-id>
    - AWS (ECS + RDS + CloudFront, about $30/month) → deploy/aws/deploy.sh
    - Supabase (free tier, no server) → apply supabase/schema.sql, then use Team → Create a team → Supabase in the app
+   - A computer of mine reached over SSH (free; everything stays there) → Team → Create a team → Your remote computer
+     in the app. Check first that \`ssh <host>\` works without a password and that Docker runs there.
 2. Read the chosen script before running it, check its prerequisites (it prints what is missing) and help me install
    or sign in to anything missing. Run it in ${shell}.
 3. Before anything that creates paid cloud resources, show me what will be created and wait for my yes.
