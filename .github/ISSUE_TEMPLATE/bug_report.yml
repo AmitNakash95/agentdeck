@@ -1,0 +1,37 @@
+name: Bug report
+description: Something does not work as expected
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. New session on a repo with…\n2. …"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: AgentDeck version or commit
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options: [macOS, Linux, Windows]
+    validations:
+      required: true
+  - type: dropdown
+    id: backend
+    attributes:
+      label: Team backend
+      options: [Personal only, Team server on this computer, Railway, Google Cloud, AWS, Supabase, Not sure]
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots (remove tokens and invite codes)

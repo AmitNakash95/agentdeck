@@ -1,0 +1,48 @@
+import { contextBridge, ipcRenderer } from 'electron'
+import type { Api, Session } from '../shared/types'
+
+const api: Api = {
+  platform: process.platform,
+  listSessions: () => ipcRenderer.invoke('sessions:list'),
+  agents: () => ipcRenderer.invoke('agents'),
+  insights: () => ipcRenderer.invoke('sessions:insights'),
+  teams: () => ipcRenderer.invoke('team:list'),
+  addTeam: (config) => ipcRenderer.invoke('team:add', config),
+  joinTeam: (code, user) => ipcRenderer.invoke('team:join', code, user),
+  leaveTeam: (id) => ipcRenderer.invoke('team:leave', id),
+  teamInfo: (id) => ipcRenderer.invoke('team:info', id),
+  members: (id) => ipcRenderer.invoke('team:members', id),
+  inviteMember: (id, name) => ipcRenderer.invoke('team:invite', id, name),
+  revokeMember: (id, memberId) => ipcRenderer.invoke('team:revoke', id, memberId),
+  mcpEndpoint: (id) => ipcRenderer.invoke('team:mcp', id),
+  shareCode: (id) => ipcRenderer.invoke('team:shareCode', id),
+  prerequisites: () => ipcRenderer.invoke('team:prereqs'),
+  setupLocalServer: (teamName, user) => ipcRenderer.invoke('team:setupLocal', teamName, user),
+  projectDir: () => ipcRenderer.invoke('app:projectDir'),
+  teamPresence: () => ipcRenderer.invoke('team:presence'),
+  learnings: (id) => ipcRenderer.invoke('sessions:learnings', id),
+  createSession: (input) => ipcRenderer.invoke('sessions:create', input),
+  pickRepo: () => ipcRenderer.invoke('repo:pick'),
+  listBranches: (repo) => ipcRenderer.invoke('repo:branches', repo),
+  write: (id, data) => ipcRenderer.send('sessions:write', id, data),
+  resize: (id, cols, rows) => ipcRenderer.send('sessions:resize', id, cols, rows),
+  restart: (id) => ipcRenderer.invoke('sessions:restart', id),
+  backlog: (id) => ipcRenderer.invoke('sessions:backlog', id),
+  diff: (id) => ipcRenderer.invoke('sessions:diff', id),
+  commit: (id, message) => ipcRenderer.invoke('sessions:commit', id, message),
+  archive: (id, deleteBranch) => ipcRenderer.invoke('sessions:archive', id, deleteBranch),
+  addLearning: (id, text) => ipcRenderer.invoke('sessions:learning', id, text),
+  openInEditor: (id) => ipcRenderer.invoke('sessions:open', id),
+  onData: (cb) => {
+    const fn = (_e: unknown, id: string, data: string) => cb(id, data)
+    ipcRenderer.on('session:data', fn)
+    return () => ipcRenderer.removeListener('session:data', fn)
+  },
+  onSessions: (cb) => {
+    const fn = (_e: unknown, list: Session[]) => cb(list)
+    ipcRenderer.on('sessions', fn)
+    return () => ipcRenderer.removeListener('sessions', fn)
+  }
+}
+
+contextBridge.exposeInMainWorld('api', api)

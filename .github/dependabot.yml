@@ -1,0 +1,31 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly }
+    cooldown:
+      default-days: 7 # let new releases settle (and bad ones get pulled) before adopting them
+      exclude: [electron] # Electron releases carry Chromium security fixes: take them at once
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+  - package-ecosystem: npm
+    directory: /server
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 } # let new releases settle (and bad ones get pulled) before adopting them
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 } # let new releases settle (and bad ones get pulled) before adopting them
+  - package-ecosystem: docker
+    directory: /server
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 } # let new releases settle (and bad ones get pulled) before adopting them
+    ignore:
+      # The server runs on Node LTS (even majors); odd majors such as 25 are short-lived. Move LTS lines by hand.
+      - dependency-name: node
+        update-types: [version-update:semver-major]
+  - package-ecosystem: terraform
+    directories: [/deploy/gcp, /deploy/aws]
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 } # let new releases settle (and bad ones get pulled) before adopting them

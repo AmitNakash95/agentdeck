@@ -1,0 +1,191 @@
+export type AgentId = 'claude' | 'codex' | 'gemini' | 'shell'
+
+export const AGENTS: Record<AgentId, { label: string; command: string }> = {
+  claude: { label: 'Claude Code', command: 'claude' },
+  codex: { label: 'Codex', command: 'codex' },
+  gemini: { label: 'Gemini CLI', command: 'gemini' },
+  shell: { label: 'Shell', command: '' }
+}
+
+/** running: output in the last few seconds; waiting: alive but quiet (probably needs you); exited: process ended. */
+export type SessionStatus = 'running' | 'waiting' | 'exited'
+
+export interface Session {
+  id: string
+  title: string
+  agent: AgentId
+  repo: string
+  branch: string
+  baseBranch: string
+  /** Stable id for the repo across machines: the normalized origin URL, else the folder name. */
+  repoKey: string
+  worktree: string
+  createdAt: number
+  status: SessionStatus
+  exitCode?: number
+  /** The agent process has started at least once, so its CLI may have a conversation to resume. */
+  ran?: boolean
+  /** The team this session shares learnings and presence with ('personal' = only this computer). */
+  teamId?: string
+  /** When the status last changed (ms), e.g. how long a session has been waiting for you. */
+  statusSince?: number
+}
+
+/** What a session changed since it branched, for the dashboard. */
+export interface SessionChanges {
+  /** Commits on the session's branch that are not on its base branch. */
+  commits: number
+  files: number
+  added: number
+  removed: number
+  /** Edits not committed yet (tracked or new files). */
+  uncommitted: boolean
+}
+
+export interface Insights {
+  changes: Record<string, SessionChanges>
+  /** Newest first, across every team and project you have sessions in. */
+  lessons: (Learning & { teamId: string })[]
+}
+
+export interface NewSessionInput {
+  repo: string
+  agent: AgentId
+  title: string
+  baseBranch?: string
+  /** Defaults to the team this repo was last used with. */
+  teamId?: string
+}
+
+export interface DiffResult {
+  stat: string
+  patch: string
+}
+
+export interface Api {
+  listSessions(): Promise<Session[]>
+  /** Absolute path of each agent's CLI, or null when it is not installed. */
+  agents(): Promise<Record<AgentId, string | null>>
+  createSession(input: NewSessionInput): Promise<Session>
+  pickRepo(): Promise<string | null>
+  listBranches(repo: string): Promise<string[]>
+  write(id: string, data: string): void
+  resize(id: string, cols: number, rows: number): void
+  restart(id: string): Promise<void>
+  backlog(id: string): Promise<string>
+  diff(id: string): Promise<DiffResult>
+  commit(id: string, message: string): Promise<string>
+  archive(id: string, deleteBranch: boolean): Promise<void>
+  addLearning(id: string, text: string): Promise<string>
+  openInEditor(id: string): Promise<void>
+  /** 'darwin', 'linux' or 'win32'. */
+  platform: string
+  /** Changes per session and recent team lessons, for the dashboard. */
+  insights(): Promise<Insights>
+  /** Every team you are in, with each one's connection status. */
+  teams(): Promise<TeamsView>
+  /** Adds a team from a URL and token (checked first; rejects with the reason when it does not answer). */
+  addTeam(config: TeamConfig): Promise<TeamsView>
+  /** Joins a team from an invite code (adk1_...). Joining the same server again updates that team. */
+  joinTeam(code: string, user: string): Promise<TeamsView>
+  /** Leaves a team on this computer. Its sessions keep running and move to Personal. */
+  leaveTeam(teamId: string): Promise<TeamsView>
+  /** Your role and the team's name; null for Personal and for Supabase teams. */
+  teamInfo(teamId: string): Promise<TeamInfo | null>
+  members(teamId: string): Promise<Member[]>
+  /** Creates a member and returns their invite code (shown once). */
+  inviteMember(teamId: string, name: string): Promise<string>
+  revokeMember(teamId: string, memberId: string): Promise<void>
+  /** The team's MCP endpoint and your token, for connecting remote agents. Null for Personal and Supabase. */
+  mcpEndpoint(teamId: string): Promise<{ url: string; token: string } | null>
+  /** Invite code for a Supabase team (the shared key). */
+  shareCode(teamId: string): Promise<string>
+  prerequisites(): Promise<Prerequisites>
+  /** Starts the team server on this computer with Docker and adds it as a team you admin. */
+  setupLocalServer(teamName: string, user: string): Promise<TeamsView>
+  /** Absolute path of the project, for showing copyable deploy commands. */
+  projectDir(): Promise<string>
+  /** Teammates' running sessions (not this machine's), freshest first. */
+  teamPresence(): Promise<Presence[]>
+  learnings(id: string): Promise<Learning[]>
+  onData(cb: (id: string, data: string) => void): () => void
+  onSessions(cb: (sessions: Session[]) => void): () => void
+}
+
+/** Where team data (learnings, presence) lives. Code and worktrees always stay local and sync through git. */
+export type BackendKind = 'local' | 'selfhosted' | 'gcp' | 'aws' | 'railway' | 'cloud'
+
+export interface TeamConfig {
+  backend: BackendKind
+  /** Your name as teammates see it. */
+  user: string
+  /** selfhosted, gcp, aws: the AgentDeck server URL. cloud: the Supabase project URL. */
+  url?: string
+  /** selfhosted, gcp, aws: your personal or admin token. cloud: the Supabase API key. */
+  token?: string
+  /** The team's display name, from the server or the invite. */
+  team?: string
+}
+
+export interface TeamSummary extends TeamStatus {
+  id: string
+  name: string
+  /** Your name in this team. */
+  user: string
+}
+
+/** Every team you are in. 'personal' (this computer only) is always first. */
+export interface TeamsView {
+  user: string
+  teams: TeamSummary[]
+}
+
+export interface TeamInfo {
+  team: string
+  /** admin can invite and remove members. */
+  role: 'admin' | 'member'
+  name: string
+}
+
+export interface Member {
+  id: string
+  name: string
+  createdAt: string
+  revoked: boolean
+}
+
+/** Tools the setup screens check for, with whether each is installed. */
+export type Prerequisites = Record<'docker' | 'dockerRunning' | 'terraform' | 'gcloud' | 'aws' | 'railway' | 'node', boolean>
+
+export interface Learning {
+  id: string
+  repo: string
+  text: string
+  author: string
+  session: string
+  agent: AgentId
+  createdAt: string
+}
+
+/** One running session, published so teammates see who is working on what. */
+export interface Presence {
+  id: string
+  repo: string
+  user: string
+  machine: string
+  title: string
+  branch: string
+  agent: AgentId
+  status: SessionStatus
+  updatedAt: string
+  /** Set on this side: which of your teams this teammate is in. */
+  teamId?: string
+}
+
+export interface TeamStatus {
+  backend: BackendKind
+  ok: boolean
+  error?: string
+  /** Learnings saved while the backend was unreachable, waiting to upload. */
+  pending: number
+}

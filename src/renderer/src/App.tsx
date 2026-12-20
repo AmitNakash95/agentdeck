@@ -1,0 +1,515 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { AGENTS, type AgentId, type DiffResult, type Presence, type Session, type TeamsView } from '../../shared/types'
+import { disposeTerminal, getTerminal } from './terminals'
+import { Dashboard } from './Dashboard'
+import { TeamDialog } from './TeamDialog'
+import mark from '../../../assets/brand/mark.svg'
+
+const RECENT_KEY = 'agentdeck.recentRepos'
+const recentRepos = (): string[] => JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]')
+const rememberRepo = (repo: string) =>
+  localStorage.setItem(RECENT_KEY, JSON.stringify([repo, ...recentRepos().filter((r) => r !== repo)].slice(0, 8)))
+const isMac = window.api.platform === 'darwin'
+/** Shortcut modifier: Cmd on macOS, Ctrl elsewhere. */
+const MOD = isMac ? '⌘' : 'Ctrl+'
+
+const projectName = (repoKey: string) => repoKey.split('/').pop() ?? repoKey
+
+const COLLAPSED_KEY = 'agentdeck.collapsed'
+const loadCollapsed = (): Set<string> => new Set(JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? '[]'))
+
+interface ProjectGroup {
+  key: string
+  name: string
+  sessions: Session[]
+  teammates: Presence[]
+}
+interface TeamGroup {
+  id: string
+  name: string
+  ok: boolean
+  projects: ProjectGroup[]
+}
+
+/** Team › project › sessions, with teammates' live sessions under the project they are working on. */
+function buildTree(view: TeamsView | null, sessions: Session[], teammates: Presence[]): TeamGroup[] {
+  const teams = view?.teams ?? [{ id: 'personal', name: 'Personal', ok: true }]
+  const known = new Set(teams.map((t) => t.id))
+  const teamOf = (id?: string) => (id && known.has(id) ? id : 'personal')
+  return teams.map((t) => {
+    const projects = new Map<string, ProjectGroup>()
+    const project = (key: string) => {
+      if (!projects.has(key)) projects.set(key, { key, name: projectName(key), sessions: [], teammates: [] })
+      return projects.get(key)!
+    }
+    for (const s of sessions) if (teamOf(s.teamId) === t.id) project(s.repoKey).sessions.push(s)
+    for (const p of teammates) if (p.teamId === t.id) project(p.repo).teammates.push(p)
+    return { id: t.id, name: t.name, ok: t.ok, projects: [...projects.values()].sort((a, b) => a.name.localeCompare(b.name)) }
+  })
+}
+
+export function App() {
+  const [sessions, setSessions] = useState<Session[]>([])
+  const [activeId, setActiveId] = useState<string | null>(null)
+  const [showNew, setShowNew] = useState(false)
+  const [showTeam, setShowTeam] = useState(false)
+  const [newTeam, setNewTeam] = useState<string | undefined>()
+  const [teams, setTeams] = useState<TeamsView | null>(null)
+  const [teammates, setTeammates] = useState<Presence[]>([])
+  const [collapsed, setCollapsed] = useState(loadCollapsed)
+  const [view, setViewState] = useState<'sessions' | 'overview'>(() => (localStorage.getItem('agentdeck.view') === 'overview' ? 'overview' : 'sessions'))
+  const setView = (v: 'sessions' | 'overview') => {
+    localStorage.setItem('agentdeck.view', v)
+    setViewState(v)
+  }
+  const openSession = (id: string) => {
+    setActiveId(id)
+    setView('sessions')
+  }
+  const toggle = (key: string) =>
+    setCollapsed((cur) => {
+      const next = new Set(cur)
+      if (!next.delete(key)) next.add(key)
+      localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...next]))
+      return next
+    })
+
+  // Teams and teammates' sessions, refreshed every 10 seconds.
+  useEffect(() => {
+    const load = () => {
+      void window.api.teams().then(setTeams)
+      void window.api.teamPresence().then(setTeammates)
+    }
+    load()
+    const t = setInterval(load, 10_000)
+    return () => clearInterval(t)
+  }, [showTeam])
+
+  useEffect(() => {
+    void window.api.listSessions().then((list) => {
+      setSessions(list)
+      setActiveId((cur) => cur ?? list[0]?.id ?? null)
+    })
+    return window.api.onSessions(setSessions)
+  }, [])
+
+  // Cmd+N new session, Cmd+1..9 jump to a session.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(isMac ? e.metaKey : e.ctrlKey)) return
+      if (e.key === 'n') {
+        e.preventDefault()
+        setShowNew(true)
+      } else if (e.key === '0') {
+        e.preventDefault()
+        setView(view === 'overview' ? 'sessions' : 'overview')
+      } else if (/^[1-9]$/.test(e.key)) {
+        const s = ordered[Number(e.key) - 1]
+        if (s) openSession(s.id)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+
+  const tree = useMemo(() => buildTree(teams, sessions, teammates), [teams, sessions, teammates])
+  // ⌘1…⌘9 follow the sidebar's order.
+  const ordered = tree.flatMap((t) => t.projects.flatMap((p) => p.sessions))
+  const multiTeam = (teams?.teams.length ?? 1) > 1
+  const offline = teams?.teams.filter((t) => !t.ok) ?? []
+  const pending = teams?.teams.reduce((n, t) => n + t.pending, 0) ?? 0
+
+  const active = sessions.find((s) => s.id === activeId) ?? sessions[0] ?? null
+  useEffect(() => {
+    if (active && active.id !== activeId) setActiveId(active.id)
+  }, [active, activeId])
+  const waiting = sessions.filter((s) => s.status === 'waiting').length
+
+  return (
+    <div className="app">
+      <aside className="sidebar">
+        <div className="brand">
+          <img src={mark} alt="" />
+          AgentDeck
+          {waiting > 0 && <span className="badge" title="Sessions waiting for you">{waiting}</span>}
+        </div>
+        <button className="primary" onClick={() => setShowNew(true)}>
+          + New session <kbd>{MOD}N</kbd>
+        </button>
+        <div className="tabs view-switch" role="tablist" aria-label="View">
+          <button role="tab" aria-selected={view === 'sessions'} className={view === 'sessions' ? 'on' : ''} onClick={() => setView('sessions')}>
+            Sessions
+          </button>
+          <button role="tab" aria-selected={view === 'overview'} className={view === 'overview' ? 'on' : ''} onClick={() => setView('overview')} title={`Overview (${MOD}0)`}>
+            Overview
+          </button>
+        </div>
+        <nav className="tree">
+          {tree.map((team) => {
+            const hideTeam = !multiTeam && team.id === 'personal'
+            if (team.id === 'personal' && multiTeam && team.projects.length === 0) return null
+            const teamOpen = hideTeam || !collapsed.has(`t:${team.id}`)
+            const teamWaiting = team.projects.reduce((n, p) => n + p.sessions.filter((s) => s.status === 'waiting').length, 0)
+            return (
+              <section key={team.id} className="tree-team">
+                {!hideTeam && (
+                  <div className="tree-head team-head">
+                    <button className="disclosure" aria-expanded={teamOpen} onClick={() => toggle(`t:${team.id}`)}>
+                      <span className="chev">›</span>
+                      <span className="tree-name">{team.name}</span>
+                      {!team.ok && <span className="warn small-dot" title="Offline">●</span>}
+                      {!teamOpen && teamWaiting > 0 && <span className="badge">{teamWaiting}</span>}
+                    </button>
+                    <button
+                      className="tree-add"
+                      title={`New session in ${team.name}`}
+                      onClick={() => {
+                        setNewTeam(team.id)
+                        setShowNew(true)
+                      }}
+                    >
+                      +
+                    </button>
+                  </div>
+                )}
+                <div className={`tree-body ${teamOpen ? 'open' : ''}`}>
+                  <div className="tree-inner">
+                    {team.projects.length === 0 && <p className="tree-empty">No sessions yet</p>}
+                    {team.projects.map((p) => {
+                      const key = `p:${team.id}:${p.key}`
+                      const open = !collapsed.has(key)
+                      const pWaiting = p.sessions.filter((s) => s.status === 'waiting').length
+                      return (
+                        <div key={p.key} className="tree-project">
+                          <button className="disclosure project-head" aria-expanded={open} onClick={() => toggle(key)} title={p.key}>
+                            <span className="chev">›</span>
+                            <span className="tree-name">{p.name}</span>
+                            <span className="count">{!open && pWaiting > 0 ? <span className="badge">{pWaiting}</span> : p.sessions.length + p.teammates.length}</span>
+                          </button>
+                          <div className={`tree-body ${open ? 'open' : ''}`}>
+                            <div className="tree-inner">
+                              {p.sessions.map((s) => (
+                                <button key={s.id} className={`session ${view === 'sessions' && s.id === activeId ? 'active' : ''}`} onClick={() => openSession(s.id)}>
+                                  <span className={`dot ${s.status}`} title={s.status} />
+                                  <span className="session-title">{s.title}</span>
+                                  <span className="agent">{AGENTS[s.agent].label}</span>
+                                </button>
+                              ))}
+                              {p.teammates.map((m) => (
+                                <div
+                                  key={m.id}
+                                  className="session teammate"
+                                  title={`${m.user} · ${m.machine}${m.branch ? ` · ${m.branch}` : ''}${m.agent in AGENTS ? ` · ${AGENTS[m.agent].label}` : ''}`}
+                                >
+                                  <span className={`dot ${m.status}`} />
+                                  <span className="session-title">{m.title}</span>
+                                  <span className="agent who">
+                                    {m.machine.startsWith('remote') && <span className="remote-tag">remote</span>}
+                                    {m.user}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              </section>
+            )
+          })}
+        </nav>
+        {sessions.length === 0 && !multiTeam && <p className="muted tree-empty">No sessions yet.</p>}
+        <div className="spacer" />
+        <button className="team-status" onClick={() => setShowTeam(true)} title={offline.map((t) => `${t.name}: ${t.error}`).join('\n') || 'Your teams'}>
+          <span className={`dot ${offline.length ? 'waiting' : 'running static'}`} />
+          {multiTeam ? `${teams!.teams.length - 1} team${teams!.teams.length > 2 ? 's' : ''}` : 'Local only · add a team'}
+          {offline.length > 0 && <span className="warn"> · {offline.length} offline</span>}
+          {pending > 0 && <span className="muted"> · {pending} to upload</span>}
+        </button>
+      </aside>
+      <main className="main">
+        {view === 'overview' ? (
+          <Dashboard sessions={sessions} teammates={teammates} teams={teams} onOpen={openSession} />
+        ) : active ? (
+          <SessionView
+            key={active.id}
+            session={active}
+            onArchived={() => {
+              disposeTerminal(active.id)
+              setActiveId(sessions.find((s) => s.id !== active.id)?.id ?? null)
+            }}
+          />
+        ) : (
+          <div className="empty">
+            <img className="hero" src={mark} alt="" />
+            <h1>Deal your agents in.</h1>
+            <p>Claude, Codex and Gemini side by side, each on its own branch, so nobody steps on anybody. Your team's lessons follow every session.</p>
+            <button className="primary" onClick={() => setShowNew(true)}>Deal a session <kbd>{MOD}N</kbd></button>
+          </div>
+        )}
+      </main>
+      {showTeam && <TeamDialog onClose={() => setShowTeam(false)} />}
+      {showNew && (
+        <NewSession
+          teams={teams}
+          initialTeam={newTeam}
+          onClose={() => (setShowNew(false), setNewTeam(undefined))}
+          onCreated={(s) => {
+            setShowNew(false)
+            setNewTeam(undefined)
+            openSession(s.id)
+          }}
+        />
+      )}
+    </div>
+  )
+}
+
+function SessionView({ session, onArchived }: { session: Session; onArchived: () => void }) {
+  const [tab, setTab] = useState<'terminal' | 'changes'>('terminal')
+  const [error, setError] = useState('')
+  const run = (p: Promise<unknown>) => p.catch((e: Error) => setError(e.message))
+
+  const saveLearning = () => {
+    const text = prompt('What should future sessions on this repo know?')
+    if (text?.trim()) void run(window.api.addLearning(session.id, text))
+  }
+  const archive = () => {
+    const deleteBranch = confirm(
+      `Archive "${session.title}"?\n\nThe worktree is removed. OK also deletes branch ${session.branch}; Cancel keeps the branch.`
+    )
+    void run(window.api.archive(session.id, deleteBranch).then(onArchived))
+  }
+
+  return (
+    <div className="session-view">
+      <header className="toolbar">
+        <div className="title-block">
+          <div className="title">{session.title}</div>
+          <div className="muted mono">
+            {session.branch} ← {session.baseBranch} · {AGENTS[session.agent].label} · {session.status}
+            {session.exitCode !== undefined && ` (${session.exitCode})`}
+          </div>
+        </div>
+        <div className="tabs">
+          <button className={tab === 'terminal' ? 'on' : ''} onClick={() => setTab('terminal')}>Terminal</button>
+          <button className={tab === 'changes' ? 'on' : ''} onClick={() => setTab('changes')}>Changes</button>
+        </div>
+        <div className="actions">
+          <button onClick={() => void run(window.api.restart(session.id))}>
+            {session.status === 'exited' ? 'Resume' : 'Restart'}
+          </button>
+          <button onClick={() => void run(window.api.openInEditor(session.id))}>Open folder</button>
+          <button onClick={saveLearning}>Save learning</button>
+          <button className="danger" onClick={archive}>Archive</button>
+        </div>
+      </header>
+      {error && <div className="error" onClick={() => setError('')}>{error}</div>}
+      <TerminalPane id={session.id} visible={tab === 'terminal'} />
+      {tab === 'changes' && <Changes session={session} onError={setError} />}
+    </div>
+  )
+}
+
+function TerminalPane({ id, visible }: { id: string; visible: boolean }) {
+  const host = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const { el, fit, term } = getTerminal(id)
+    host.current!.appendChild(el)
+    const refit = () => {
+      if (host.current?.offsetParent) fit.fit()
+    }
+    const ro = new ResizeObserver(refit)
+    ro.observe(host.current!)
+    refit()
+    term.focus()
+    return () => {
+      ro.disconnect()
+      el.remove()
+    }
+  }, [id])
+  useEffect(() => {
+    if (visible) {
+      const { fit, term } = getTerminal(id)
+      requestAnimationFrame(() => {
+        fit.fit()
+        term.focus()
+      })
+    }
+  }, [visible, id])
+  return <div ref={host} className="term-host" style={{ display: visible ? 'block' : 'none' }} />
+}
+
+function Changes({ session, onError }: { session: Session; onError: (m: string) => void }) {
+  const [diff, setDiff] = useState<DiffResult | null>(null)
+  const [message, setMessage] = useState('')
+  const [note, setNote] = useState('')
+  const load = () => void window.api.diff(session.id).then(setDiff).catch((e: Error) => onError(e.message))
+  useEffect(load, [session.id])
+
+  const commit = () =>
+    void window.api
+      .commit(session.id, message)
+      .then((c) => {
+        setNote(`Committed ${c}`)
+        setMessage('')
+        load()
+      })
+      .catch((e: Error) => onError(e.message))
+
+  return (
+    <div className="changes">
+      <div className="commit-bar">
+        <input value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Commit message" />
+        <button className="primary" disabled={!message.trim()} onClick={commit}>Commit all</button>
+        <button onClick={load}>Refresh</button>
+        {note && <span className="muted">{note}</span>}
+      </div>
+      {!diff ? (
+        <p className="muted pad">Loading…</p>
+      ) : !diff.patch ? (
+        <p className="muted pad">No changes since {session.baseBranch}.</p>
+      ) : (
+        <>
+          <pre className="stat">{diff.stat}</pre>
+          <pre className="patch">
+            {diff.patch.split('\n').map((line, i) => (
+              <div key={i} className={lineClass(line)}>{line || ' '}</div>
+            ))}
+          </pre>
+        </>
+      )}
+    </div>
+  )
+}
+
+function lineClass(line: string): string {
+  if (line.startsWith('+++') || line.startsWith('---') || line.startsWith('diff ')) return 'file'
+  if (line.startsWith('@@')) return 'hunk'
+  if (line.startsWith('+')) return 'add'
+  if (line.startsWith('-')) return 'del'
+  return ''
+}
+
+function NewSession({
+  teams,
+  initialTeam,
+  onClose,
+  onCreated
+}: {
+  teams: TeamsView | null
+  initialTeam?: string
+  onClose: () => void
+  onCreated: (s: Session) => void
+}) {
+  // '' = the team this repo was last used with (decided by the main process).
+  const [teamId, setTeamId] = useState(initialTeam ?? '')
+  const [repo, setRepo] = useState(recentRepos()[0] ?? '')
+  const [branches, setBranches] = useState<string[]>([])
+  const [base, setBase] = useState('')
+  const [agent, setAgent] = useState<AgentId>((localStorage.getItem('agentdeck.agent') as AgentId) ?? 'claude')
+  const [title, setTitle] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [installed, setInstalled] = useState<Record<AgentId, string | null> | null>(null)
+
+  useEffect(() => {
+    void window.api.agents().then((a) => {
+      setInstalled(a)
+      // Default to an agent that is actually installed.
+      setAgent((cur) => (a[cur] ? cur : (Object.keys(a) as AgentId[]).find((id) => a[id]) ?? cur))
+    })
+  }, [])
+
+  useEffect(() => {
+    if (!repo) return
+    window.api
+      .listBranches(repo)
+      .then((b) => {
+        setBranches(b)
+        setBase((cur) => (b.includes(cur) ? cur : b.includes('main') ? 'main' : b[0] ?? ''))
+        setError('')
+      })
+      .catch(() => setError('Not a git repository'))
+  }, [repo])
+
+  const submit = async () => {
+    setBusy(true)
+    try {
+      const s = await window.api.createSession({ repo, agent, title: title.trim() || 'session', baseBranch: base, teamId: teamId || undefined })
+      rememberRepo(repo)
+      localStorage.setItem('agentdeck.agent', agent)
+      onCreated(s)
+    } catch (e) {
+      setError((e as Error).message)
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="modal-bg" onClick={onClose}>
+      <form
+        className="modal"
+        onClick={(e) => e.stopPropagation()}
+        onSubmit={(e) => {
+          e.preventDefault()
+          void submit()
+        }}
+      >
+        <h2>New session</h2>
+        <label>Repository</label>
+        <div className="row">
+          <select value={repo} onChange={(e) => setRepo(e.target.value)}>
+            {!repo && <option value="">Choose…</option>}
+            {[...new Set([repo, ...recentRepos()].filter(Boolean))].map((r) => (
+              <option key={r} value={r}>{r}</option>
+            ))}
+          </select>
+          <button type="button" onClick={() => void window.api.pickRepo().then((r) => r && setRepo(r))}>Browse…</button>
+        </div>
+        {teams && teams.teams.length > 1 && (
+          <>
+            <label>Share with</label>
+            <select value={teamId} onChange={(e) => setTeamId(e.target.value)}>
+              <option value="">Same team as last time on this repo</option>
+              {teams.teams.map((t) => (
+                <option key={t.id} value={t.id}>{t.id === 'personal' ? 'Nobody (Personal)' : t.name}</option>
+              ))}
+            </select>
+          </>
+        )}
+        <label>Branch from</label>
+        <select value={base} onChange={(e) => setBase(e.target.value)}>
+          {branches.map((b) => <option key={b}>{b}</option>)}
+        </select>
+        <label>Agent</label>
+        <div className="row">
+          {(Object.keys(AGENTS) as AgentId[]).map((a) => (
+            <button
+              type="button"
+              key={a}
+              className={agent === a ? 'on' : ''}
+              disabled={installed !== null && !installed[a]}
+              title={installed?.[a] ?? `${AGENTS[a].label} is not installed`}
+              onClick={() => setAgent(a)}
+            >
+              {AGENTS[a].label}
+              {installed !== null && !installed[a] && <span className="muted"> · not installed</span>}
+            </button>
+          ))}
+        </div>
+        {installed?.[agent] && agent !== 'shell' && <div className="muted mono">{installed[agent]}</div>}
+        <label>Task</label>
+        <input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Fix login redirect" />
+        {error && <div className="error">{error}</div>}
+        <div className="row end">
+          <button type="button" onClick={onClose}>Cancel</button>
+          <button className="primary" disabled={!repo || !base || busy || (installed !== null && !installed[agent])}>{busy ? 'Creating…' : 'Create'}</button>
+        </div>
+      </form>
+    </div>
+  )
+}
+

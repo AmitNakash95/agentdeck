@@ -1,0 +1,259 @@
+import { chmodSync, existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs'
+import { hostname, userInfo } from 'node:os'
+import { join } from 'node:path'
+import type { Learning, Member, Presence, Session, TeamConfig, TeamInfo, TeamStatus, TeamSummary } from '../../shared/types'
+import { AGENTS } from '../../shared/types'
+import { PRESENCE_TTL_MS, type TeamBackend } from './backend'
+import { CloudBackend } from './cloud'
+import { LocalBackend } from './local'
+import { SelfHostedBackend } from './selfhosted'
+import { decodeInvite, encodeInvite, shareableUrl } from './invite'
+
+export function makeBackend(config: TeamConfig, home: string): TeamBackend {
+  if (config.backend === 'local') return new LocalBackend(home)
+  if (!config.url || !config.token) throw new Error('A URL and a token are required')
+  if (config.backend === 'cloud') return new CloudBackend(config.url, config.token)
+  return new SelfHostedBackend(config.url, config.token, config.backend)
+}
+
+/**
+ * The team layer: picks the backend from ~/.agentdeck/config.json, keeps learnings that could not be
+ * uploaded in an outbox until the backend is back, and publishes this machine's running sessions.
+ */
+export class Team {
+  config: TeamConfig
+  backend: TeamBackend
+  readonly machine = process.env.AGENTDECK_MACHINE || hostname()
+  private configFile: string
+  private outboxFile: string
+  private cacheDir: string
+  private lastError: string | undefined
+  private published = new Set<string>()
+
+  /**
+   * @param home AgentDeck's home folder (local learnings live there).
+   * @param dir this team's folder: its config.json, outbox and cache. Defaults to home (single-team layout).
+   * @param id this team's id in the Teams registry.
+   */
+  constructor(
+    private home: string,
+    readonly dir: string = home,
+    readonly id: string = 'default'
+  ) {
+    this.configFile = join(dir, 'config.json')
+    this.outboxFile = join(dir, 'team', 'outbox.json')
+    this.cacheDir = join(dir, 'team', 'cache')
+    mkdirSync(this.cacheDir, { recursive: true })
+    this.config = this.readConfig()
+    try {
+      this.backend = makeBackend(this.config, home)
+    } catch (e) {
+      this.lastError = (e as Error).message
+      this.backend = new LocalBackend(home)
+    }
+  }
+
+  private readConfig(): TeamConfig {
+    try {
+      return JSON.parse(readFileSync(this.configFile, 'utf8')) as TeamConfig
+    } catch {
+      return { backend: 'local', user: userInfo().username }
+    }
+  }
+
+  /** Checks the new backend first, so a typo never replaces a working setup. */
+  async setConfig(config: TeamConfig): Promise<TeamStatus> {
+    const backend = makeBackend(config, this.home)
+    await backend.check()
+    const old = this.backend
+    this.config = config
+    this.backend = backend
+    writeFileSync(this.configFile, JSON.stringify(config, null, 2))
+    chmodSync(this.configFile, 0o600) // holds the token
+    this.lastError = undefined
+    if (old.kind !== backend.kind) this.published.clear()
+    await this.learnName()
+    await this.flush()
+    return this.status()
+  }
+
+  /** Joins the team an invite code describes. Checks it first, so a bad code changes nothing. */
+  async join(code: string, user: string): Promise<TeamStatus> {
+    const i = decodeInvite(code)
+    return this.setConfig({ backend: i.kind, url: i.url, token: i.token, team: i.team, user: user.trim() || this.config.user })
+  }
+
+  private server(): SelfHostedBackend | null {
+    return this.backend instanceof SelfHostedBackend ? this.backend : null
+  }
+
+  async info(): Promise<TeamInfo | null> {
+    return (await this.server()?.whoami()) ?? null
+  }
+
+  async members(): Promise<Member[]> {
+    return (await this.server()?.listMembers()) ?? []
+  }
+
+  /** Creates a member on the server and returns the invite code that lets them in. */
+  async invite(name: string): Promise<string> {
+    const s = this.server()
+    if (!s || !this.config.url) throw new Error('Invites need a team server (on this computer, Google Cloud or AWS)')
+    const m = await s.createMember(name)
+    const team = (await s.whoami()).team
+    return encodeInvite({ url: shareableUrl(this.config.url), token: m.token, kind: s.kind, team })
+  }
+
+  /** Where remote agents connect over MCP, with your token. Only team servers have it (not Supabase or Personal). */
+  mcpEndpoint(): { url: string; token: string } | null {
+    if (!this.server() || !this.config.url || !this.config.token) return null
+    return { url: `${shareableUrl(this.config.url)}/mcp`, token: this.config.token }
+  }
+
+  async revoke(id: string): Promise<void> {
+    await this.server()?.revokeMember(id)
+  }
+
+  /** Supabase has one shared key, so its invite is that key. */
+  shareCode(): string {
+    if (this.config.backend !== 'cloud' || !this.config.url || !this.config.token) throw new Error('Only for Supabase teams')
+    return encodeInvite({ url: this.config.url, token: this.config.token, kind: 'cloud', team: this.config.team ?? 'AgentDeck team' })
+  }
+
+  /** Fills in the team's name from its server when it is not known yet (teams set up by URL and token). */
+  async learnName(): Promise<void> {
+    if (this.config.team || !(this.backend instanceof SelfHostedBackend)) return
+    const team = (await this.backend.whoami().catch(() => null))?.team
+    if (!team) return
+    this.config = { ...this.config, team }
+    writeFileSync(this.configFile, JSON.stringify(this.config, null, 2))
+    chmodSync(this.configFile, 0o600)
+  }
+
+  /** The team's display name. */
+  get name(): string {
+    return this.config.backend === 'local' ? 'Personal' : this.config.team || new URL(this.config.url ?? 'http://team').hostname
+  }
+
+  summary(): TeamSummary {
+    return { id: this.id, name: this.name, user: this.config.user, ...this.status() }
+  }
+
+  status(): TeamStatus {
+    return { backend: this.backend.kind, ok: !this.lastError, error: this.lastError, pending: this.outbox().length }
+  }
+
+  private async attempt<T>(fn: () => Promise<T>): Promise<T> {
+    try {
+      const out = await fn()
+      this.lastError = undefined
+      return out
+    } catch (e) {
+      this.lastError = (e as Error).message
+      throw e
+    }
+  }
+
+  // Learnings ---------------------------------------------------------------
+
+  private outbox(): Learning[] {
+    try {
+      return JSON.parse(readFileSync(this.outboxFile, 'utf8')) as Learning[]
+    } catch {
+      return []
+    }
+  }
+
+  private setOutbox(items: Learning[]): void {
+    writeFileSync(this.outboxFile, JSON.stringify(items, null, 2))
+  }
+
+  async addLearning(input: Omit<Learning, 'id' | 'createdAt' | 'author'>): Promise<Learning> {
+    const learning: Learning = {
+      ...input,
+      id: crypto.randomUUID(),
+      author: this.config.user,
+      createdAt: new Date().toISOString()
+    }
+    try {
+      await this.attempt(() => this.backend.addLearning(learning))
+    } catch {
+      this.setOutbox([...this.outbox(), learning])
+    }
+    return learning
+  }
+
+  /** Uploads learnings saved while offline. Returns how many are still waiting. */
+  async flush(): Promise<number> {
+    const queued = this.outbox()
+    const left: Learning[] = []
+    for (const l of queued) {
+      try {
+        await this.attempt(() => this.backend.addLearning(l))
+      } catch {
+        left.push(l)
+      }
+    }
+    if (queued.length !== left.length) this.setOutbox(left)
+    return left.length
+  }
+
+  /** Team learnings for a repo, plus any still waiting in the outbox. Falls back to the last copy fetched. */
+  async learnings(repo: string): Promise<Learning[]> {
+    const cache = join(this.cacheDir, repo.replace(/[^a-zA-Z0-9]+/g, '-') + '.json')
+    let remote: Learning[]
+    try {
+      remote = await this.attempt(() => this.backend.listLearnings(repo))
+      writeFileSync(cache, JSON.stringify(remote))
+    } catch {
+      remote = existsSync(cache) ? (JSON.parse(readFileSync(cache, 'utf8')) as Learning[]) : []
+    }
+    const ids = new Set(remote.map((l) => l.id))
+    const pending = this.outbox().filter((l) => l.repo === repo && !ids.has(l.id))
+    return [...remote, ...pending].sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+  }
+
+  static readonly MARKER = '<!-- managed by AgentDeck: edit with "Save learning" -->'
+
+  /** The LEARNINGS.md every session reads. */
+  static render(repo: string, learnings: Learning[]): string {
+    const lines = learnings.map(
+      (l) => `- ${l.createdAt.slice(0, 10)} ${l.author} (${l.session}, ${AGENTS[l.agent]?.label ?? l.agent}): ${l.text.trim()}`
+    )
+    return `${Team.MARKER}\n# Learnings for ${repo}\n\nLessons from earlier agent sessions by the whole team. Read before starting work.\n\n${lines.join('\n')}\n`
+  }
+
+  // Presence ----------------------------------------------------------------
+
+  /** Publishes this machine's running sessions and withdraws the ones that stopped. Best effort. */
+  async publish(sessions: Session[]): Promise<void> {
+    const now = new Date().toISOString()
+    const live = sessions.filter((s) => s.status !== 'exited')
+    const rows: Presence[] = live.map((s) => ({
+      id: s.id,
+      repo: s.repoKey,
+      user: this.config.user,
+      machine: this.machine,
+      title: s.title,
+      branch: s.branch,
+      agent: s.agent,
+      status: s.status,
+      updatedAt: now
+    }))
+    const liveIds = new Set(live.map((s) => s.id))
+    const gone = [...this.published].filter((id) => !liveIds.has(id))
+    await this.attempt(async () => {
+      await this.backend.upsertPresence(rows)
+      await this.backend.removePresence(gone)
+    }).catch(() => undefined)
+    for (const id of gone) this.published.delete(id)
+    for (const id of liveIds) this.published.add(id)
+  }
+
+  /** Teammates' sessions on the given repos, excluding this machine's. */
+  async presence(repos: string[] | 'all'): Promise<Presence[]> {
+    const since = new Date(Date.now() - PRESENCE_TTL_MS).toISOString()
+    const rows = await this.attempt(() => this.backend.listPresence(repos, since)).catch(() => [] as Presence[])
+    return rows.filter((p) => p.machine !== this.machine).map((p) => ({ ...p, teamId: this.id }))
+  }
+}

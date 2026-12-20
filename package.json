@@ -1,0 +1,130 @@
+{
+  "name": "agentdeck",
+  "version": "0.1.0",
+  "description": "Run Claude Code, Codex and Gemini side by side, each in its own git worktree, and share what they learn with your team.",
+  "license": "MIT",
+  "main": "out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "start": "electron-vite preview",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "rebuild": "electron-rebuild -f -w node-pty",
+    "postinstall": "electron-rebuild -f -w node-pty",
+    "dist": "electron-vite build && electron-builder --dir",
+    "smoke": "node scripts/smoke.mjs",
+    "test:team": "node scripts/team-test/run.mjs",
+    "simulate:team": "node scripts/simulate-team.mjs",
+    "test": "vitest run",
+    "check": "npm run typecheck && npm test",
+    "dist:mac": "electron-vite build && electron-builder --mac",
+    "dist:linux": "electron-vite build && electron-builder --linux",
+    "dist:win": "electron-vite build && electron-builder --win"
+  },
+  "dependencies": {
+    "node-pty": "1.1.0"
+  },
+  "devDependencies": {
+    "@electron/rebuild": "4.2.1",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/xterm": "6.0.0",
+    "electron": "45.8.1",
+    "electron-builder": "26.18.0",
+    "electron-vite": "6.0.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "7.0.2",
+    "vite": "8.4.4",
+    "vitest": "5.1.2"
+  },
+  "build": {
+    "appId": "dev.agentdeck.app",
+    "productName": "AgentDeck",
+    "files": [
+      "out/**"
+    ],
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "target": [
+        "dmg",
+        "zip"
+      ]
+    },
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "linux": {
+      "category": "Development",
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "maintainer": "Amit Nakash"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false
+    },
+    "extraResources": [
+      {
+        "from": "server",
+        "to": "kit/server",
+        "filter": [
+          "**/*",
+          "!node_modules/**",
+          "!.env"
+        ]
+      },
+      {
+        "from": "deploy",
+        "to": "kit/deploy",
+        "filter": [
+          "**/*",
+          "!**/.terraform/**",
+          "!**/*.tfstate*",
+          "!**/*.tfvars",
+          "!**/.railway-team"
+        ]
+      },
+      {
+        "from": "supabase",
+        "to": "kit/supabase"
+      },
+      {
+        "from": "build/icon.png",
+        "to": "icon.png"
+      }
+    ]
+  },
+  "author": "Amit Nakash",
+  "homepage": "https://github.com/AmitNakash95/agentdeck#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AmitNakash95/agentdeck.git"
+  },
+  "bugs": {
+    "url": "https://github.com/AmitNakash95/agentdeck/issues"
+  },
+  "keywords": [
+    "claude-code",
+    "codex",
+    "gemini-cli",
+    "coding-agents",
+    "git-worktree",
+    "electron",
+    "developer-tools"
+  ],
+  "engines": {
+    "node": ">=22"
+  }
+}

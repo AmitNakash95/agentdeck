@@ -1,0 +1,313 @@
+// Team storage tests: repo identity, local backend, the self-hosted server and the Supabase (PostgREST) backend,
+// two "machines" sharing learnings and presence, bad credentials, and the offline outbox.
+// Run with `npm run test:team` (needs Docker). Remote backends are skipped with SKIP_DOCKER=1.
+import { createServer, request } from 'node:http'
+import { createHmac } from 'node:crypto'
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { Session, TeamConfig } from '../../src/shared/types'
+import { normalizeRemote } from '../../src/main/git'
+import { Team } from '../../src/main/team'
+
+let failed = 0
+function check(cond: unknown, msg: string) {
+  console.log(cond ? 'ok  ' : 'FAIL', msg)
+  if (!cond) failed++
+}
+const encodeInviteFor = (c: { backend: string; url: string; token: string; team?: string }) =>
+  'adk1_' + Buffer.from(JSON.stringify({ u: c.url, t: c.token, k: c.backend, n: c.team })).toString('base64url')
+const tmp = mkdtempSync(join(tmpdir(), 'agentdeck-team-'))
+let n = 0
+/** A Team as if on its own machine, with its own ~/.agentdeck. */
+function machine(name: string, config?: TeamConfig): Team {
+  const home = join(tmp, `${name}-${n++}`)
+  process.env.AGENTDECK_MACHINE = name
+  const t = new Team(home)
+  if (config) writeFileSync(join(home, 'config.json'), JSON.stringify(config))
+  return config ? new Team(home) : t
+}
+const session = (id: string, repoKey: string, status: Session['status'] = 'running'): Session => ({
+  id,
+  title: `task ${id}`,
+  agent: 'claude',
+  repo: '/x',
+  branch: `agent/${id}`,
+  baseBranch: 'main',
+  repoKey,
+  worktree: '/x',
+  createdAt: 0,
+  status
+})
+
+// Repo identity ------------------------------------------------------------
+for (const [url, want] of [
+  ['git@github.com:Acme/App.git', 'github.com/acme/app'],
+  ['https://github.com/acme/app', 'github.com/acme/app'],
+  ['https://user:tok@github.com/Acme/App.git/', 'github.com/acme/app'],
+  ['ssh://git@gitlab.example.com:2222/team/svc.git', 'gitlab.example.com/team/svc']
+]) {
+  check(normalizeRemote(url) === want, `repo key ${url} -> ${normalizeRemote(url)}`)
+}
+
+// Behaviour every backend must have ------------------------------------------
+async function sharedBehaviour(label: string, config: TeamConfig, badConfig: TeamConfig) {
+  const repo = `github.com/acme/${label}-${Date.now()}`
+  const a = machine('laptop-a', { ...config, user: 'dana' })
+  const b = machine('laptop-b', { ...config, user: 'omer' })
+  await a.backend.check()
+  check(true, `${label}: reachable`)
+
+  const l = await a.addLearning({ repo, text: 'Run migrations before tests', session: 'fix login', agent: 'claude' })
+  const seen = await b.learnings(repo)
+  check(seen.some((x) => x.id === l.id && x.author === 'dana'), `${label}: a learning from A is visible on B`)
+  check(Team.render(repo, seen).includes('dana (fix login, Claude Code): Run migrations before tests'), `${label}: rendered into LEARNINGS.md`)
+  await a.backend.addLearning(l) // re-upload from an outbox must not duplicate
+  check((await b.learnings(repo)).filter((x) => x.id === l.id).length === 1, `${label}: re-uploading does not duplicate`)
+
+  await a.publish([session('s1', repo), session('s2', repo, 'waiting'), session('other', 'github.com/acme/elsewhere')])
+  const pb = await b.presence([repo])
+  check(pb.length === 2 && pb.every((p) => p.user === 'dana' && p.machine === 'laptop-a'), `${label}: B sees A's 2 sessions on the repo`)
+  check((await a.presence([repo])).length === 0, `${label}: A does not see its own sessions as teammates`)
+  await a.publish([session('s1', repo, 'exited'), session('s2', repo, 'waiting')])
+  const after = await b.presence([repo])
+  check(after.length === 1 && after[0].id === 's2', `${label}: an exited session disappears for B`)
+
+  const bad = machine('laptop-c', { ...badConfig, user: 'x' })
+  const err = await bad.backend.check().then(() => '', (e: Error) => e.message)
+  check(/401|403|rejected/.test(err), `${label}: a wrong token is refused (${err.slice(0, 60)})`)
+  const keep = machine('laptop-d', { ...config, user: 'kept' })
+  await keep.setConfig({ ...badConfig, user: 'x' }).catch(() => undefined)
+  check(keep.config.user === 'kept' && keep.backend.kind === config.backend, `${label}: a failed setConfig keeps the old setup`)
+}
+
+// Local backend --------------------------------------------------------------
+{
+  const t = machine('solo')
+  const l = await t.addLearning({ repo: 'local/demo', text: 'local note', session: 's', agent: 'shell' })
+  check((await t.learnings('local/demo')).some((x) => x.id === l.id), 'local: learnings round-trip')
+  await t.publish([session('s', 'local/demo')])
+  check((await t.presence(['local/demo'])).length === 0, 'local: no presence to share')
+}
+
+if (process.env.SKIP_DOCKER) {
+  console.log('\nremote backends skipped (SKIP_DOCKER)')
+} else {
+  const { execFileSync } = await import('node:child_process')
+  const compose = (...args: string[]) =>
+    execFileSync('docker', ['compose', '-f', join(import.meta.dirname, 'docker-compose.yml'), ...args], { stdio: 'pipe' })
+  compose('up', '-d', '--build', '--wait')
+  try {
+    // Self-hosted server ------------------------------------------------------
+    const server = 'http://127.0.0.1:18787'
+    await sharedBehaviour(
+      'selfhosted',
+      { backend: 'selfhosted', user: '', url: server, token: 'test-team-token-0123456789' },
+      { backend: 'selfhosted', user: '', url: server, token: 'wrong-token-0123456789' }
+    )
+
+    // Invites: the admin invites a member, who joins with only the code; members cannot invite; removal locks them out.
+    {
+      const { decodeInvite, encodeInvite } = await import('../../src/main/team/invite')
+      const admin = machine('admin-mac', { backend: 'selfhosted', user: 'Amit', url: server, token: 'test-team-token-0123456789' })
+      check((await admin.info())?.role === 'admin', 'invites: the TEAM_TOKEN holder is admin')
+      const code = await admin.invite('Dana')
+      check(code.startsWith('adk1_') && decodeInvite(code).kind === 'selfhosted', 'invites: an invite code is created')
+      const dana = machine('dana-mac')
+      await dana.join(code, 'Dana')
+      const info = await dana.info()
+      check(info?.role === 'member' && info.name === 'Dana' && dana.config.url === decodeInvite(code).url, 'invites: Dana joins with only the code, as a member')
+      const repo = `github.com/acme/invite-${Date.now()}`
+      await dana.addLearning({ repo, text: 'from Dana', session: 's', agent: 'claude' })
+      check((await admin.learnings(repo)).some((l) => l.author === 'Dana'), "invites: Dana's lessons reach the team")
+      const denied = await dana.invite('Eve').then(() => '', (e: Error) => e.message)
+      check(/403|admin/.test(denied), 'invites: a member cannot invite others')
+      const m = (await admin.members()).find((x) => x.name === 'Dana')!
+      await admin.revoke(m.id)
+      const after = await dana.backend.check().then(() => 'still in', (e: Error) => e.message)
+      check(/401|rejected/.test(after), 'invites: a removed member is locked out at once')
+      check((await admin.members()).find((x) => x.id === m.id)?.revoked === true, 'invites: the member list shows the removal')
+      const bad = await machine('x').join('adk1_garbage', 'x').then(() => '', (e: Error) => e.message)
+      check(/damaged/.test(bad), 'invites: a broken code gets a clear message')
+      const wrong = await machine('y').join('hello', 'y').then(() => '', (e: Error) => e.message)
+      check(/not an AgentDeck invite/.test(wrong), 'invites: a non-code gets a clear message')
+      const rt = decodeInvite(encodeInvite({ url: 'https://x.up.railway.app', token: 't', kind: 'railway', team: 'Ops' }))
+      check(rt.kind === 'railway' && rt.team === 'Ops', 'invites: Railway codes round-trip')
+    }
+
+    // MCP: remote agents work with the team like a person: sessions, lessons, members.
+    {
+      const admin = machine('mcp-admin', { backend: 'selfhosted', user: 'Amit', url: server, token: 'test-team-token-0123456789' })
+      const { decodeInvite } = await import('../../src/main/team/invite')
+      const token = decodeInvite(await admin.invite('Cloud agent')).token
+      let n = 0
+      const rpc = async (method: string, params: object = {}, tok = token, notify = false) => {
+        const r = await fetch(`${server}/mcp`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${tok}`, 'user-agent': 'claude-code/2.0' },
+          body: JSON.stringify({ jsonrpc: '2.0', method, params, ...(notify ? {} : { id: ++n }) })
+        })
+        return { status: r.status, body: r.status === 200 ? ((await r.json()) as { result?: any; error?: any }) : undefined }
+      }
+      const call = async (name: string, args: object = {}, tok = token) => (await rpc('tools/call', { name, arguments: args }, tok)).body!.result
+      const asAdmin = (name: string, args: object = {}) => call(name, args, 'test-team-token-0123456789')
+
+      const init = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'claude-code', version: '2' } })
+      check(init.body?.result?.serverInfo?.name === 'agentdeck' && init.body.result.protocolVersion === '2025-06-18', 'mcp: initialize')
+      check((await rpc('notifications/initialized', {}, token, true)).status === 202, 'mcp: notifications get 202')
+      const names: string[] = (await rpc('tools/list')).body!.result.tools.map((t: { name: string }) => t.name)
+      const expected = ['team_info', 'list_projects', 'list_sessions', 'start_session', 'update_session', 'end_session', 'team_lessons', 'save_lesson', 'invite_member', 'remove_member']
+      check(expected.every((t) => names.includes(t)), `mcp: ${names.length} tools listed`)
+      check((await call('team_info')).structuredContent.role === 'member', 'mcp: team_info knows who the agent is')
+
+      // A remote agent registers a session on a project nobody has open in AgentDeck.
+      const repoUrl = `git@github.com:Acme/mcp-${Date.now()}.git`
+      const key = normalizeRemote(repoUrl)
+      const started = await call('start_session', { repo: repoUrl, title: 'Nightly dependency bump', branch: 'bot/deps', agent: 'claude', ttl_minutes: 5 })
+      const sid = started.structuredContent.session_id as string
+      const desk = machine('mcp-desk', { backend: 'selfhosted', user: 'Dana', url: server, token: 'test-team-token-0123456789' })
+      const onDesk = (await desk.presence('all')).find((p) => p.id === sid)
+      check(onDesk?.repo === key && onDesk.user === 'Cloud agent' && onDesk.agent === 'claude' && onDesk.machine.startsWith('remote') && onDesk.branch === 'bot/deps',
+        'mcp: a remote session shows in AgentDeck under its project, with user, agent and branch')
+      await call('update_session', { session_id: sid, status: 'waiting', title: 'Deps bump: needs review' })
+      const updated = (await desk.presence([key])).find((p) => p.id === sid)
+      check(updated?.status === 'waiting' && updated.title === 'Deps bump: needs review', 'mcp: status and title updates sync to the app')
+      check((await call('list_sessions', { repo: key })).structuredContent.sessions.some((s: { session_id: string }) => s.session_id === sid), 'mcp: list_sessions includes it')
+      await desk.publish([{ ...session('dana-live', key), title: 'Dana in AgentDeck' }])
+      check((await call('list_sessions', { repo: repoUrl })).content[0].text.includes('Dana in AgentDeck'), "mcp: the agent sees people's AgentDeck sessions")
+      check((await call('list_projects')).structuredContent.projects.some((p: { repo: string }) => p.repo === key), 'mcp: list_projects includes the project')
+      const someoneElse = await call('update_session', { session_id: 'dana-live', status: 'waiting' })
+      check(someoneElse.isError === true, "mcp: an agent cannot change someone else's session")
+      await call('end_session', { session_id: sid })
+      check(!(await desk.presence([key])).some((p) => p.id === sid), 'mcp: end_session removes it from the app')
+      check((await call('end_session', { session_id: sid })).isError !== true, 'mcp: ending twice is harmless')
+      await desk.publish([])
+
+      // Lessons both ways.
+      await call('save_lesson', { repo: repoUrl, text: 'Seed data lives in db/seed.sql', task: 'CI fix' })
+      check((await admin.learnings(key)).some((l) => l.text.includes('db/seed.sql') && l.author === 'Cloud agent'), 'mcp: a remote lesson reaches the app')
+      await admin.addLearning({ repo: key, text: 'Run make db-up before tests', session: 's', agent: 'claude' })
+      check((await call('team_lessons', { repo: `https://github.com/acme/${key.split('/').pop()}` })).content[0].text.includes('make db-up'), "mcp: the agent reads the app's lessons (any remote URL form)")
+
+      // Members: admin only.
+      check((await call('invite_member', { name: 'Eve' })).isError === true, 'mcp: a member cannot invite')
+      const inv = (await asAdmin('invite_member', { name: 'Bot' })).structuredContent
+      check(decodeInvite(inv.invite_code).token === inv.token, 'mcp: an admin agent invites; the code joins AgentDeck')
+      check((await call('team_info', {}, inv.token)).structuredContent.you === 'Bot', "mcp: the new member's token works")
+      await asAdmin('remove_member', { member_id: inv.member_id })
+      check((await rpc('tools/list', {}, inv.token)).status === 401, 'mcp: a removed member is locked out at once')
+
+      check((await call('save_lesson', { repo: key, text: '' })).isError === true, 'mcp: bad arguments come back as a tool error')
+      check((await rpc('tools/list', {}, 'not-a-real-token-123456')).status === 401, 'mcp: a wrong token is rejected')
+      const m = (await admin.members()).find((x) => x.name === 'Cloud agent')!
+      await admin.revoke(m.id)
+      check((await rpc('tools/list')).status === 401, "mcp: a removed member's agent is locked out")
+    }
+
+    // Google Cloud, AWS and Railway run this same server (deploy/gcp, deploy/aws); the app talks to it the same way.
+    for (const kind of ['gcp', 'aws', 'railway'] as const) {
+      await sharedBehaviour(
+        kind,
+        { backend: kind, user: '', url: server, token: 'test-team-token-0123456789' },
+        { backend: kind, user: '', url: server, token: 'wrong-token-0123456789' }
+      )
+    }
+
+    // Offline outbox: learnings saved while the server is unreachable upload later.
+    {
+      const repo = `github.com/acme/offline-${Date.now()}`
+      const t = machine('train', { backend: 'selfhosted', user: 'noa', url: 'http://127.0.0.1:9', token: 'test-team-token-0123456789' })
+      const l = await t.addLearning({ repo, text: 'saved offline', session: 's', agent: 'codex' })
+      check(t.status().pending === 1 && !t.status().ok, 'outbox: learning queued while offline')
+      check((await t.learnings(repo)).some((x) => x.id === l.id), 'outbox: still shown locally while offline')
+      await t.setConfig({ backend: 'selfhosted', user: 'noa', url: server, token: 'test-team-token-0123456789' })
+      check(t.status().pending === 0, 'outbox: uploaded once the server is reachable')
+      const other = machine('desk', { backend: 'selfhosted', user: 'z', url: server, token: 'test-team-token-0123456789' })
+      check((await other.learnings(repo)).some((x) => x.id === l.id), 'outbox: teammates see it after upload')
+    }
+
+    // Cloud: Supabase's REST API, served by PostgREST behind a /rest/v1 prefix like Supabase.
+    const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url')
+    const jwt = (secret: string) => {
+      const body = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ role: 'anon', iss: 'supabase' })}`
+      return `${body}.${createHmac('sha256', secret).update(body).digest('base64url')}`
+    }
+    const proxy = createServer((req, res) => {
+      const up = request(
+        { host: '127.0.0.1', port: 18788, path: req.url!.replace(/^\/rest\/v1/, ''), method: req.method, headers: req.headers },
+        (r) => {
+          res.writeHead(r.statusCode!, r.headers)
+          r.pipe(res)
+        }
+      )
+      req.pipe(up)
+    }).listen(18789)
+    try {
+      await sharedBehaviour(
+        'cloud',
+        { backend: 'cloud', user: '', url: 'http://127.0.0.1:18789', token: jwt('test-jwt-secret-at-least-32-characters-long') },
+        { backend: 'cloud', user: '', url: 'http://127.0.0.1:18789', token: jwt('not-the-project-secret-at-least-32-chars') }
+      )
+
+      // Several teams on one machine: a team server and a Supabase project, sharing one repo.
+      {
+        const { Teams, PERSONAL } = await import('../../src/main/team/registry')
+        const serverCfg = { backend: 'selfhosted' as const, user: 'Amit', url: server, token: 'test-team-token-0123456789', team: 'Acme' }
+        const cloudCfg = { backend: 'cloud' as const, user: 'Amit', url: 'http://127.0.0.1:18789', token: jwt('test-jwt-secret-at-least-32-characters-long'), team: 'Side project' }
+
+        // Migration from the single-team layout.
+        const home = join(tmp, 'multi-home')
+        mkdirSync(join(home, 'team'), { recursive: true })
+        writeFileSync(join(home, 'config.json'), JSON.stringify(serverCfg))
+        writeFileSync(join(home, 'team', 'outbox.json'), '[]')
+        process.env.AGENTDECK_MACHINE = 'amit-mbp'
+        const teams = new Teams(home)
+        const acme = teams.all().find((t) => t.id !== PERSONAL)!
+        check(teams.all().length === 2 && acme.name === 'Acme' && !existsSync(join(home, 'config.json')), 'teams: the old single team moves into the registry')
+        check(teams.teamFor('github.com/acme/anything') === acme.id, 'teams: sessions from before keep their team')
+        check(teams.all()[0].id === PERSONAL, 'teams: Personal is always there, first')
+
+        const side = await teams.add(cloudCfg)
+        check(teams.all().length === 3, 'teams: a second team is added')
+        const again = await teams.join(encodeInviteFor(serverCfg), 'Amit')
+        check(again.id === acme.id && teams.all().length === 3, 'teams: joining the same server again updates it, no duplicate')
+        const before = teams.all().length
+        const bad = await teams.add({ ...serverCfg, url: 'http://127.0.0.1:9' }).then(() => '', (e: Error) => e.message)
+        check(!!bad && teams.all().length === before, 'teams: a team that does not answer is not added')
+
+        // One repo, two teams: each team sees only its own sessions and lessons.
+        const repo = `github.com/acme/shared-${Date.now()}`
+        const mine = [
+          { ...session('acme-s', repo), teamId: acme.id },
+          { ...session('side-s', repo), teamId: side.id },
+          { ...session('solo-s', repo), teamId: PERSONAL }
+        ]
+        await teams.publish(mine)
+        const acmeMate = machine('acme-mate', { ...serverCfg, user: 'Dana' })
+        const sideMate = machine('side-mate', { ...cloudCfg, user: 'Noa' })
+        const seenAcme = (await acmeMate.presence([repo])).map((p) => p.id)
+        const seenSide = (await sideMate.presence([repo])).map((p) => p.id)
+        check(seenAcme.join() === 'acme-s', `teams: Acme sees only its session (${seenAcme.join() || 'none'})`)
+        check(seenSide.join() === 'side-s', `teams: the other team sees only its session (${seenSide.join() || 'none'})`)
+        await acme.addLearning({ repo, text: 'acme only', session: 's', agent: 'claude' })
+        check(!(await side.learnings(repo)).some((l) => l.text === 'acme only'), "teams: one team's lessons stay out of the other's")
+        await acmeMate.publish([{ ...session('dana-s', repo), teamId: undefined }])
+        const back = await teams.presence()
+        check(back.some((p) => p.id === 'dana-s' && p.teamId === acme.id), 'teams: teammates come back tagged with their team')
+
+        teams.assign(repo, side.id)
+        teams.leave(side.id)
+        check(teams.all().length === 2 && teams.teamFor(repo) === acme.id, 'teams: leaving forgets the team; its repos fall back')
+        await teams.publish([])
+        await acmeMate.publish([])
+      }
+    } finally {
+      proxy.close()
+    }
+  } finally {
+    compose('down', '-v')
+  }
+}
+
+console.log(failed ? `\n${failed} failed` : '\nteam tests passed')
+process.exit(failed ? 1 : 0)
