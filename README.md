@@ -23,17 +23,27 @@ Click the status line at the bottom of the sidebar to choose where team data liv
 
 Repos are matched by their `origin` URL, so `git@github.com:acme/app.git` and `https://github.com/acme/app` are the same repo on every machine.
 
-| Backend | What you run | Where data lives |
+### Set up a team in two minutes
+
+1. One person clicks **Team** (bottom left) → **Create a team** and picks where it lives. The app checks the tools each option needs and says how to install what's missing.
+2. When the server is up, that person is the team's **admin**. In **Team → Invite someone** they type a name and get an invite code (`adk1_…`) to send privately.
+3. The teammate clicks **Team → Join a team** and pastes the code. That's all: no URLs, no tokens to copy.
+
+Each person gets their own code, so the admin can **Remove** one person and their code stops working at once, without touching anyone else.
+
+| Where | How | Cost |
 |---|---|---|
-| Local only (default) | nothing | `~/.agentdeck` on this computer |
-| Team server | `cd server && cp .env.example .env` (set `TEAM_TOKEN`, `POSTGRES_PASSWORD`), then `docker compose up -d` on an office machine or VM | your Postgres; nothing leaves your infrastructure |
-| Google Cloud | `deploy/gcp/deploy.sh <project-id> [region]`: Cloud Run + Cloud SQL Postgres, secrets in Secret Manager | your GCP project |
-| AWS | `deploy/aws/deploy.sh [region]`: ECS Fargate (ARM) + RDS Postgres behind CloudFront (HTTPS), secrets in Secrets Manager | your AWS account (default VPC) |
-| Supabase | a Supabase project (free tier works); run `supabase/schema.sql` in its SQL editor; use the project URL and API key | Supabase's hosted Postgres |
+| This computer | **One click** in the app (needs Docker Desktop), or `server/setup.sh "Team name"`. Teammates on the same network can join. | free |
+| Railway | `deploy/railway/deploy.sh "Team name"` (needs `railway login`). Server + Postgres + HTTPS domain. | ~$5/month, usage-based |
+| Google Cloud | `deploy/gcp/deploy.sh <project-id> [region] ["Team name"]`: Cloud Run + Cloud SQL, secrets in Secret Manager | a few $/month |
+| AWS | `deploy/aws/deploy.sh [region] ["Team name"]`: ECS Fargate (ARM) + RDS behind CloudFront, secrets in Secrets Manager | ~$30/month |
+| Supabase | Follow the 3 steps in the app (free project, run `supabase/schema.sql`, paste URL + key), then share its invite code. Everyone shares one key. | free tier |
+
+Every script checks its tools and sign-in first, then ends by printing your **admin invite code**: paste it in **Team → Join a team**. Running a script again updates the same server and keeps the same code. Local only (`~/.agentdeck`) is the default and needs nothing.
 
 If the backend is unreachable, learnings wait in an outbox and upload when it is back; the status line shows how many are waiting. Settings, including the token, are in `~/.agentdeck/config.json` (readable only by you).
 
-Google Cloud and AWS run the same team server as the self-hosted option, so the app treats them the same way. Each deploy script needs `terraform` and that cloud's CLI signed in (`gcloud`, or `aws` plus Docker); Terraform shows the plan and asks before creating anything, and the database has deletion protection on by default. Expect small monthly costs: roughly a micro Cloud SQL instance on GCP (Cloud Run scales to zero), and on AWS a micro RDS instance, one small Fargate task and a load balancer.
+Railway, Google Cloud and AWS run the same team server as the self-hosted option, so the app treats them the same way. The GCP and AWS scripts use Terraform, which shows the plan and asks before creating anything, and the database has deletion protection on by default. Expect small monthly costs: roughly a micro Cloud SQL instance on GCP (Cloud Run scales to zero), and on AWS a micro RDS instance, one small Fargate task and a load balancer.
 
 For Supabase, use a project only for this team: its key works as the team password. Put the team server behind HTTPS (a reverse proxy) if it is reachable outside the office network.
 

@@ -1,15 +1,15 @@
-import type { Learning, Presence } from '../../shared/types'
+import type { Learning, Member, Presence, TeamInfo } from '../../shared/types'
 import { http, type TeamBackend } from './backend'
 
 /**
  * Talks to the AgentDeck team server (`server/`), wherever it runs: an office machine with Docker Compose,
- * Google Cloud Run (`deploy/gcp`) or AWS ECS (`deploy/aws`). Same API everywhere.
+ * Google Cloud Run (`deploy/gcp`), AWS ECS (`deploy/aws`) or Railway (`deploy/railway`). Same API everywhere.
  */
 export class SelfHostedBackend implements TeamBackend {
   constructor(
     private url: string,
     private token: string,
-    readonly kind: 'selfhosted' | 'gcp' | 'aws' = 'selfhosted'
+    readonly kind: 'selfhosted' | 'gcp' | 'aws' | 'railway' = 'selfhosted'
   ) {
     this.url = url.replace(/\/+$/, '')
   }
@@ -24,6 +24,22 @@ export class SelfHostedBackend implements TeamBackend {
 
   async check(): Promise<void> {
     await this.call('/v1/whoami')
+  }
+
+  whoami(): Promise<TeamInfo> {
+    return this.call('/v1/whoami')
+  }
+
+  createMember(name: string): Promise<{ id: string; name: string; token: string }> {
+    return this.call('/v1/members', 'POST', { name })
+  }
+
+  listMembers(): Promise<Member[]> {
+    return this.call('/v1/members')
+  }
+
+  async revokeMember(id: string): Promise<void> {
+    await this.call('/v1/members/revoke', 'POST', { id })
   }
 
   listLearnings(repo: string): Promise<Learning[]> {

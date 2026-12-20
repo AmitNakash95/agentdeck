@@ -1,12 +1,13 @@
 import { chmodSync, existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { hostname, userInfo } from 'node:os'
 import { join } from 'node:path'
-import type { Learning, Presence, Session, TeamConfig, TeamStatus } from '../../shared/types'
+import type { Learning, Member, Presence, Session, TeamConfig, TeamInfo, TeamStatus } from '../../shared/types'
 import { AGENTS } from '../../shared/types'
 import { PRESENCE_TTL_MS, type TeamBackend } from './backend'
 import { CloudBackend } from './cloud'
 import { LocalBackend } from './local'
 import { SelfHostedBackend } from './selfhosted'
+import { decodeInvite, encodeInvite, shareableUrl } from './invite'
 
 export function makeBackend(config: TeamConfig, home: string): TeamBackend {
   if (config.backend === 'local') return new LocalBackend(home)
@@ -64,6 +65,43 @@ export class Team {
     if (old.kind !== backend.kind) this.published.clear()
     await this.flush()
     return this.status()
+  }
+
+  /** Joins the team an invite code describes. Checks it first, so a bad code changes nothing. */
+  async join(code: string, user: string): Promise<TeamStatus> {
+    const i = decodeInvite(code)
+    return this.setConfig({ backend: i.kind, url: i.url, token: i.token, team: i.team, user: user.trim() || this.config.user })
+  }
+
+  private server(): SelfHostedBackend | null {
+    return this.backend instanceof SelfHostedBackend ? this.backend : null
+  }
+
+  async info(): Promise<TeamInfo | null> {
+    return (await this.server()?.whoami()) ?? null
+  }
+
+  async members(): Promise<Member[]> {
+    return (await this.server()?.listMembers()) ?? []
+  }
+
+  /** Creates a member on the server and returns the invite code that lets them in. */
+  async invite(name: string): Promise<string> {
+    const s = this.server()
+    if (!s || !this.config.url) throw new Error('Invites need a team server (on this computer, Google Cloud or AWS)')
+    const m = await s.createMember(name)
+    const team = (await s.whoami()).team
+    return encodeInvite({ url: shareableUrl(this.config.url), token: m.token, kind: s.kind, team })
+  }
+
+  async revoke(id: string): Promise<void> {
+    await this.server()?.revokeMember(id)
+  }
+
+  /** Supabase has one shared key, so its invite is that key. */
+  shareCode(): string {
+    if (this.config.backend !== 'cloud' || !this.config.url || !this.config.token) throw new Error('Only for Supabase teams')
+    return encodeInvite({ url: this.config.url, token: this.config.token, kind: 'cloud', team: this.config.team ?? 'AgentDeck team' })
   }
 
   status(): TeamStatus {

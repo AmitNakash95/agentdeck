@@ -77,3 +77,25 @@ kbd { font-size: 11px; opacity: 0.6; margin-inline-start: 6px; }
 .teammate { cursor: default; opacity: 0.85; }
 .small { font-size: 12px; margin: 2px 0 0; }
 .modal .row { flex-wrap: wrap; }
+
+.modal.wide { width: 640px; max-height: 86vh; overflow-y: auto; }
+.modal h3 { margin: 14px 0 4px; font-size: 13px; }
+.modal textarea { background: #0b0d11; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; width: 100%; font: 12px 'SF Mono', Menlo, monospace; color: inherit; resize: vertical; }
+.modal form { display: flex; flex-direction: column; gap: 6px; }
+.modal form.row { flex-direction: row; }
+.cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 8px 0; }
+.card { display: flex; flex-direction: column; gap: 4px; text-align: start; padding: 14px; border-radius: 8px; }
+.card:hover { border-color: var(--accent); }
+.link { background: none; border: none; color: var(--accent); padding: 4px 0; text-align: start; }
+.back { align-self: flex-start; }
+.check { display: grid; grid-template-columns: 18px 150px 1fr; gap: 6px; align-items: baseline; }
+.check .ok { color: var(--green); }
+.check .bad { color: var(--red); }
+.copy { display: flex; gap: 6px; align-items: center; background: #0b0d11; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+.copy code { flex: 1; overflow-x: auto; white-space: nowrap; font: 12px 'SF Mono', Menlo, monospace; }
+.invite { border: 1px solid var(--accent); border-radius: 8px; padding: 8px 10px; margin-top: 6px; }
+.invite p { margin: 0 0 6px; }
+.member { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.strike { text-decoration: line-through; }
+.steps { padding-inline-start: 18px; display: flex; flex-direction: column; gap: 8px; }
+.warn { color: var(--amber); }

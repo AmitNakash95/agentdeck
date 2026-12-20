@@ -22,6 +22,10 @@ variable "image" {
   default     = ""
   description = "Server image; deploy.sh builds and passes it. Empty = create the registry only."
 }
+variable "team_name" {
+  type    = string
+  default = "AgentDeck team"
+}
 variable "db_tier" {
   type    = string
   default = "db-f1-micro"
@@ -154,6 +158,10 @@ resource "google_cloud_run_v2_service" "server" {
       image = var.image
       ports {
         container_port = 8787
+      }
+      env {
+        name  = "TEAM_NAME"
+        value = var.team_name
       }
       env {
         name = "TEAM_TOKEN"

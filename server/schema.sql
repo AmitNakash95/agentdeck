@@ -22,3 +22,11 @@ create table if not exists presence (
   updated_at  timestamptz not null
 );
 create index if not exists presence_repo on presence (repo, updated_at);
+
+create table if not exists members (
+  id          uuid primary key,
+  name        text not null,
+  token_hash  text not null unique,
+  created_at  timestamptz not null default now(),
+  revoked_at  timestamptz
+);

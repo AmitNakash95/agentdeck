@@ -5,6 +5,7 @@ import { listBranches } from './git'
 import { SessionManager } from './sessions'
 import { HOME } from './store'
 import { Team } from './team'
+import { prerequisites, startLocalServer } from './team/setup'
 
 let win: BrowserWindow | null = null
 const sessions = new SessionManager(new Team(HOME))
@@ -66,6 +67,24 @@ ipcMain.handle('team:setConfig', async (_e, config) => {
   return status
 })
 ipcMain.handle('team:status', () => sessions.team.status())
+ipcMain.handle('team:join', async (_e, code: string, user: string) => {
+  const status = await sessions.team.join(code, user)
+  await sessions.syncTeam()
+  return status
+})
+ipcMain.handle('team:info', () => sessions.team.info().catch(() => null))
+ipcMain.handle('team:members', () => sessions.team.members())
+ipcMain.handle('team:invite', (_e, name: string) => sessions.team.invite(name))
+ipcMain.handle('team:revoke', (_e, id: string) => sessions.team.revoke(id))
+ipcMain.handle('team:shareCode', () => sessions.team.shareCode())
+ipcMain.handle('team:prereqs', () => prerequisites())
+ipcMain.handle('app:projectDir', () => app.getAppPath())
+ipcMain.handle('team:setupLocal', async (_e, teamName: string, user: string) => {
+  const { url, token } = await startLocalServer(app.getAppPath(), teamName)
+  const status = await sessions.team.setConfig({ backend: 'selfhosted', url, token, user, team: teamName })
+  await sessions.syncTeam()
+  return status
+})
 ipcMain.handle('team:presence', () => sessions.teamPresence())
 ipcMain.handle('sessions:learnings', (_e, id: string) => sessions.learnings(id))
 ipcMain.handle('sessions:create', (_e, input) => sessions.create(input))

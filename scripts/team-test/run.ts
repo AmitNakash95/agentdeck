@@ -104,8 +104,37 @@ if (process.env.SKIP_DOCKER) {
       { backend: 'selfhosted', user: '', url: server, token: 'wrong-token-0123456789' }
     )
 
-    // Google Cloud and AWS run this same server (deploy/gcp, deploy/aws); the app talks to it the same way.
-    for (const kind of ['gcp', 'aws'] as const) {
+    // Invites: the admin invites a member, who joins with only the code; members cannot invite; removal locks them out.
+    {
+      const { decodeInvite, encodeInvite } = await import('../../src/main/team/invite')
+      const admin = machine('admin-mac', { backend: 'selfhosted', user: 'Amit', url: server, token: 'test-team-token-0123456789' })
+      check((await admin.info())?.role === 'admin', 'invites: the TEAM_TOKEN holder is admin')
+      const code = await admin.invite('Dana')
+      check(code.startsWith('adk1_') && decodeInvite(code).kind === 'selfhosted', 'invites: an invite code is created')
+      const dana = machine('dana-mac')
+      await dana.join(code, 'Dana')
+      const info = await dana.info()
+      check(info?.role === 'member' && info.name === 'Dana' && dana.config.url === decodeInvite(code).url, 'invites: Dana joins with only the code, as a member')
+      const repo = `github.com/acme/invite-${Date.now()}`
+      await dana.addLearning({ repo, text: 'from Dana', session: 's', agent: 'claude' })
+      check((await admin.learnings(repo)).some((l) => l.author === 'Dana'), "invites: Dana's lessons reach the team")
+      const denied = await dana.invite('Eve').then(() => '', (e: Error) => e.message)
+      check(/403|admin/.test(denied), 'invites: a member cannot invite others')
+      const m = (await admin.members()).find((x) => x.name === 'Dana')!
+      await admin.revoke(m.id)
+      const after = await dana.backend.check().then(() => 'still in', (e: Error) => e.message)
+      check(/401|rejected/.test(after), 'invites: a removed member is locked out at once')
+      check((await admin.members()).find((x) => x.id === m.id)?.revoked === true, 'invites: the member list shows the removal')
+      const bad = await machine('x').join('adk1_garbage', 'x').then(() => '', (e: Error) => e.message)
+      check(/damaged/.test(bad), 'invites: a broken code gets a clear message')
+      const wrong = await machine('y').join('hello', 'y').then(() => '', (e: Error) => e.message)
+      check(/not an AgentDeck invite/.test(wrong), 'invites: a non-code gets a clear message')
+      const rt = decodeInvite(encodeInvite({ url: 'https://x.up.railway.app', token: 't', kind: 'railway', team: 'Ops' }))
+      check(rt.kind === 'railway' && rt.team === 'Ops', 'invites: Railway codes round-trip')
+    }
+
+    // Google Cloud, AWS and Railway run this same server (deploy/gcp, deploy/aws); the app talks to it the same way.
+    for (const kind of ['gcp', 'aws', 'railway'] as const) {
       await sharedBehaviour(
         kind,
         { backend: kind, user: '', url: server, token: 'test-team-token-0123456789' },

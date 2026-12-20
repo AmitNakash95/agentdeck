@@ -1,0 +1,408 @@
+import { useEffect, useState } from 'react'
+import type { Member, Prerequisites, TeamConfig, TeamInfo, TeamStatus } from '../../shared/types'
+
+type Where = 'local' | 'gcp' | 'aws' | 'railway' | 'cloud'
+type Screen = { name: 'home' } | { name: 'join' } | { name: 'create'; where?: Where } | { name: 'manual' }
+
+const cleanError = (e: unknown) =>
+  (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
+
+/** Team setup and membership: join with an invite code, create a team anywhere, invite and remove people. */
+export function TeamDialog({ onClose }: { onClose: () => void }) {
+  const [config, setConfig] = useState<TeamConfig | null>(null)
+  const [status, setStatus] = useState<TeamStatus | null>(null)
+  const [screen, setScreen] = useState<Screen>({ name: 'home' })
+  const reload = () => {
+    void window.api.getTeamConfig().then(setConfig)
+    void window.api.teamStatus().then(setStatus)
+  }
+  useEffect(reload, [])
+  if (!config) return null
+  const connected = config.backend !== 'local'
+  const done = () => {
+    reload()
+    setScreen({ name: 'home' })
+  }
+
+  return (
+    <div className="modal-bg" onClick={onClose}>
+      <div className="modal wide" onClick={(e) => e.stopPropagation()}>
+        {screen.name !== 'home' && (
+          <button className="link back" onClick={() => setScreen({ name: 'home' })}>← Back</button>
+        )}
+        {screen.name === 'home' &&
+          (connected ? (
+            <Connected config={config} status={status} onLeave={done} />
+          ) : (
+            <Start onPick={setScreen} />
+          ))}
+        {screen.name === 'join' && <Join user={config.user} onJoined={done} />}
+        {screen.name === 'create' && <Create user={config.user} where={screen.where} onPick={(w) => setScreen({ name: 'create', where: w })} onDone={done} />}
+        {screen.name === 'manual' && <Manual config={config} onSaved={done} />}
+        <div className="row end">
+          <button onClick={onClose}>Close</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function Start({ onPick }: { onPick: (s: Screen) => void }) {
+  return (
+    <>
+      <h2>Work as a team</h2>
+      <p className="muted">
+        Share what agents learn and see who is working on what. Your code never leaves your computer and git.
+      </p>
+      <div className="cards">
+        <button className="card" onClick={() => onPick({ name: 'join' })}>
+          <strong>Join a team</strong>
+          <span className="muted">Someone sent you an invite code</span>
+        </button>
+        <button className="card" onClick={() => onPick({ name: 'create' })}>
+          <strong>Create a team</strong>
+          <span className="muted">Set up a server for your team, then invite people</span>
+        </button>
+      </div>
+      <button className="link" onClick={() => onPick({ name: 'manual' })}>Connect with a URL and token instead</button>
+    </>
+  )
+}
+
+function Join({ user, onJoined }: { user: string; onJoined: () => void }) {
+  const [code, setCode] = useState('')
+  const [name, setName] = useState(user)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const join = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      await window.api.joinTeam(code, name)
+      onJoined()
+    } catch (e) {
+      setError(cleanError(e))
+      setBusy(false)
+    }
+  }
+  return (
+    <form onSubmit={(e) => (e.preventDefault(), void join())}>
+      <h2>Join a team</h2>
+      <label>Invite code</label>
+      <textarea autoFocus rows={3} value={code} onChange={(e) => setCode(e.target.value)} placeholder="adk1_…" />
+      <label>Your name, as teammates will see it</label>
+      <input value={name} onChange={(e) => setName(e.target.value)} />
+      {error && <div className="error">{error}</div>}
+      <div className="row end">
+        <button className="primary" disabled={busy || !code.trim() || !name.trim()}>{busy ? 'Joining…' : 'Join'}</button>
+      </div>
+    </form>
+  )
+}
+
+const WHERE: Record<Where, { title: string; blurb: string }> = {
+  local: { title: 'This computer', blurb: 'One click with Docker. Teammates on the same network can join. Best for trying it out.' },
+  gcp: { title: 'Google Cloud', blurb: 'Cloud Run + Cloud SQL in your project. HTTPS, reachable from anywhere. A few dollars a month.' },
+  aws: { title: 'AWS', blurb: 'ECS + RDS behind CloudFront in your account. HTTPS, reachable from anywhere. Around $30 a month.' },
+  railway: { title: 'Railway', blurb: 'Server + Postgres in a Railway project, HTTPS. Fastest cloud setup; usage-based, about $5 a month.' },
+  cloud: { title: 'Supabase', blurb: 'Free tier. No servers to run; everyone shares one project key.' }
+}
+
+function Create({ user, where, onPick, onDone }: { user: string; where?: Where; onPick: (w: Where) => void; onDone: () => void }) {
+  const [pre, setPre] = useState<Prerequisites | null>(null)
+  const [dir, setDir] = useState('')
+  useEffect(() => {
+    void window.api.prerequisites().then(setPre)
+    void window.api.projectDir().then(setDir)
+  }, [])
+  if (!where) {
+    return (
+      <>
+        <h2>Create a team</h2>
+        <p className="muted">Where should the team's shared data live? You can move later.</p>
+        <div className="cards four">
+          {(Object.keys(WHERE) as Where[]).map((w) => (
+            <button key={w} className="card" onClick={() => onPick(w)}>
+              <strong>{WHERE[w].title}</strong>
+              <span className="muted">{WHERE[w].blurb}</span>
+            </button>
+          ))}
+        </div>
+      </>
+    )
+  }
+  return (
+    <>
+      <h2>Create a team: {WHERE[where].title}</h2>
+      {where === 'local' && <CreateLocal user={user} pre={pre} onDone={onDone} />}
+      {(where === 'gcp' || where === 'aws' || where === 'railway') && <CreateCloud where={where} pre={pre} dir={dir} user={user} onDone={onDone} />}
+      {where === 'cloud' && <CreateSupabase dir={dir} user={user} onDone={onDone} />}
+    </>
+  )
+}
+
+function Check({ ok, label, fix }: { ok: boolean | undefined; label: string; fix: string }) {
+  return (
+    <div className="check">
+      <span className={ok === undefined ? 'muted' : ok ? 'ok' : 'bad'}>{ok === undefined ? '…' : ok ? '✓' : '✗'}</span>
+      <span>{label}</span>
+      {ok === false && <span className="muted">{fix}</span>}
+    </div>
+  )
+}
+
+function CreateLocal({ user, pre, onDone }: { user: string; pre: Prerequisites | null; onDone: () => void }) {
+  const [team, setTeam] = useState('My team')
+  const [name, setName] = useState(user)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const start = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      await window.api.setupLocalServer(team, name)
+      onDone()
+    } catch (e) {
+      setError(cleanError(e))
+      setBusy(false)
+    }
+  }
+  return (
+    <form onSubmit={(e) => (e.preventDefault(), void start())}>
+      <Check ok={pre?.docker} label="Docker installed" fix="Install Docker Desktop from docker.com, then open it" />
+      <Check ok={pre?.dockerRunning} label="Docker running" fix="Open Docker Desktop and wait until it is running" />
+      <label>Team name</label>
+      <input value={team} onChange={(e) => setTeam(e.target.value)} />
+      <label>Your name</label>
+      <input value={name} onChange={(e) => setName(e.target.value)} />
+      {error && <div className="error">{error}</div>}
+      <div className="row end">
+        <button type="button" onClick={() => void window.api.prerequisites()}>Check again</button>
+        <button className="primary" disabled={busy || !pre?.dockerRunning || !team.trim() || !name.trim()}>
+          {busy ? 'Starting the server (about a minute the first time)…' : 'Start team server'}
+        </button>
+      </div>
+    </form>
+  )
+}
+
+function Copy({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false)
+  return (
+    <div className="copy">
+      <code>{text}</code>
+      <button
+        type="button"
+        onClick={() => {
+          void navigator.clipboard.writeText(text)
+          setCopied(true)
+          setTimeout(() => setCopied(false), 1500)
+        }}
+      >
+        {copied ? 'Copied' : 'Copy'}
+      </button>
+    </div>
+  )
+}
+
+function CreateCloud({ where, pre, dir, user, onDone }: { where: 'gcp' | 'aws' | 'railway'; pre: Prerequisites | null; dir: string; user: string; onDone: () => void }) {
+  const [project, setProject] = useState('')
+  const cmd =
+    where === 'gcp' ? `"${dir}/deploy/gcp/deploy.sh" ${project || '<project-id>'}` : `"${dir}/deploy/${where}/deploy.sh"`
+  return (
+    <>
+      <p className="muted">
+        Three steps. {where === 'railway' ? 'The deploy takes a few minutes.' : 'The deploy takes about 10 minutes and asks before it creates anything.'}
+      </p>
+      <h3>1. Tools</h3>
+      {where !== 'railway' && <Check ok={pre?.terraform} label="Terraform" fix="brew install terraform" />}
+      {where === 'railway' ? (
+        <Check ok={pre?.railway} label="Railway CLI" fix="brew install railway, then railway login" />
+      ) : where === 'gcp' ? (
+        <Check ok={pre?.gcloud} label="Google Cloud CLI" fix="brew install --cask google-cloud-sdk, then gcloud auth login" />
+      ) : (
+        <>
+          <Check ok={pre?.aws} label="AWS CLI" fix="brew install awscli, then aws configure" />
+          <Check ok={pre?.dockerRunning} label="Docker running" fix="Open Docker Desktop" />
+        </>
+      )}
+      <Check ok={pre?.node} label="Node.js" fix="brew install node" />
+      <h3>2. Deploy: paste this in a terminal</h3>
+      {where === 'gcp' && (
+        <>
+          <label>Google Cloud project id (with billing on)</label>
+          <input value={project} onChange={(e) => setProject(e.target.value.trim())} placeholder="my-project-123" />
+        </>
+      )}
+      <Copy text={cmd} />
+      <h3>3. Paste the invite code it prints at the end</h3>
+      <Join user={user} onJoined={onDone} />
+    </>
+  )
+}
+
+function CreateSupabase({ dir, user, onDone }: { dir: string; user: string; onDone: () => void }) {
+  return (
+    <>
+      <ol className="steps">
+        <li>
+          Create a free project at <code>supabase.com/dashboard</code>.
+        </li>
+        <li>
+          In its <strong>SQL Editor</strong>, run the contents of this file:
+          <Copy text={`${dir}/supabase/schema.sql`} />
+        </li>
+        <li>
+          In <strong>Project Settings → API</strong>, copy the project URL and the <code>anon</code> key, and enter them
+          below. Then use "Share invite code" to bring people in.
+        </li>
+      </ol>
+      <Manual config={{ backend: 'cloud', user }} onSaved={onDone} fixed />
+    </>
+  )
+}
+
+const KIND_LABEL: Record<TeamConfig['backend'], string> = {
+  local: 'Local only',
+  selfhosted: 'Team server',
+  gcp: 'Google Cloud',
+  aws: 'AWS',
+  railway: 'Railway',
+  cloud: 'Supabase'
+}
+
+function Manual({ config: initial, onSaved, fixed }: { config: TeamConfig; onSaved: () => void; fixed?: boolean }) {
+  const [config, setConfig] = useState<TeamConfig>(initial.backend === 'local' ? { ...initial, backend: 'selfhosted' } : initial)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const set = (p: Partial<TeamConfig>) => setConfig({ ...config, ...p })
+  const save = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      await window.api.setTeamConfig(config)
+      onSaved()
+    } catch (e) {
+      setError(cleanError(e))
+      setBusy(false)
+    }
+  }
+  return (
+    <form onSubmit={(e) => (e.preventDefault(), void save())}>
+      {!fixed && (
+        <>
+          <h2>Connect manually</h2>
+          <div className="row">
+            {(['selfhosted', 'gcp', 'aws', 'railway', 'cloud'] as const).map((b) => (
+              <button type="button" key={b} className={config.backend === b ? 'on' : ''} onClick={() => set({ backend: b })}>
+                {KIND_LABEL[b]}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      <label>Your name</label>
+      <input value={config.user} onChange={(e) => set({ user: e.target.value })} />
+      <label>{config.backend === 'cloud' ? 'Project URL' : 'Server URL'}</label>
+      <input value={config.url ?? ''} onChange={(e) => set({ url: e.target.value.trim() })} placeholder={config.backend === 'cloud' ? 'https://xyz.supabase.co' : 'https://…'} />
+      <label>{config.backend === 'cloud' ? 'anon key' : 'Token'}</label>
+      <input type="password" value={config.token ?? ''} onChange={(e) => set({ token: e.target.value.trim() })} />
+      {error && <div className="error">{error}</div>}
+      <div className="row end">
+        <button className="primary" disabled={busy || !config.user.trim() || !config.url || !config.token}>
+          {busy ? 'Connecting…' : 'Connect'}
+        </button>
+      </div>
+    </form>
+  )
+}
+
+function Connected({ config, status, onLeave }: { config: TeamConfig; status: TeamStatus | null; onLeave: () => void }) {
+  const [info, setInfo] = useState<TeamInfo | null>(null)
+  const [members, setMembers] = useState<Member[]>([])
+  const [invitee, setInvitee] = useState('')
+  const [code, setCode] = useState('')
+  const [error, setError] = useState('')
+  const load = () => {
+    void window.api.teamInfo().then((i) => {
+      setInfo(i)
+      if (i?.role === 'admin') void window.api.members().then(setMembers)
+    })
+  }
+  useEffect(load, [])
+  const invite = async () => {
+    setError('')
+    try {
+      setCode(await window.api.inviteMember(invitee.trim()))
+      setInvitee('')
+      load()
+    } catch (e) {
+      setError(cleanError(e))
+    }
+  }
+  const leave = async () => {
+    if (!confirm('Leave the team? Your sessions keep working; shared lessons stop syncing until you join again.')) return
+    await window.api.setTeamConfig({ backend: 'local', user: config.user })
+    onLeave()
+  }
+  const isSupabase = config.backend === 'cloud'
+
+  return (
+    <>
+      <h2>{info?.team ?? config.team ?? 'Your team'}</h2>
+      <p className="muted">
+        {KIND_LABEL[config.backend]} · you are <strong>{config.user}</strong>
+        {info?.role === 'admin' && ' (admin)'} ·{' '}
+        {status?.ok === false ? <span className="warn">offline: {status.error}</span> : 'connected'}
+        {!!status?.pending && ` · ${status.pending} lesson(s) waiting to upload`}
+      </p>
+
+      {info?.role === 'admin' && (
+        <>
+          <h3>Invite someone</h3>
+          <form className="row" onSubmit={(e) => (e.preventDefault(), void invite())}>
+            <input value={invitee} onChange={(e) => setInvitee(e.target.value)} placeholder="Their name" />
+            <button className="primary" disabled={!invitee.trim()}>Create invite</button>
+          </form>
+          {code && (
+            <div className="invite">
+              <p>Send this code to them privately (it works as their password). In AgentDeck they choose Team → Join a team.</p>
+              <Copy text={code} />
+            </div>
+          )}
+          {error && <div className="error">{error}</div>}
+          <h3>Members</h3>
+          {members.length === 0 && <p className="muted">Nobody invited yet.</p>}
+          {members.map((m) => (
+            <div key={m.id} className="member">
+              <span className={m.revoked ? 'muted strike' : ''}>{m.name}</span>
+              <span className="muted">{m.revoked ? 'removed' : `since ${m.createdAt.slice(0, 10)}`}</span>
+              {!m.revoked && (
+                <button
+                  className="danger"
+                  onClick={() => confirm(`Remove ${m.name}? Their invite code stops working at once.`) && void window.api.revokeMember(m.id).then(load)}
+                >
+                  Remove
+                </button>
+              )}
+            </div>
+          ))}
+        </>
+      )}
+
+      {isSupabase && (
+        <>
+          <h3>Invite someone</h3>
+          <p className="muted">Supabase teams share one key, so everyone gets the same code. To remove someone, rotate the key in Supabase.</p>
+          {code ? <Copy text={code} /> : <button onClick={() => void window.api.shareCode().then(setCode)}>Show invite code</button>}
+        </>
+      )}
+
+      {info?.role === 'member' && <p className="muted">Ask your team admin to invite more people.</p>}
+
+      <div className="row">
+        <button className="danger" onClick={() => void leave()}>Leave team</button>
+      </div>
+    </>
+  )
+}

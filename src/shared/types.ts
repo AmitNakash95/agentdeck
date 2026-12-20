@@ -59,6 +59,21 @@ export interface Api {
   /** Saves the config after checking that the backend answers; rejects with the reason when it does not. */
   setTeamConfig(config: TeamConfig): Promise<TeamStatus>
   teamStatus(): Promise<TeamStatus>
+  /** Joins a team from an invite code (adk1_...). */
+  joinTeam(code: string, user: string): Promise<TeamStatus>
+  /** Your role and the team's name; null on local or when the backend has no members (Supabase). */
+  teamInfo(): Promise<TeamInfo | null>
+  members(): Promise<Member[]>
+  /** Creates a member and returns their invite code (shown once). */
+  inviteMember(name: string): Promise<string>
+  revokeMember(id: string): Promise<void>
+  /** Invite code for a Supabase team (the shared key). */
+  shareCode(): Promise<string>
+  prerequisites(): Promise<Prerequisites>
+  /** Starts the team server on this computer with Docker and connects to it as admin. */
+  setupLocalServer(teamName: string, user: string): Promise<TeamStatus>
+  /** Absolute path of the project, for showing copyable deploy commands. */
+  projectDir(): Promise<string>
   /** Teammates' running sessions (not this machine's), freshest first. */
   teamPresence(): Promise<Presence[]>
   learnings(id: string): Promise<Learning[]>
@@ -67,7 +82,7 @@ export interface Api {
 }
 
 /** Where team data (learnings, presence) lives. Code and worktrees always stay local and sync through git. */
-export type BackendKind = 'local' | 'selfhosted' | 'gcp' | 'aws' | 'cloud'
+export type BackendKind = 'local' | 'selfhosted' | 'gcp' | 'aws' | 'railway' | 'cloud'
 
 export interface TeamConfig {
   backend: BackendKind
@@ -75,9 +90,28 @@ export interface TeamConfig {
   user: string
   /** selfhosted, gcp, aws: the AgentDeck server URL. cloud: the Supabase project URL. */
   url?: string
-  /** selfhosted, gcp, aws: the team token. cloud: the Supabase API key. */
+  /** selfhosted, gcp, aws: your personal or admin token. cloud: the Supabase API key. */
   token?: string
+  /** The team's display name, from the server or the invite. */
+  team?: string
 }
+
+export interface TeamInfo {
+  team: string
+  /** admin can invite and remove members. */
+  role: 'admin' | 'member'
+  name: string
+}
+
+export interface Member {
+  id: string
+  name: string
+  createdAt: string
+  revoked: boolean
+}
+
+/** Tools the setup screens check for, with whether each is installed. */
+export type Prerequisites = Record<'docker' | 'dockerRunning' | 'terraform' | 'gcloud' | 'aws' | 'railway' | 'node', boolean>
 
 export interface Learning {
   id: string

@@ -1,24 +1,19 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AGENTS, type AgentId, type DiffResult, type Presence, type Session, type TeamConfig, type TeamStatus } from '../../shared/types'
 import { disposeTerminal, getTerminal } from './terminals'
+import { TeamDialog } from './TeamDialog'
 
 const RECENT_KEY = 'agentdeck.recentRepos'
 const recentRepos = (): string[] => JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]')
 const rememberRepo = (repo: string) =>
   localStorage.setItem(RECENT_KEY, JSON.stringify([repo, ...recentRepos().filter((r) => r !== repo)].slice(0, 8)))
 const repoName = (path: string) => path.split('/').pop() ?? path
-const PLACEHOLDER: Record<TeamConfig['backend'], string> = {
-  local: '',
-  selfhosted: 'http://agentdeck.office.lan:8787',
-  gcp: 'https://agentdeck-xxxxxxxxxx-ew.a.run.app',
-  aws: 'https://dxxxxxxxxxxxxx.cloudfront.net',
-  cloud: 'https://xyzcompany.supabase.co'
-}
 const BACKEND_LABEL: Record<TeamConfig['backend'], string> = {
   local: 'Local only',
   selfhosted: 'Team server',
   gcp: 'Google Cloud',
   aws: 'AWS',
+  railway: 'Railway',
   cloud: 'Supabase'
 }
 
@@ -142,7 +137,7 @@ export function App() {
           </div>
         )}
       </main>
-      {showTeam && <TeamSettings onClose={() => setShowTeam(false)} />}
+      {showTeam && <TeamDialog onClose={() => setShowTeam(false)} />}
       {showNew && (
         <NewSession
           onClose={() => setShowNew(false)}
@@ -379,83 +374,3 @@ function NewSession({ onClose, onCreated }: { onClose: () => void; onCreated: (s
   )
 }
 
-function TeamSettings({ onClose }: { onClose: () => void }) {
-  const [config, setConfig] = useState<TeamConfig | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  useEffect(() => void window.api.getTeamConfig().then(setConfig), [])
-  if (!config) return null
-  const set = (patch: Partial<TeamConfig>) => setConfig({ ...config, ...patch })
-  const remote = config.backend !== 'local'
-
-  const save = async () => {
-    setBusy(true)
-    setError('')
-    try {
-      await window.api.setTeamConfig(config)
-      onClose()
-    } catch (e) {
-      // Electron prefixes IPC errors with the channel name.
-      setError((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))
-      setBusy(false)
-    }
-  }
-
-  return (
-    <div className="modal-bg" onClick={onClose}>
-      <form
-        className="modal"
-        onClick={(e) => e.stopPropagation()}
-        onSubmit={(e) => {
-          e.preventDefault()
-          void save()
-        }}
-      >
-        <h2>Team</h2>
-        <p className="muted">
-          Share learnings and see who is working on what. Code and worktrees stay on each machine and sync through git.
-        </p>
-        <label>Where team data lives</label>
-        <div className="row">
-          {(Object.keys(BACKEND_LABEL) as TeamConfig['backend'][]).map((b) => (
-            <button type="button" key={b} className={config.backend === b ? 'on' : ''} onClick={() => set({ backend: b })}>
-              {BACKEND_LABEL[b]}
-            </button>
-          ))}
-        </div>
-        <p className="muted small">
-          {config.backend === 'local' && 'Everything stays on this computer. Nothing is shared.'}
-          {config.backend === 'selfhosted' &&
-            'Your own AgentDeck server (server/ in this repo, docker compose up) on an office machine or VM. Data never leaves your infrastructure.'}
-          {config.backend === 'gcp' &&
-            'The team server on Cloud Run with Cloud SQL, in your Google Cloud project. Deploy with deploy/gcp/deploy.sh <project-id>; it prints the URL and how to get the token.'}
-          {config.backend === 'aws' &&
-            'The team server on ECS Fargate with RDS, behind CloudFront, in your AWS account. Deploy with deploy/aws/deploy.sh [region]; it prints the URL and how to get the token.'}
-          {config.backend === 'cloud' &&
-            'A Supabase project (free tier works). Run supabase/schema.sql in its SQL editor first. Learnings and session titles are stored there.'}
-        </p>
-        <label>Your name</label>
-        <input value={config.user} onChange={(e) => set({ user: e.target.value })} />
-        {remote && (
-          <>
-            <label>{config.backend === 'cloud' ? 'Project URL' : 'Server URL'}</label>
-            <input
-              value={config.url ?? ''}
-              onChange={(e) => set({ url: e.target.value })}
-              placeholder={PLACEHOLDER[config.backend]}
-            />
-            <label>{config.backend === 'cloud' ? 'API key' : 'Team token'}</label>
-            <input type="password" value={config.token ?? ''} onChange={(e) => set({ token: e.target.value })} />
-          </>
-        )}
-        {error && <div className="error">{error}</div>}
-        <div className="row end">
-          <button type="button" onClick={onClose}>Cancel</button>
-          <button className="primary" disabled={busy || !config.user.trim() || (remote && (!config.url || !config.token))}>
-            {busy ? 'Connecting…' : 'Test and save'}
-          </button>
-        </div>
-      </form>
-    </div>
-  )
-}

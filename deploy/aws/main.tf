@@ -19,6 +19,10 @@ variable "image" {
   default     = ""
   description = "Server image; deploy.sh builds and passes it. Empty = create the registry only."
 }
+variable "team_name" {
+  type    = string
+  default = "AgentDeck team"
+}
 variable "db_instance_class" {
   type    = string
   default = "db.t4g.micro"
@@ -233,7 +237,7 @@ resource "aws_ecs_task_definition" "server" {
     image        = var.image
     essential    = true
     portMappings = [{ containerPort = 8787, protocol = "tcp" }]
-    environment  = [{ name = "PORT", value = "8787" }, { name = "DATABASE_SSL", value = "require" }]
+    environment  = [{ name = "PORT", value = "8787" }, { name = "DATABASE_SSL", value = "require" }, { name = "TEAM_NAME", value = var.team_name }]
     secrets = [
       { name = "TEAM_TOKEN", valueFrom = aws_secretsmanager_secret.team_token.arn },
       { name = "DATABASE_URL", valueFrom = aws_secretsmanager_secret.database_url.arn },

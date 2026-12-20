@@ -1,6 +1,5 @@
 # Run the AgentDeck team server on any machine with Docker:
-#   cp .env.example .env   # set TEAM_TOKEN and POSTGRES_PASSWORD
-#   docker compose up -d
+#   ./setup.sh "Team name"   (creates .env with fresh secrets, starts it, prints the invite code)
 services:
   db:
     image: postgres:17-alpine
@@ -23,6 +22,7 @@ services:
     environment:
       DATABASE_URL: postgres://agentdeck:${POSTGRES_PASSWORD}@db:5432/agentdeck
       TEAM_TOKEN: ${TEAM_TOKEN:?set TEAM_TOKEN in .env}
+      TEAM_NAME: ${TEAM_NAME:-AgentDeck team}
       PORT: 8787
     ports:
       - "${PORT:-8787}:8787"

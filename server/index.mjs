@@ -1,8 +1,8 @@
 // AgentDeck team server: shared learnings and live session presence for a team, on Postgres.
-// Env: DATABASE_URL, TEAM_TOKEN (comma-separated for several), PORT (default 8787), DATABASE_SSL, DATABASE_POOL.
+// Env: DATABASE_URL, TEAM_TOKEN (admin token(s), comma-separated), TEAM_NAME (shown in the app), PORT (default 8787), DATABASE_SSL, DATABASE_POOL.
 import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
-import { timingSafeEqual } from 'node:crypto'
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import pg from 'pg'
 
 const { DATABASE_URL, TEAM_TOKEN, PORT = '8787' } = process.env
@@ -26,6 +26,10 @@ const AGENTS = new Set(['claude', 'codex', 'gemini', 'shell'])
 const STATUSES = new Set(['running', 'waiting', 'exited'])
 const MAX_BODY = 1_000_000
 
+function admin(who) {
+  if (who.role !== 'admin') throw new HttpError(403, 'only the team admin can manage members')
+}
+
 class HttpError extends Error {
   constructor(status, message) {
     super(message)
@@ -33,9 +37,16 @@ class HttpError extends Error {
   }
 }
 
-function authorized(req) {
-  const given = Buffer.from((req.headers.authorization ?? '').replace(/^Bearer\s+/i, ''))
-  return tokens.some((t) => t.length === given.length && timingSafeEqual(t, given))
+const sha256 = (t) => createHash('sha256').update(t).digest('hex')
+
+/** Admin tokens come from TEAM_TOKEN; members get their own tokens from an admin (stored hashed). */
+async function identify(req) {
+  const raw = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '').trim()
+  const given = Buffer.from(raw)
+  if (tokens.some((t) => t.length === given.length && timingSafeEqual(t, given))) return { role: 'admin', name: 'admin' }
+  if (!raw) return null
+  const { rows } = await pool.query('select id, name from members where token_hash = $1 and revoked_at is null', [sha256(raw)])
+  return rows[0] ? { role: 'member', name: rows[0].name, id: rows[0].id } : null
 }
 
 async function body(req) {
@@ -88,7 +99,32 @@ const presenceRow = (r) => ({
 })
 
 const routes = {
-  'GET /v1/whoami': async () => ({ ok: true }),
+  'GET /v1/whoami': async (_req, _url, who) => ({ ok: true, role: who.role, name: who.name, team: process.env.TEAM_NAME ?? 'AgentDeck team' }),
+
+  // Members: an admin invites people (each gets a personal token, shown once) and can revoke them.
+  'POST /v1/members': async (req, _url, who) => {
+    admin(who)
+    const { name } = await body(req)
+    const token = `adm_${randomBytes(24).toString('base64url')}`
+    const id = randomUUID()
+    await pool.query('insert into members (id, name, token_hash) values ($1, $2, $3)', [id, str(name, 'name', 200), sha256(token)])
+    return { id, name, token }
+  },
+
+  'GET /v1/members': async (_req, _url, who) => {
+    admin(who)
+    const { rows } = await pool.query(
+      'select id, name, created_at, revoked_at from members order by revoked_at nulls first, created_at desc limit 500'
+    )
+    return rows.map((r) => ({ id: r.id, name: r.name, createdAt: r.created_at.toISOString(), revoked: !!r.revoked_at }))
+  },
+
+  'POST /v1/members/revoke': async (req, _url, who) => {
+    admin(who)
+    const { id } = await body(req)
+    await pool.query('update members set revoked_at = now() where id = $1 and revoked_at is null', [str(id, 'id', 64)])
+    return { ok: true }
+  },
 
   'GET /v1/learnings': async (_req, url) => {
     const repo = str(url.searchParams.get('repo'), 'repo')
@@ -170,8 +206,9 @@ createServer(async (req, res) => {
     if (url.pathname === '/health') return send(200, { ok: true })
     const route = routes[`${req.method} ${url.pathname}`]
     if (!route) return send(404, { error: 'not found' })
-    if (!authorized(req)) return send(401, { error: 'invalid token' })
-    send(200, await route(req, url))
+    const who = await identify(req)
+    if (!who) return send(401, { error: 'invalid token' })
+    send(200, await route(req, url, who))
   } catch (e) {
     if (e instanceof HttpError) return send(e.status, { error: e.message })
     console.error(e)
