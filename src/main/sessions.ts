@@ -278,7 +278,13 @@ export class SessionManager extends EventEmitter {
     if (pr?.state === 'merged' && prev?.pr?.state !== 'merged') s.resolved = true
     const file = join(s.worktree, SESSION_FILE)
     const text = sessionContext(s, state)
-    if ((existsSync(file) ? readFileSync(file, 'utf8') : '') !== text) writeFileSync(file, text)
+    let current = ''
+    try {
+      current = readFileSync(file, 'utf8')
+    } catch {
+      /* not written yet */
+    }
+    if (current !== text) writeFileSync(file, text)
     const same = (a?: BranchState) => JSON.stringify({ ...a, checkedAt: 0 }) === JSON.stringify({ ...state, checkedAt: 0 })
     if (!same(prev)) {
       this.emit('branch', s, prev, state)

@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, normalize } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   addExistingWorktree,
@@ -103,7 +103,9 @@ describe('branches and worktrees', () => {
   it('reads the root, the current branch and the local branches', async () => {
     const { repo, g } = setup()
     mkdirSync(join(repo, 'src'))
-    expect(await repoRoot(join(repo, 'src'))).toBe(repo)
+    // Git answers with the long path and forward slashes on Windows; compare the real paths.
+    const real = (p: string) => normalize(realpathSync.native(p))
+    expect(real(await repoRoot(join(repo, 'src')))).toBe(real(repo))
     expect(await currentBranch(repo)).toBe('main')
     g('branch', 'feature/x')
     expect(await listBranches(repo)).toEqual(['feature/x', 'main'])

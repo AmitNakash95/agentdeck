@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { chmodSync, mkdtempSync, readdirSync, readFileSync, statSync, truncateSync, writeFileSync } from 'node:fs'
+import { closeSync, fchmodSync, fstatSync, mkdtempSync, openSync, readdirSync, readFileSync, truncateSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -137,10 +137,20 @@ describe('backup files', () => {
     writePrivate(file, 'one')
     expect(readFileSync(file, 'utf8')).toBe('one')
     if (process.platform !== 'win32') {
-      expect(statSync(file).mode & 0o777).toBe(0o600)
-      chmodSync(file, 0o644)
+      // Through a file descriptor, not the path: no check-then-use on the file name.
+      const mode = (flags: string, change?: number) => {
+        const fd = openSync(file, flags)
+        try {
+          if (change !== undefined) fchmodSync(fd, change)
+          return fstatSync(fd).mode & 0o777
+        } finally {
+          closeSync(fd)
+        }
+      }
+      expect(mode('r')).toBe(0o600)
+      expect(mode('r+', 0o644)).toBe(0o644)
       writePrivate(file, 'two')
-      expect(statSync(file).mode & 0o777).toBe(0o600)
+      expect(mode('r')).toBe(0o600)
       expect(readFileSync(file, 'utf8')).toBe('two')
     }
   })
