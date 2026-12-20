@@ -128,11 +128,15 @@ export class SessionManager extends EventEmitter {
     this.publishTimer = setTimeout(() => void this.teams.publish(this.sessions), 1000)
   }
 
-  async create(input: NewSessionInput): Promise<Session> {
+  /** First messages for agents not yet started (a Linear ticket); used once, never saved. */
+  private firstPrompt = new Map<string, string>()
+
+  async create(input: NewSessionInput, from?: { prompt: string; ticket: NonNullable<Session['ticket']> }): Promise<Session> {
     const repo = await g.repoRoot(input.repo)
     const baseBranch = input.baseBranch || (await g.currentBranch(repo))
     const id = randomBytes(4).toString('hex')
-    const name = `${slug(input.title)}-${id}`
+    const title = input.title.trim().slice(0, 120)
+    const name = `${slug(title) || 'session'}-${id}`
     const branch = `agent/${name}`
     const worktree = join(WORKTREES, slug(basename(repo)), name)
     await g.addWorktree(repo, worktree, branch, baseBranch)
@@ -148,7 +152,8 @@ export class SessionManager extends EventEmitter {
 
     const session: Session = {
       id,
-      title: input.title || name,
+      // No task given: name it for the agent; rename it any time.
+      title: title || `${AGENTS[input.agent].label} session`,
       agent: input.agent,
       repo,
       branch,
@@ -157,8 +162,10 @@ export class SessionManager extends EventEmitter {
       teamId,
       worktree,
       createdAt: Date.now(),
-      status: 'running'
+      status: 'running',
+      ...(from && { ticket: from.ticket })
     }
+    if (from) this.firstPrompt.set(id, from.prompt)
     this.sessions.unshift(session)
     this.changed()
     await this.spawn(session, false)
@@ -181,7 +188,9 @@ export class SessionManager extends EventEmitter {
       this.changed()
       return
     }
-    const cmd = session.agent === 'shell' ? undefined : agentCommand(session.agent, bin, resume && !!session.ran, session.worktree)
+    const prompt = this.firstPrompt.get(session.id)
+    this.firstPrompt.delete(session.id)
+    const cmd = session.agent === 'shell' ? undefined : agentCommand(session.agent, bin, resume && !!session.ran, session.worktree, prompt)
     session.ran = true
     // A login shell gives the agent the same PATH the user has in their terminal.
     const proc = pty.spawn(userShell(), shellArgs(cmd), {
@@ -252,6 +261,17 @@ export class SessionManager extends EventEmitter {
 
   backlog(id: string): string {
     return this.live.get(id)?.backlog ?? this.notes.get(id) ?? ''
+  }
+
+  /** A new name for the session. Its branch and folder keep theirs. */
+  rename(id: string, title: string): Session {
+    const s = this.sessions.find((x) => x.id === id)
+    if (!s) throw new Error('No such session')
+    const t = String(title ?? '').replace(/\s+/g, ' ').trim().slice(0, 120)
+    if (!t) throw new Error('A session needs a name')
+    s.title = t
+    this.changed()
+    return s
   }
 
   async restart(id: string): Promise<void> {

@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { AGENTS, type AgentId, type DiffResult, type Presence, type Session, type Settings, type TeamsView } from '../../shared/types'
+import { AGENTS, type AgentId, type DiffResult, type LinearIssue, type Presence, type Session, type Settings, type TeamsView } from '../../shared/types'
 import { disposeTerminal, getTerminal, setTerminalTheme } from './terminals'
 import { Dashboard } from './Dashboard'
+import { TicketPicker } from './Linear'
 import { Icon, type IconName } from './Icon'
 import { ToolsPanel } from './Tools'
 import { TeamDialog } from './TeamDialog'
@@ -342,6 +343,7 @@ function Act({
 
 function SessionView({ session, onArchived }: { session: Session; onArchived: () => void }) {
   const [tab, setTab] = useState<'terminal' | 'changes'>('terminal')
+  const [renaming, setRenaming] = useState(false)
   const [error, setError] = useState('')
   const run = (p: Promise<unknown>) => p.catch((e: Error) => setError(e.message))
 
@@ -360,10 +362,47 @@ function SessionView({ session, onArchived }: { session: Session; onArchived: ()
     <div className="session-view">
       <header className="toolbar">
         <div className="title-block">
-          <div className="title" title={session.title}>
-            {session.title}
-          </div>
+          {renaming ? (
+            <input
+              className="title rename"
+              autoFocus
+              defaultValue={session.title}
+              aria-label="Session name"
+              maxLength={120}
+              onFocus={(e) => e.target.select()}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') e.currentTarget.blur()
+                if (e.key === 'Escape') {
+                  e.currentTarget.value = session.title
+                  e.currentTarget.blur()
+                }
+              }}
+              onBlur={(e) => {
+                const t = e.target.value.trim()
+                setRenaming(false)
+                if (t && t !== session.title) void run(window.api.renameSession(session.id, t))
+              }}
+            />
+          ) : (
+            <button
+              className="title"
+              title="Rename: double-click, or press Enter"
+              onDoubleClick={() => setRenaming(true)}
+              onKeyDown={(e) => (e.key === 'Enter' || e.key === 'F2') && (e.preventDefault(), setRenaming(true))}
+            >
+              {session.title}
+              <span className="rename-hint" role="presentation" onClick={() => setRenaming(true)}>
+                <Icon name="pencil" size={12} />
+              </span>
+            </button>
+          )}
           <div className="meta muted" title={`${session.branch} ← ${session.baseBranch}`}>
+            {session.ticket?.url && (
+              <a className="ticket-link" href={session.ticket.url} target="_blank" rel="noreferrer" title={`${session.ticket.title} (open in Linear)`}>
+                <Icon name="ticket" size={12} />
+                {session.ticket.identifier}
+              </a>
+            )}
             <span className="mono branch">{session.branch}</span>
             <span className="meta-rest">
               {' · '}
@@ -492,6 +531,8 @@ function NewSession({
   const [base, setBase] = useState('')
   const [agent, setAgent] = useState<AgentId>((localStorage.getItem('agentdeck.agent') as AgentId) ?? 'claude')
   const [title, setTitle] = useState('')
+  const [ticket, setTicket] = useState<LinearIssue | null>(null)
+  const [startTicket, setStartTicket] = useState(localStorage.getItem('agentdeck.startTicket') !== 'false')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [installed, setInstalled] = useState<Record<AgentId, string | null> | null>(null)
@@ -519,7 +560,15 @@ function NewSession({
   const submit = async () => {
     setBusy(true)
     try {
-      const s = await window.api.createSession({ repo, agent, title: title.trim() || 'session', baseBranch: base, teamId: teamId || undefined })
+      const s = await window.api.createSession({
+        repo,
+        agent,
+        title: title.trim() || (ticket ? `${ticket.identifier} ${ticket.title}` : ''),
+        baseBranch: base,
+        teamId: teamId || undefined,
+        ...(ticket && { ticket: ticket.identifier, startTicket })
+      })
+      if (ticket) localStorage.setItem('agentdeck.startTicket', String(startTicket))
       rememberRepo(repo)
       localStorage.setItem('agentdeck.agent', agent)
       onCreated(s)
@@ -582,8 +631,24 @@ function NewSession({
           ))}
         </div>
         {installed?.[agent] && agent !== 'shell' && <div className="muted mono">{installed[agent]}</div>}
-        <label>Task</label>
-        <input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Fix login redirect" />
+        <label>From a Linear ticket</label>
+        <TicketPicker
+          picked={ticket}
+          onPick={(i) => {
+            setTicket(i)
+            setTitle(i ? `${i.identifier} ${i.title}` : '')
+          }}
+        />
+        {ticket && ticket.stateType !== 'started' && (
+          <label className="check-row">
+            <input type="checkbox" checked={startTicket} onChange={(e) => setStartTicket(e.target.checked)} />
+            Move it to In Progress in Linear
+          </label>
+        )}
+        <label>
+          Task <span className="optional">optional · you can rename it later</span>
+        </label>
+        <input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder={ticket ? 'Session name' : 'e.g. Fix login redirect'} />
         {error && <div className="error">{error}</div>}
         <div className="row end">
           <button type="button" onClick={onClose}>Cancel</button>

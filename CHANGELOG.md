@@ -15,6 +15,10 @@ First public release.
   lessons, list projects and sessions, and (admins) manage members.
 - Settings: open at login, menu bar / tray icon with waiting sessions, light / dark / system theme, text size,
   reduced motion, increased contrast, always-visible focus rings.
+- Linear: start a session from one of your tickets; the agent gets the ticket as its first message, and the ticket
+  can move to In Progress. The API key is kept encrypted by the system keychain.
+- Rename sessions (double-click the name); the task is optional when you create one.
+- One line-icon set across the app; the session header fits narrow windows (buttons shrink to icons).
 - Backups and imports include your tools (scripts shown, each added only if you tick it) and dismissed ideas.
 - Tools: ideas from work your agents keep repeating (same steps, long output, fix loops, first reads, stopped
   commands), with evidence and a ready script or note; Use it delivers it to the project's `.agentdeck/`.

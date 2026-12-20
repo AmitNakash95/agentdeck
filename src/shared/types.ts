@@ -29,6 +29,31 @@ export interface Session {
   teamId?: string
   /** When the status last changed (ms), e.g. how long a session has been waiting for you. */
   statusSince?: number
+  /** The Linear ticket this session works on. */
+  ticket?: { identifier: string; title: string; url: string }
+}
+
+/** A Linear ticket, as New session lists it. */
+export interface LinearIssue {
+  id: string
+  identifier: string
+  title: string
+  url: string
+  /** The state's name (In Progress) and kind (backlog, unstarted, started, completed, canceled). */
+  state: string
+  stateType: string
+  team: string
+  /** 0 none, 1 urgent, 2 high, 3 medium, 4 low. */
+  priority: number
+  description: string
+}
+
+export interface LinearStatus {
+  connected: boolean
+  user?: string
+  error?: string
+  /** False where there is no system keychain: the key is then kept only until AgentDeck quits. */
+  remembered: boolean
 }
 
 /** What a session changed since it branched, for the dashboard. */
@@ -114,6 +139,10 @@ export interface NewSessionInput {
   baseBranch?: string
   /** Defaults to the team this repo was last used with. */
   teamId?: string
+  /** A Linear ticket (ENG-123): the agent starts with it as its first message. */
+  ticket?: string
+  /** With a ticket: move it to In Progress in Linear. */
+  startTicket?: boolean
 }
 
 export interface DiffResult {
@@ -250,6 +279,8 @@ export interface Api {
   commit(id: string, message: string): Promise<string>
   archive(id: string, deleteBranch: boolean): Promise<void>
   addLearning(id: string, text: string): Promise<string>
+  /** A new name; the branch keeps its own. */
+  renameSession(id: string, title: string): Promise<Session>
   openInEditor(id: string): Promise<void>
   /** 'darwin', 'linux' or 'win32'. */
   platform: string
@@ -261,6 +292,12 @@ export interface Api {
   acceptTool(id: string, draft: ToolDraft): Promise<ToolsView>
   dismissTool(id: string): Promise<ToolsView>
   removeTool(id: string): Promise<ToolsView>
+  linearStatus(): Promise<LinearStatus>
+  /** Checks the key with Linear, then keeps it (encrypted). */
+  linearConnect(key: string): Promise<LinearStatus>
+  linearDisconnect(): Promise<LinearStatus>
+  /** Your open tickets, or a search (text or ENG-123). */
+  linearSearch(query: string): Promise<LinearIssue[]>
   /** Every team you are in, with each one's connection status. */
   teams(): Promise<TeamsView>
   /** Adds a team from a URL and token (checked first; rejects with the reason when it does not answer). */

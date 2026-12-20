@@ -32,6 +32,7 @@ const api: Api = {
   commit: (id, message) => ipcRenderer.invoke('sessions:commit', id, message),
   archive: (id, deleteBranch) => ipcRenderer.invoke('sessions:archive', id, deleteBranch),
   addLearning: (id, text) => ipcRenderer.invoke('sessions:learning', id, text),
+  renameSession: (id, title) => ipcRenderer.invoke('sessions:rename', id, title),
   openInEditor: (id) => ipcRenderer.invoke('sessions:open', id),
   onData: (cb) => {
     const fn = (_e: unknown, id: string, data: string) => cb(id, data)
@@ -55,6 +56,10 @@ const api: Api = {
   acceptTool: (id, draft) => ipcRenderer.invoke('tools:accept', id, draft),
   dismissTool: (id) => ipcRenderer.invoke('tools:dismiss', id),
   removeTool: (id) => ipcRenderer.invoke('tools:remove', id),
+  linearStatus: () => ipcRenderer.invoke('linear:status'),
+  linearConnect: (key) => ipcRenderer.invoke('linear:connect', key),
+  linearDisconnect: () => ipcRenderer.invoke('linear:disconnect'),
+  linearSearch: (query) => ipcRenderer.invoke('linear:search', query),
   setupRemoteServer: (target, teamName, user) => ipcRenderer.invoke('team:setupRemote', target, teamName, user),
   onSetupProgress: (cb) => {
     const fn = (_e: unknown, line: string) => cb(line)

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { ImportPreview, LoginSupport, Settings } from '../../shared/types'
 import { ImportFlow, LessonsSection } from './Lessons'
 import { Icon } from './Icon'
+import { LinearSection } from './Linear'
 
 const isMac = window.api.platform === 'darwin'
 const MOD = isMac ? '⌘' : 'Ctrl+'
@@ -99,6 +100,8 @@ export function SettingsDialog({ settings, onClose }: { settings: Settings; onCl
                 onChange={(v) => set({ notifyTools: v })}
               />
             </section>
+
+            <LinearSection />
 
             <LessonsSection settings={settings} set={set} onImport={setImporting} />
 

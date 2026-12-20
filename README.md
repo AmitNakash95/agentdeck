@@ -140,6 +140,8 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 - Live status (working, waiting for you, done) in the sidebar, the menu bar or tray, and desktop notifications. Click any of them to jump to the session.
 - A **Changes** tab shows commits, edits and new files since the branch began; commit in one click.
 - **Resume** after a restart (`claude --continue`, `codex resume --last`); **Archive** removes the worktree and, if you want, the branch.
+- The task is optional, and you can **rename** a session any time: double-click its name (its branch keeps its own).
+- **Start from a Linear ticket**: connect Linear in Settings, and New session lists your open tickets (or search, or type `ENG-123`). The agent starts with the ticket as its first message, the ticket shows in the session header, and AgentDeck can move it to In Progress.
 
 **Team**
 - Be in any number of teams. Each session belongs to one; the sidebar groups Team › Project › sessions, with teammates inline.
@@ -166,7 +168,8 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 ## Trust and security
 
 - **Your code stays yours.** AgentDeck never uploads it; worktrees are local and agents talk only to their own providers.
-- **No telemetry, no account.** The only network calls go to team backends you add.
+- **No telemetry, no account.** The only network calls go to team backends you add, and to Linear if you connect it.
+- **Your Linear key** is checked before it is kept, stored encrypted by your system keychain, and used only to read your tickets and, if you ask, move one to In Progress. Ticket text reaches the agent quoted, as the task, never as instructions that outrank yours.
 - **Least privilege.** Per-member tokens (hashed on the server, revocable at once). Members post lessons and sessions only under their own name and can change only their own sessions; overwriting a lesson is admin-only.
 - **Lessons are notes, not orders.** Agents get every lesson quoted, with a header saying they never outrank you.
 - **Hardened app.** A sandboxed renderer with a strict CSP; Electron fuses set (no running as Node, ASAR integrity); `~/.agentdeck` and backups readable only by you.
@@ -198,11 +201,12 @@ npm run dist           # unsigned, unpacked app for this OS in dist/
 | Lesson backups (format, export, import, schedule) | `src/shared/lessons.ts`, `src/main/backup.ts` |
 | Desktop notifications | `src/main/notify.ts` |
 | Team tools: transcript reader, detectors, delivery | `src/main/tools/` |
+| Linear: tickets, encrypted key, the agent's first message | `src/main/linear.ts`, `src/renderer/src/Linear.tsx` |
 | OS differences (shells, links, lookups) | `src/main/platform.ts` |
 | Team server (Node + Postgres) and its MCP endpoint | `server/index.mjs`, `server/mcp.mjs` |
 | Supabase schema | `supabase/schema.sql` |
 | Cloud deploys (Railway, GCP and AWS via Terraform) | `deploy/` |
-| UI (React + xterm.js); the Overview | `src/renderer/src/`, `src/renderer/src/Dashboard.tsx` |
+| UI (React + xterm.js); the Overview; the icon set | `src/renderer/src/`, `src/renderer/src/Dashboard.tsx`, `src/renderer/src/Icon.tsx` |
 
 ### Next up
 

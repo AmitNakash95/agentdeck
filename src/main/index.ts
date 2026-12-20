@@ -1,6 +1,7 @@
 import { join } from 'node:path'
-import { BrowserWindow, Notification, app, clipboard, dialog, ipcMain, shell, nativeTheme } from 'electron'
-import type { AppCommand, LoginSupport, Session, Settings, ToolDraft, ToolImportChoice } from '../shared/types'
+import { BrowserWindow, Notification, app, clipboard, dialog, ipcMain, safeStorage, shell, nativeTheme } from 'electron'
+import type { AppCommand, LoginSupport, NewSessionInput, Session, Settings, ToolDraft, ToolImportChoice } from '../shared/types'
+import { LinearClient, LinearKeys, status as linearStatus, ticketPrompt } from './linear'
 import { ZOOM, linuxAutostart, loadSettings, sanitize, saveSettings } from './settings'
 import { AppTray } from './tray'
 import { installMenu } from './menu'
@@ -324,8 +325,43 @@ ipcMain.handle('team:setupRemote', async (e, target: { host?: unknown; port?: un
 })
 ipcMain.handle('team:presence', () => sessions.teamPresence())
 ipcMain.handle('sessions:learnings', (_e, id: string) => sessions.learnings(id))
-ipcMain.handle('sessions:create', (_e, input) => sessions.create(input))
+ipcMain.handle('sessions:create', async (_e, input: NewSessionInput) => {
+  if (!input.ticket) return sessions.create(input)
+  const key = linearKeys.get()
+  if (!key) throw new Error('Connect Linear in Settings first.')
+  const client = new LinearClient(key)
+  const issue = await client.get(input.ticket)
+  const session = await sessions.create(input, { prompt: ticketPrompt(issue), ticket: { identifier: issue.identifier, title: issue.title, url: issue.url } })
+  // Moving the ticket is a nicety: the session runs whether or not Linear accepts it.
+  if (input.startTicket) void client.start(issue.identifier).catch((e) => console.error('Linear:', (e as Error).message))
+  return session
+})
+
+// Linear: the API key is checked before it is kept, and kept encrypted by the system keychain.
+const linearKeys = new LinearKeys(join(HOME, 'linear.json'), safeStorage)
+ipcMain.handle('linear:status', () => linearStatus(linearKeys))
+ipcMain.handle('linear:connect', async (_e, key: string) => {
+  const k = String(key ?? '').trim()
+  if (!/^lin_api_[A-Za-z0-9]{20,}$/.test(k)) return { connected: false, error: 'That does not look like a Linear API key (it starts with lin_api_).', remembered: linearKeys.remembered() }
+  try {
+    const user = await new LinearClient(k).viewer()
+    linearKeys.set(k)
+    return { connected: true, user, remembered: linearKeys.remembered() }
+  } catch (e) {
+    return { connected: false, error: (e as Error).message, remembered: linearKeys.remembered() }
+  }
+})
+ipcMain.handle('linear:disconnect', () => {
+  linearKeys.clear()
+  return linearStatus(linearKeys)
+})
+ipcMain.handle('linear:search', (_e, query: string) => {
+  const key = linearKeys.get()
+  if (!key) throw new Error('Connect Linear in Settings first.')
+  return new LinearClient(key).search(String(query ?? '').slice(0, 200))
+})
 ipcMain.handle('sessions:restart', (_e, id: string) => sessions.restart(id))
+ipcMain.handle('sessions:rename', (_e, id: string, title: string) => sessions.rename(id, title))
 ipcMain.handle('sessions:backlog', (_e, id: string) => sessions.backlog(id))
 ipcMain.handle('sessions:diff', (_e, id: string) => sessions.diff(id))
 ipcMain.handle('sessions:commit', (_e, id: string, message: string) => sessions.commit(id, message))
