@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <b>Run Claude Code, Codex and Gemini side by side, each on its own branch.<br>Share what they learn with your whole team.</b>
+  <b>Run Claude Code, Codex, Gemini and local Ollama models side by side, each on its own branch.<br>Share what they learn with your whole team.</b>
 </p>
 
 <p align="center">
@@ -30,12 +30,13 @@ AgentDeck deals each agent its own hand:
 | | Without | With AgentDeck |
 |---|---|---|
 | 🃏 **Parallel agents** | They edit the same checkout and collide | Each session gets its own git worktree and branch, automatically |
-| 👀 **Who needs me?** | Tab through terminals | 🟢 working · 🟠 waiting for you · ⚫ done, plus a desktop ping |
+| 👀 **Who needs me?** | Tab through terminals | 🟢 working · 🟠 needs you · ○ done · resolved, the agents each one spawned, and a desktop ping |
 | 🧠 **Lessons** | Lost when the chat ends | "Save learning" once and every future session, yours or a teammate's, starts with it |
 | 👥 **Teams** | "Is anyone on the checkout bug?" | Teammates' live sessions show up next to yours, grouped by team and project. Be in as many teams as you like |
 | 🌐 **Remote agents** | Cloud and CI agents are invisible and start from zero | Over MCP they register sessions that show up in everyone's sidebar, read and save lessons, and see who is on what |
 | 📊 **Overview** | Status meetings and Slack pings | One screen: what waits for you and since when, what changed and needs review, who is on which project, what the team just learned |
 | ✅ **Review** | `git diff` gymnastics | A Changes tab shows everything since the branch began; commit in one click |
+| 🔀 **Pull requests** | Check GitHub for CI and reviews | Each session knows its branch and PR: checks, review, conflicts, merged. One click asks the agent to fix what failed |
 | 🔒 **Privacy** | n/a | No account, no telemetry; code stays in git. Team data is only titles, statuses and lessons |
 
 ### The Overview
@@ -137,9 +138,13 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 
 **Sessions**
 - Each session gets its own git worktree and branch (`agent/<task>-<id>` under `~/.agentdeck/worktrees`) in a real terminal (xterm.js + node-pty).
-- Live status (working, waiting for you, done) in the sidebar, the menu bar or tray, and desktop notifications. Click any of them to jump to the session.
+- Pick the agent from a list, make one your **default**, and set a **model** per session (or a default model per agent).
+- **Local models with Ollama**: the Ollama agent runs a model on your computer through Claude Code's agent loop (Ollama speaks the Anthropic API). Nothing leaves your machine.
+- Live state in the sidebar, the menu bar or tray, and desktop notifications: **working**, **needs you** (a question or a permission prompt), **done** (finished its turn), and **resolved** (you closed it, or its pull request merged). Click any of them to jump to the session.
+- **Spawned agents**: the agents a session starts (Claude Code's Agent tool) show under it, working and finished, with what each was asked to do.
 - **Session metrics** under each session: how long it has run, time working, time spent waiting for you (and how often it asked), prompts and tool calls, tokens with the share served from cache, how full its context is, the model, and lines changed. Read from the agent's own transcript on your computer (Claude Code and Codex); nothing leaves it.
-- **Hand off** in one click: a long conversation re-reads its whole context every turn, so AgentDeck ends it and starts a fresh one in the same worktree, briefed on the work so far (your recent requests, the agent's last report, the branch). It suggests this once the context passes 120k tokens.
+- **Hand off**: a long conversation re-reads its whole context every turn, so AgentDeck starts a fresh one in the same worktree. Safely: the agent finishes its step, is asked to stop and say where things stand, exits by itself, and only then the new conversation starts, briefed on the work so far. A checkbox stops it right away instead. Suggested once the context passes 120k tokens.
+- **Branches and pull requests**: start a session on a new branch, an existing one, or a pull request (`#12` or its link). Each session reads its PR's state, checks, review and conflicts every two minutes, follows its base, tells the agent in `.agentdeck-session.md`, and offers the one step that fits: push, fix the checks, resolve conflicts, answer the review, or archive once merged.
 - **Open a pull request** from a session: AgentDeck pushes the branch and creates it with `gh`, or opens GitHub's compare page. The Linear ticket goes in the description.
 - **Search** (`⌘K` / `Ctrl+K`) across session names, branches and tickets, then what you asked, what agents answered and what terminals show.
 - **Split view**: two sessions side by side. **Right-click** any session for its actions: rename, stop, resume, hand off, open folder, pull request, archive and more.
@@ -152,13 +157,14 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 - Be in any number of teams. Each session belongs to one; the sidebar groups Team › Project › sessions, with teammates inline.
 - Teammates' sessions appear by repo, matched on the `origin` URL (SSH and HTTPS count as the same repo).
 - **Shared lessons**: `.agentdeck/LEARNINGS.md` in every worktree, kept out of git; agents are told to read it first.
-- **Overview** (`⌘0` / `Ctrl+0`): what waits for you, longest first; changes to review, sized in lines; who is on which project, with overlaps flagged; the latest lessons.
+- **Overview** (`⌘0` / `Ctrl+0`): what needs you, longest first; changes to review, sized in lines; who is on which project, with overlaps flagged; the **team activity** feed (who started and finished what, lessons, approved skills and tools, merged pull requests); the latest lessons.
 - **MCP endpoint** on every team server: remote agents do what a person in AgentDeck does.
 - **Your own hardware**: put the team server on a remote computer you reach over SSH. AgentDeck installs it there, keeps it closed to the network, and connects through an encrypted tunnel that reopens after sleep or a network change.
 
 **Team tools**
 - AgentDeck reads the sessions it started (Claude Code and Codex, on your computer only) and spots work agents keep repeating: the same steps in a row, the same long output read again, a command that fails until the same fix, the same files read first, a command you stopped. Each idea comes with the evidence and a ready script or note.
-- **Use it** puts the script in the project's `.agentdeck/bin` and a line in `.agentdeck/TOOLS.md`, which agents read first. No model, no upload; at most two ideas per project at a time. Sharing them with the team, with an admin's approval, is next.
+- **Use it** puts the script in the project's `.agentdeck/bin` and a line in `.agentdeck/TOOLS.md`, which agents read first. No model, no upload; at most two ideas per project at a time.
+- **Share it with a team**: the admin approves it; notes then reach every teammate's sessions on that project. A command runs on a teammate's computer only after they read it and click **Trust**, pinned to that exact content (sha256): a new version needs trust again, and the admin can retire a tool everywhere at once.
 
 **Team skills**
 - Share an agent skill (a folder with a `SKILL.md`) from `~/.claude/skills` with a team. A member's share waits for the admin, who reads its files and approves it.
@@ -169,6 +175,9 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 - **Versioned in git**: point backups at a git repository (a private one) and each change becomes a commit, pushed for you, so every version of every lesson stays in the history. AgentDeck never pushes to a repository GitHub reports as public. A backup that misses a team (offline, older server) says so, and is retried.
 - **Import** asks about each lesson or tool that changed since the backup: keep current, use the backup's, or keep both. Tools from a backup are added only if you tick them, with their scripts shown, since a script runs on your computer. AgentDeck keeps a private snapshot before anything that would lose history.
 
+**Updates**
+- AgentDeck checks its GitHub releases every 6 hours, downloads the new version in the background, checks it against its checksum, and installs it when you restart (Windows, the Linux AppImage, and macOS builds signed with a Developer ID). Elsewhere it tells you and links the download. Never a downgrade; turn it off in Settings.
+
 **Comfort**
 - **Menu bar / tray icon** with the sessions waiting for you; closing the window keeps agents running. **Open at login**, quietly into the menu bar or tray.
 - **Light, dark or system theme**, terminals and logo included.
@@ -178,9 +187,10 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 ## Trust and security
 
 - **Your code stays yours.** AgentDeck never uploads it; worktrees are local and agents talk only to their own providers.
-- **No telemetry, no account.** The only network calls go to team backends you add, and to Linear if you connect it.
+- **No telemetry, no account.** The only network calls go to team backends you add, to Linear if you connect it, to GitHub (`gh`, as you) for your sessions' pull requests, to GitHub releases for updates, and to Ollama on your computer.
 - **Your Linear key** is checked before it is kept, stored encrypted by your system keychain, and used only to read your tickets and, if you ask, move one to In Progress. Ticket text reaches the agent quoted, as the task, never as instructions that outrank yours.
 - **Least privilege.** Per-member tokens (hashed on the server, revocable at once). Members post lessons and sessions only under their own name and can change only their own sessions; overwriting a lesson is admin-only.
+- **Team code runs only when you trust it.** A shared command needs the admin's approval, then your own Trust after reading it, pinned to its sha256; content that does not match its hash is refused, and the server rejects commands that download and run code.
 - **Skills only with an admin's approval.** On a team server, a member's skill reaches nobody until the admin has read and approved it; the server refuses file paths that leave the skill's folder.
 - **Signed, attested releases.** Release builds are signed when certificates are set, and every file has a Sigstore build-provenance attestation and a checksum ([how to verify](docs/RELEASING.md#verifying-a-download)).
 - **Lessons are notes, not orders.** Agents get every lesson quoted, with a header saying they never outrank you.
@@ -194,6 +204,7 @@ Details and how to report a vulnerability: [SECURITY.md](SECURITY.md).
 
 ```bash
 npm run check          # type check + unit tests (Vitest)
+npm run test:coverage  # unit tests with coverage (thresholds enforced in CI)
 npm run smoke          # session engine end to end: worktree, PTY, diff, commit, archive
 npm run test:team      # every team backend in Docker, invites, MCP, security rules, backups, SSH tunnel, outbox
 npm run simulate:team  # each team benefit, against a running server
@@ -213,10 +224,14 @@ npm run dist           # unsigned, unpacked app for this OS in dist/
 | Teams registry, storage backends, invites, outbox, presence, SSH tunnel | `src/main/team/` |
 | Lesson backups (format, export, import, schedule) | `src/shared/lessons.ts`, `src/main/backup.ts` |
 | Desktop notifications | `src/main/notify.ts` |
-| Hand off, search, pull requests | `src/main/metrics.ts`, `src/main/search.ts`, `src/main/pr.ts` |
+| Hand off (safe stop), search, pull requests | `src/main/handoff.ts`, `src/main/metrics.ts`, `src/main/search.ts`, `src/main/pr.ts` |
+| Branch and pull request state, next step | `src/main/branch.ts`, `src/renderer/src/Branch.tsx` |
+| Session states, spawned agents, team activity | `src/shared/types.ts` (`sessionState`), `src/main/subagents.ts`, `src/main/activity.ts` |
+| Agents, models, Ollama | `src/main/commands.ts`, `src/main/agents.ts` |
+| Auto-update | `src/main/updates.ts` |
 | Team skills; backups versioned in git | `src/main/skills.ts`, `src/main/gitbackup.ts` |
 | Releases (sign, attest, draft) | `.github/workflows/release.yml`, [docs/RELEASING.md](docs/RELEASING.md) |
-| Team tools: transcript reader, detectors, delivery | `src/main/tools/` |
+| Team tools: transcript reader, detectors, delivery, sharing and trust | `src/main/tools/`, `src/renderer/src/TeamTools.tsx` |
 | Linear: tickets, encrypted key, the agent's first message | `src/main/linear.ts`, `src/renderer/src/Linear.tsx` |
 | OS differences (shells, links, lookups) | `src/main/platform.ts` |
 | Team server (Node + Postgres) and its MCP endpoint | `server/index.mjs`, `server/mcp.mjs` |
@@ -226,7 +241,7 @@ npm run dist           # unsigned, unpacked app for this OS in dist/
 
 ### Next up
 
-Local models (Ollama) as agents · sharing team tools with an admin's approval ([design](docs/design/team-tools.md)) · auto-update from signed releases · a team activity feed.
+Remote control from your phone (see and answer your sessions away from the desk) · two-person approval for team commands ([design](docs/design/team-tools.md)) · pull Ollama models from inside AgentDeck.
 
 ## Contributing
 

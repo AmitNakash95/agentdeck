@@ -1,6 +1,6 @@
 # Design: team tools (repeated agent work → shared, deterministic tools)
 
-Status: phase 1 shipped (detection, suggestions, local delivery) · 2026-12-20
+Status: shipped: detection, suggestions, local delivery; sharing with admin approval and per-member Trust pinned to sha256 · 2026-12-20. Next: two-person approval, rules, usage measuring
 
 ## Problem
 

@@ -17,6 +17,14 @@ First public release.
   reduced motion, increased contrast, always-visible focus rings.
 - Linear: start a session from one of your tickets; the agent gets the ticket as its first message, and the ticket
   can move to In Progress. The API key is kept encrypted by the system keychain.
+- Sessions know their branch and pull request (checks, review, conflicts, merged) and offer the step that fits; start a
+  session on an existing branch or pull request.
+- Session states: needs you, done, resolved; the agents each session spawned.
+- Agent dropdown with a default agent and a model per session; Ollama runs local models through Claude Code.
+- Safe handoff: the agent is asked to stop and exits by itself before the fresh conversation starts (or stop it right away).
+- Team tools: share with a team, admin approval, per-member Trust pinned to sha256, retire everywhere.
+- Auto-update from GitHub releases (checksum-verified, never a downgrade).
+- Team activity feed in the Overview.
 - Hand off: one click ends a long conversation and starts a fresh one in the same worktree, briefed on the work so far.
 - Open a pull request from a session (`gh`, or GitHub's compare page); search across sessions (`⌘K`); split view; a
   right-click menu on every session.
