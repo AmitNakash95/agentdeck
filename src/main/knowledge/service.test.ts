@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -105,5 +105,24 @@ describe('KnowledgeService', () => {
     } finally {
       globalThis.fetch = prev
     }
+  })
+})
+
+describe('opt-in', () => {
+  it('with no folder chosen it touches nothing: no files, no flags, no server', async () => {
+    const h = mkdtempSync(join(tmpdir(), 'off-'))
+    mkdirSync(join(h, 'built'))
+    writeFileSync(join(h, 'built', 'knowledge-mcp.js'), 'x')
+    const k = new KnowledgeService(() => ({ ...DEFAULT_SETTINGS }), h, join(h, 'built', 'knowledge-mcp.js'), async () => '/usr/bin/node')
+    for (const agent of ['claude', 'codex', 'gemini', 'ollama'] as const) expect(await k.extras({ ...who, agent })).toBeNull()
+    await k.sync()
+    await k.status()
+    expect(await k.importLessons('Acme', [{ id: '1', repo: 'r', text: 'x y', author: 'a', session: '', agent: 'claude', createdAt: '2026-01-01T00:00:00Z' }])).toBe(0)
+    expect(k.pendingShares()).toEqual([])
+    expect(readdirSync(h)).toEqual(['built'])
+    expect(DEFAULT_SETTINGS.knowledgeDir).toBe('')
+    expect(DEFAULT_SETTINGS.knowledgeEmbeddings).toBe(false)
+    expect(agentCommand('claude', '/bin/claude', false, h)).not.toMatch(/mcp|KNOWLEDGE|knowledge/)
+    rmSync(h, { recursive: true, force: true })
   })
 })

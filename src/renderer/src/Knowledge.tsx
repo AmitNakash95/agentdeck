@@ -34,13 +34,13 @@ export function KnowledgeSection({ settings, set }: { settings: Settings; set: (
     <section aria-labelledby="s-knowledge">
       <h3 id="s-knowledge">
         <Icon name="bulb" size={15} />
-        Knowledge vault
+        Knowledge vault (optional)
       </h3>
       <div className="setting">
         <span className="setting-text">
           <span className="setting-label">Obsidian vault</span>
           <span className="setting-hint">
-            Agents write fixes, gotchas and decisions as plain Markdown notes in an AgentDeck folder here, and search them before they debug. Team lessons
+            Off unless you choose a folder; AgentDeck works fully without it. For anyone who wants a plain-text knowledge base that outlives any AI tool. Agents write fixes, gotchas and decisions as plain Markdown notes in an AgentDeck folder here, and search them before they debug. Team lessons
             become notes too. You can read, search and edit it in Obsidian with no agent at all. AgentDeck never touches the rest of the vault.
           </span>
           <span className="setting-hint path">{settings.knowledgeDir || 'Not set'}</span>

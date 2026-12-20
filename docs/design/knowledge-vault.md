@@ -31,6 +31,10 @@ Non-goals: replacing team lessons or the team server; a hosted knowledge service
 
 ## 1. Vault and settings
 
+**Strictly opt-in.** Nothing changes until you choose a folder in Settings: no folder is created, no agent command line is altered, no server is
+copied or started, no timer does any work, no lesson is exported. Turn off (or clear the folder) and it all stops; the notes stay where they
+are as ordinary files. The point is a knowledge base that outlives any AI tool: plain Markdown you can read with no agent and no AgentDeck.
+
 - **Settings → Knowledge vault** (off by default): `knowledgeDir` (an Obsidian vault, or any existing folder, chosen with a
   folder dialog), `knowledgeEmbeddings` (off) and `knowledgeModel` (`bge-m3`). The folder name `AgentDeck` is fixed.
   AgentDeck only ever writes inside `<vault>/AgentDeck/`; the rest of the vault is never read or changed.
