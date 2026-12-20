@@ -1,4 +1,4 @@
-import { join, sep } from 'node:path'
+import { basename, isAbsolute, join, sep } from 'node:path'
 import { BrowserWindow, Menu, Notification, app, clipboard, dialog, ipcMain, safeStorage, shell, nativeTheme } from 'electron'
 import type { AgentId, AppCommand, BranchState, TeamToolsView, LoginSupport, NewSessionInput, SkillsView, TeamSkill, TeamSkillsView, Session, Settings, ToolDraft, ToolImportChoice } from '../shared/types'
 import { sessionMetrics } from './metrics'
@@ -18,11 +18,12 @@ import { writeBackup, type BackupSkill } from '../shared/lessons'
 import { NOTE_SETTING, TeamWatch, prNote, sessionNote, toolNote, type Note } from './notify'
 import { ToolFinder } from './tools'
 import { agentAvailability } from './agents'
-import { listBranches } from './git'
+import { listBranches, repoKey, repoRoot } from './git'
 import { SessionManager } from './sessions'
 import { KnowledgeService } from './knowledge/service'
 import type { Reference } from './knowledge/lessons'
 import { HOME } from './store'
+import { InitialContext } from './initialcontext'
 import { Teams } from './team/registry'
 import { iconPath, kitDir } from './kit'
 import { prerequisites, startLocalServer } from './team/setup'
@@ -51,6 +52,9 @@ sessions.onContext = (key) => finder.deliver(key)
 const knowledge = new KnowledgeService(() => settings, HOME, join(__dirname, 'knowledge-mcp.js'))
 sessions.knowledge = knowledge
 setInterval(() => void sessions.refreshDigests(), 2 * 60 * 1000)
+// Initial context (preprompt and files) of each team and project, given to every new agent session.
+const initialContext = new InitialContext(join(HOME, 'initial'))
+sessions.initial = initialContext
 setToolSource(() => finder.exportState())
 let scanning: ReturnType<typeof setTimeout> | undefined
 /** Looks for team-tool ideas in the background; runs at most once per minute. */
@@ -125,8 +129,8 @@ function createWindow(visible = !startHidden()): void {
     minHeight: 560,
     title: 'AgentDeck',
     // macOS: content under the traffic lights. Windows and Linux: the system's own title bar.
-    ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset' as const } : { icon: iconPath(), autoHideMenuBar: true }),
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0f1115' : '#f6f7f9',
+    ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 22, y: 20 } } : { icon: iconPath(), autoHideMenuBar: true }),
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#07090f' : '#eef1f8',
     show: visible,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -565,8 +569,44 @@ ipcMain.handle('team:leave', async (_e, id: string) => {
   // The team's lessons disappear from this computer: keep a private copy first (Settings → Lessons → Import restores it).
   if (teams.has(id) && id !== 'personal') await snapshot(teams, SNAPSHOTS, `left-${id}`, id).catch(() => undefined)
   teams.leave(id)
+  if (id !== 'personal') initialContext.forget(id)
   return teamsChanged()
 })
+// Initial context: settings screen. Every change goes to the team server (admin: applies at once; member: waits for the
+// admin) or, for a team without a server, is kept on this computer.
+const contextView = () =>
+  initialContext.view(teams.all(), (teamId) => [...new Set(sessions.list().filter((s) => teams.get(s.teamId).id === teamId).map((s) => s.repoKey))])
+const contextTeam = (id: unknown) => {
+  if (typeof id !== 'string' || !teams.has(id)) throw new Error('Unknown team')
+  return teams.get(id)
+}
+ipcMain.handle('context:list', () => contextView())
+ipcMain.handle('context:save', async (_e, teamId: string, scope: string, set: unknown) => {
+  const t = contextTeam(teamId)
+  await initialContext.save(t, String(scope), (set ?? {}) as object, t.config.user)
+  return contextView()
+})
+ipcMain.handle('context:remove', async (_e, teamId: string, id: string) => {
+  await initialContext.remove(contextTeam(teamId), String(id))
+  return contextView()
+})
+ipcMain.handle('context:decide', async (_e, teamId: string, id: string, approve: boolean) => {
+  await initialContext.decide(contextTeam(teamId), String(id), approve === true)
+  return contextView()
+})
+ipcMain.handle('context:preview', async (_e, teamId: string, repo: string) => {
+  const r = String(repo ?? '')
+  // A folder on this computer (the new-session form) or a repository key / 'team' (the settings screen).
+  const key = isAbsolute(r) ? await repoKey(await repoRoot(r)).catch(() => `local/${basename(r).toLowerCase()}`) : r
+  // No team chosen: the one this repository was last used with, as when a session starts. A team that does not accept
+  // the repository gives way to Personal, as it does when a session starts.
+  let t = teamId ? contextTeam(teamId) : teams.get(teams.teamFor(key))
+  if (!teamId && t.lockReason(key, isAbsolute(r) ? r : undefined)) t = teams.get('personal')
+  await initialContext.sync(t, 30_000)
+  return { ...initialContext.preview(t.id, t.name, key), team: t.name }
+})
+setInterval(() => void Promise.all(teams.all().map((t) => initialContext.sync(t))).catch(() => undefined), 10 * 60_000)
+
 ipcMain.handle('team:info', (_e, id: string) => teams.get(id).info().catch(() => null))
 ipcMain.handle('team:members', (_e, id: string) => teams.get(id).members())
 ipcMain.handle('team:repos', (_e, id: string) => teams.get(id).refreshRules(0))

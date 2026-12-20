@@ -77,3 +77,21 @@ create table if not exists repo_rules (
   created_by  text not null,
   created_at  timestamptz not null default now()
 );
+
+-- Initial context: a standing preprompt and reference files (text, as JSON) for the team (scope 'team') or one project
+-- (scope: its repository key), given to every new agent session. The admin's set is approved at once; a member's waits as
+-- 'proposed'. One approved set per scope.
+create table if not exists initial_context (
+  id          uuid primary key,
+  scope       text not null,
+  mode        text not null check (mode in ('extend', 'replace')),
+  prompt      text not null,
+  files       jsonb not null,
+  author      text not null,
+  author_id   text not null,
+  status      text not null check (status in ('proposed', 'approved')),
+  created_at  timestamptz not null default now(),
+  decided_by  text,
+  decided_at  timestamptz
+);
+create index if not exists initial_context_scope on initial_context (scope, status);
