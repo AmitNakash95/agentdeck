@@ -14,7 +14,8 @@
     "postinstall": "electron-rebuild -f -w node-pty",
     "dist": "electron-vite build && electron-builder --mac --dir",
     "smoke": "node scripts/smoke.mjs",
-    "test:team": "node scripts/team-test/run.mjs"
+    "test:team": "node scripts/team-test/run.mjs",
+    "simulate:team": "node scripts/simulate-team.mjs"
   },
   "dependencies": {
     "node-pty": "1.1.0"

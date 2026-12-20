@@ -49,6 +49,7 @@ npm install      # also rebuilds node-pty for Electron
 npm run dev      # hot reload
 npm run smoke    # end-to-end check of the session engine (worktree, PTY, diff, commit, archive)
 npm run test:team  # team storage: the team server (as self-hosted, GCP and AWS) and Supabase REST in Docker, two machines, offline outbox
+npm run simulate:team  # against a running team server (server/.env): checks each team benefit end to end
 npm run dist     # build an unsigned AgentDeck.app into dist/
 ```
 
