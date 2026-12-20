@@ -8,16 +8,17 @@ import { LinearSection } from './Linear'
 const isMac = window.api.platform === 'darwin'
 const MOD = isMac ? '⌘' : 'Ctrl+'
 
-type TabId = 'general' | 'notifications' | 'connections' | 'data' | 'appearance'
-const TABS: { id: TabId; label: string; icon: 'gear' | 'bell' | 'link' | 'archive' | 'appearance' }[] = [
+type TabId = 'general' | 'notifications' | 'connections' | 'data' | 'appearance' | 'accessibility'
+const TABS: { id: TabId; label: string; icon: 'gear' | 'bell' | 'link' | 'archive' | 'appearance' | 'accessibility' }[] = [
   { id: 'general', label: 'General', icon: 'gear' },
   { id: 'notifications', label: 'Notifications', icon: 'bell' },
   { id: 'connections', label: 'Connections', icon: 'link' },
   { id: 'data', label: 'Backup', icon: 'archive' },
-  { id: 'appearance', label: 'Appearance', icon: 'appearance' }
+  { id: 'appearance', label: 'Appearance', icon: 'appearance' },
+  { id: 'accessibility', label: 'Accessibility', icon: 'accessibility' }
 ]
 
-/** Settings: General (login, menu bar / tray), Appearance (theme, text size) and Accessibility. Changes apply at once. */
+/** Settings: General (login, menu bar / tray), Appearance (theme, text size) and Accessibility, each its own tab. Changes apply at once. */
 export function SettingsDialog({ settings, onClose }: { settings: Settings; onClose: () => void }) {
   const [login, setLogin] = useState<LoginSupport | null>(null)
   const [importing, setImporting] = useState<ImportPreview | null>(null)
@@ -121,41 +122,38 @@ export function SettingsDialog({ settings, onClose }: { settings: Settings; onCl
                 {tab === 'data' && <LessonsSection settings={settings} set={set} onImport={setImporting} />}
 
                 {tab === 'appearance' && (
-                  <>
-                    <section aria-label="Appearance">
-                      <Choice
-                        label="Theme"
-                        value={settings.theme}
-                        options={[
-                          ['system', 'System'],
-                          ['light', 'Light'],
-                          ['dark', 'Dark']
-                        ]}
-                        onChange={(v) => set({ theme: v })}
-                      />
-                      <Choice
-                        label="Text size"
-                        hint={`The whole window, terminals included. ${MOD}+ and ${MOD}− change it too.`}
-                        value={settings.textSize}
-                        options={[
-                          ['small', 'Small'],
-                          ['default', 'Default'],
-                          ['large', 'Large'],
-                          ['larger', 'Larger']
-                        ]}
-                        onChange={(v) => set({ textSize: v })}
-                      />
-                    </section>
-                    <section aria-labelledby="s-a11y">
-                      <h3 id="s-a11y">
-                        <Icon name="accessibility" size={15} />
-                        Accessibility
-                      </h3>
-                      <Toggle label="Reduce motion" hint="Gentle fades instead of slides and springs. Off follows your system." checked={settings.reduceMotion === 'on'} onChange={(v) => set({ reduceMotion: v ? 'on' : 'system' })} />
-                      <Toggle label="Increase contrast" hint="Stronger borders and secondary text. Off follows your system." checked={settings.contrast === 'more'} onChange={(v) => set({ contrast: v ? 'more' : 'system' })} />
-                      <Toggle label="Always show focus rings" hint="Also after a click, not only while using the keyboard." checked={settings.focusRings} onChange={(v) => set({ focusRings: v })} />
-                    </section>
-                  </>
+                  <section aria-label="Appearance">
+                    <Choice
+                      label="Theme"
+                      value={settings.theme}
+                      options={[
+                        ['system', 'System'],
+                        ['light', 'Light'],
+                        ['dark', 'Dark']
+                      ]}
+                      onChange={(v) => set({ theme: v })}
+                    />
+                    <Choice
+                      label="Text size"
+                      hint={`The whole window, terminals included. ${MOD}+ and ${MOD}− change it too.`}
+                      value={settings.textSize}
+                      options={[
+                        ['small', 'Small'],
+                        ['default', 'Default'],
+                        ['large', 'Large'],
+                        ['larger', 'Larger']
+                      ]}
+                      onChange={(v) => set({ textSize: v })}
+                    />
+                  </section>
+                )}
+
+                {tab === 'accessibility' && (
+                  <section aria-label="Accessibility">
+                    <Toggle label="Reduce motion" hint="Gentle fades instead of slides and springs. Off follows your system." checked={settings.reduceMotion === 'on'} onChange={(v) => set({ reduceMotion: v ? 'on' : 'system' })} />
+                    <Toggle label="Increase contrast" hint="Stronger borders and secondary text. Off follows your system." checked={settings.contrast === 'more'} onChange={(v) => set({ contrast: v ? 'more' : 'system' })} />
+                    <Toggle label="Always show focus rings" hint="Also after a click, not only while using the keyboard." checked={settings.focusRings} onChange={(v) => set({ focusRings: v })} />
+                  </section>
                 )}
               </div>
             </div>
