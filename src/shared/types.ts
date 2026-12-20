@@ -207,6 +207,57 @@ export interface SkillsView {
   local: LocalSkill[]
 }
 
+/** One text file attached to a team's or project's initial context. */
+export interface ContextFile {
+  name: string
+  content: string
+}
+
+/** What a team or project gives every new session: a standing preprompt and reference files. */
+export interface ContextSet {
+  prompt: string
+  /** Projects only: 'extend' adds to the team's set, 'replace' stands alone. */
+  mode: 'extend' | 'replace'
+  files: ContextFile[]
+}
+
+/** A set as kept and shown: where it applies, who wrote it, and whether it is in force. */
+export interface ContextEntry extends ContextSet {
+  /** 'team', or a repository key for a project. */
+  scope: string
+  id: string
+  author: string
+  updatedAt: string
+  /** 'proposed' waits for the team admin (a member's change on a team server). */
+  status: 'approved' | 'proposed'
+  decidedBy?: string
+  /** You wrote it. */
+  mine?: boolean
+}
+
+export interface TeamContextView {
+  teamId: string
+  teamName: string
+  personal: boolean
+  /** Sets are kept on a team server and shared; otherwise they stay on this computer. */
+  shared: boolean
+  /** May change the sets directly (the Personal team's owner, or a team server's admin). Others propose. */
+  admin: boolean
+  entries: ContextEntry[]
+  /** Projects (repository keys) you have sessions on with this team, plus those that already have a set. */
+  repos: string[]
+  error?: string
+}
+
+/** What a session of a team on a project will be given. */
+export interface ContextPreview {
+  /** The team it comes from (the one a new session on that repository would share with). */
+  team?: string
+  /** The INITIAL-CONTEXT.md text; empty when there is nothing. */
+  text: string
+  layers: { label: string; chars: number; files: { name: string; size: number }[] }[]
+}
+
 /** Where a search matched inside a session. */
 export interface SearchHit {
   id: string
@@ -543,6 +594,15 @@ export interface Api {
   shareSkill(teamId: string, dir: string): Promise<SkillsView>
   decideSkill(teamId: string, id: string, approve: boolean): Promise<SkillsView>
   removeSkill(teamId: string, id: string): Promise<SkillsView>
+  /** Every team's initial context (preprompt and files per team and project). */
+  contexts(): Promise<TeamContextView[]>
+  /** Saves a set for a team ('team') or a project (its repository key). A member of a team server proposes; the admin's applies at once. */
+  saveContext(teamId: string, scope: string, set: ContextSet): Promise<TeamContextView[]>
+  /** Removes a set (admin), or withdraws your own proposal. */
+  removeContext(teamId: string, id: string): Promise<TeamContextView[]>
+  decideContext(teamId: string, id: string, approve: boolean): Promise<TeamContextView[]>
+  /** What a new session of that team (or, with '', of the team that repository was last used with) on that repository (a repository key, or a folder on this computer) will receive. */
+  previewContext(teamId: string, repo: string): Promise<ContextPreview>
   /** Asks how to archive (keep or delete the branch, or cancel), then archives. True when archived. */
   askArchive(id: string): Promise<boolean>
   /** Shows the session's right-click menu. */

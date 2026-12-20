@@ -6,6 +6,7 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypt
 import pg from 'pg'
 import { mcp } from './mcp.mjs'
 import { normalizeRule, refusal, RepoRules, ruleSql } from './repos.mjs'
+import { ContextError, TEAM_SCOPE, contextInput, contextRow } from './context.mjs'
 
 const { DATABASE_URL, TEAM_TOKEN, PORT = '8787' } = process.env
 if (!DATABASE_URL || !TEAM_TOKEN) {
@@ -29,10 +30,10 @@ async function acceptRepo(key) {
   if (!(await repoRules.accepts(key))) throw new HttpError(403, refusal(key))
 }
 /** Drops rows of repositories the team no longer accepts (written before its admin listed them). */
-const acceptedOnly = async (rows, keyOf) => {
+const acceptedOnly = async (rows, keyOf, applies = () => true) => {
   const rules = await repoRules.list()
   if (!rules.length) return rows
-  const ok = await Promise.all(rows.map((r) => repoRules.accepts(keyOf(r))))
+  const ok = await Promise.all(rows.map((r) => (applies(r) ? repoRules.accepts(keyOf(r)) : true)))
   return rows.filter((_, i) => ok[i])
 }
 
@@ -230,6 +231,23 @@ async function approveTool(id, by) {
   }
 }
 
+/** Approving a set replaces the approved one of the same scope (the team, or one project), in one transaction. */
+async function approveContext(id, by) {
+  const c = await pool.connect()
+  try {
+    await c.query('begin')
+    const { rows } = await c.query("update initial_context set status = 'approved', decided_by = $2, decided_at = now() where id = $1 returning scope", [id, by])
+    if (!rows[0]) throw new HttpError(404, 'no such set')
+    await c.query("delete from initial_context where scope = $1 and status = 'approved' and id <> $2", [rows[0].scope, id])
+    await c.query('commit')
+  } catch (e) {
+    await c.query('rollback')
+    throw e
+  } finally {
+    c.release()
+  }
+}
+
 /** Approving a skill replaces the approved one of the same name, in one transaction. */
 async function approveSkill(id, by) {
   const c = await pool.connect()
@@ -268,6 +286,53 @@ const routes = {
     await pool.query('delete from repo_rules where pattern = $1', [str(pattern, 'pattern', 300)])
     repoRules.forget()
     return { rules: await repoRules.list() }
+  },
+
+  // Initial context: a preprompt and reference files for the team or one project, given to every new session. Members
+  // see the approved sets and their own proposals; the admin sees every proposal and decides.
+  'GET /v1/context': async (_req, _url, who) => {
+    const { rows } =
+      who.role === 'admin'
+        ? await pool.query('select * from initial_context order by scope, created_at limit 2000')
+        : await pool.query("select * from initial_context where status = 'approved' or author_id = $1 order by scope, created_at limit 2000", [ownerOf(who)])
+    return (await acceptedOnly(rows, (r) => (r.scope === TEAM_SCOPE ? 'any' : r.scope), (r) => r.scope !== TEAM_SCOPE)).map((r) => contextRow(r, ownerOf(who)))
+  },
+
+  // The admin's set is approved at once; a member's waits for the admin. One proposal per member and scope.
+  'POST /v1/context': async (req, _url, who) => {
+    let set
+    try {
+      set = contextInput(await body(req))
+    } catch (e) {
+      throw e instanceof ContextError ? new HttpError(400, e.message) : e
+    }
+    if (set.scope !== TEAM_SCOPE) await acceptRepo(set.scope)
+    const id = randomUUID()
+    await pool.query("delete from initial_context where scope = $1 and author_id = $2 and status = 'proposed'", [set.scope, ownerOf(who)])
+    await pool.query(
+      "insert into initial_context (id, scope, mode, prompt, files, author, author_id, status) values ($1, $2, $3, $4, $5, $6, $7, 'proposed')",
+      [id, set.scope, set.mode, set.prompt, JSON.stringify(set.files), who.name, ownerOf(who)]
+    )
+    if (who.role === 'admin') await approveContext(id, who.name)
+    return { id, status: who.role === 'admin' ? 'approved' : 'proposed' }
+  },
+
+  'POST /v1/context/decide': async (req, _url, who) => {
+    admin(who, 'approve initial context')
+    const { id, approve } = await body(req)
+    const cid = str(id, 'id', 64)
+    if (approve === true) await approveContext(cid, who.name)
+    else await pool.query("delete from initial_context where id = $1 and status = 'proposed'", [cid])
+    return { ok: true }
+  },
+
+  // The admin removes any set (it stops reaching new sessions at the next sync); a member can withdraw their proposal.
+  'POST /v1/context/remove': async (req, _url, who) => {
+    const { id } = await body(req)
+    const cid = str(id, 'id', 64)
+    if (who.role === 'admin') await pool.query('delete from initial_context where id = $1', [cid])
+    else await pool.query("delete from initial_context where id = $1 and status = 'proposed' and author_id = $2", [cid, ownerOf(who)])
+    return { ok: true }
   },
 
   // Team skills. Members see approved skills and their own proposals; the admin sees every proposal.

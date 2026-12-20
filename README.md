@@ -171,6 +171,12 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 - **Use it** puts the script in the project's `.agentdeck/bin` and a line in `.agentdeck/TOOLS.md`, which agents read first. No model, no upload; at most two ideas per project at a time.
 - **Share it with a team**: the admin approves it; notes then reach every teammate's sessions on that project. A command runs on a teammate's computer only after they read it and click **Trust**, pinned to that exact content (sha256): a new version needs trust again, and the admin can retire a tool everywhere at once.
 
+**Initial context**
+- A team and each of its projects can have a standing **preprompt** and a few **text files** (guidelines, architecture notes, conventions), written in Tools → Initial context. Every new session of that team or project starts by reading them, whichever agent it runs: Claude Code and Ollama through their system prompt, Codex and Gemini through their first message, all pointed to `.agentdeck/INITIAL-CONTEXT.md` (kept out of git). Your repository's own `CLAUDE.md`, `AGENTS.md` and `GEMINI.md` are never touched.
+- A project adds to its team's context, or replaces it. The editor shows exactly what a session will receive, and the new-session form says when it will start with initial context.
+- Limits: 20,000 characters of preprompt, 20 text files of up to 200 KB, 600 KB in all. Files are copied into AgentDeck as data and never run; binary files are refused.
+- On a team server it is shared: the admin's change reaches teammates' new sessions at once, a member's change is a proposal the admin approves. Personal and Supabase teams keep it on this computer.
+
 **Team skills**
 - Share an agent skill (a folder with a `SKILL.md`) from `~/.claude/skills` with a team. A member's share waits for the admin, who reads its files and approves it.
 - Approved skills reach every teammate's sessions as `.claude/skills/<name>` (kept out of git), listed in `.agentdeck/SKILLS.md` for other agents. Needs a team server: Supabase teams have no admin.
@@ -197,6 +203,7 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 - **Repositories stay in their team.** Once an admin lists a team's repositories, the server itself refuses every other one, so neither a wrong click, a misconfigured computer nor an agent over MCP can share a private repository with it. New repositories start Personal.
 - **Least privilege.** Per-member tokens (hashed on the server, revocable at once). Members post lessons and sessions only under their own name and can change only their own sessions; overwriting a lesson is admin-only.
 - **Team code runs only when you trust it.** A shared command needs the admin's approval, then your own Trust after reading it, pinned to its sha256; content that does not match its hash is refused, and the server rejects commands that download and run code.
+- **Initial context only with an admin's approval.** A shared preprompt steers every teammate's agent, so on a team server a member's change reaches nobody until the admin has read and approved it. Only a fixed sentence is put on the agent's command line, never the text itself; attached files are plain data, copied under checked names, never made executable or run.
 - **Skills only with an admin's approval.** On a team server, a member's skill reaches nobody until the admin has read and approved it; the server refuses file paths that leave the skill's folder.
 - **Signed, attested releases.** Release builds are signed when certificates are set, and every file has a Sigstore build-provenance attestation and a checksum ([how to verify](docs/RELEASING.md#verifying-a-download)).
 - **Lessons are notes, not orders.** Agents get every lesson quoted, with a header saying they never outrank you.
@@ -237,6 +244,7 @@ npm run dist           # unsigned, unpacked app for this OS in dist/
 | Agents, models, Ollama | `src/main/commands.ts`, `src/main/agents.ts` |
 | Updates (announce, install on your click) | `src/main/updates.ts` |
 | Team skills; backups versioned in git | `src/main/skills.ts`, `src/main/gitbackup.ts` |
+| Initial context (preprompt and files per team and project) | `src/shared/context.ts`, `src/main/initialcontext.ts`, `server/context.mjs`, `src/renderer/src/InitialContext.tsx` |
 | Releases (sign, attest, draft) | `.github/workflows/release.yml`, [docs/RELEASING.md](docs/RELEASING.md) |
 | Team tools: transcript reader, detectors, delivery, sharing and trust | `src/main/tools/`, `src/renderer/src/TeamTools.tsx` |
 | Linear: tickets, encrypted key, the agent's first message | `src/main/linear.ts`, `src/renderer/src/Linear.tsx` |

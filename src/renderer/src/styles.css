@@ -634,3 +634,13 @@ h2 > .icon, h3 > .icon { color: var(--muted); }
 .feed-item .row-main { display: grid; gap: 2px; min-width: 0; }
 .feed-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .feed-item.merged .icon, .feed-item.resolved .icon { color: var(--green); }
+
+/* Initial context (Tools). New class names only. */
+.ctx-team { padding: 4px 0 14px; border-bottom: 1px solid var(--line); margin-bottom: 10px; }
+.ctx-team:last-child { border-bottom: none; margin-bottom: 0; }
+.ctx-team h3 { display: flex; align-items: center; gap: 7px; font-size: 13px; margin: 6px 0 4px; }
+.ctx-editor { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.ctx-editor textarea { font: 12px ui-monospace, 'SF Mono', Menlo, monospace; resize: vertical; }
+.ctx-scope, .ctx-mode, .ctx-attach, .ctx-actions { flex-wrap: wrap; align-items: center; gap: 10px; }
+.ctx-preview pre, .ctx-read pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 11.5px ui-monospace, 'SF Mono', Menlo, monospace; max-height: 260px; overflow: auto; margin: 6px 0; }
+.ctx-note { display: flex; align-items: center; gap: 6px; margin: 6px 0 0; }

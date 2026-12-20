@@ -15,6 +15,7 @@ import { CONTEXT, WORKTREES, contextSlug, loadSessions, saveSessions } from './s
 import { Team } from './team'
 import { linkDir, shellArgs, unlinkDir, userShell, which } from './platform'
 import { PERSONAL, type Teams } from './team/registry'
+import type { InitialContext } from './initialcontext'
 
 const BACKLOG_LIMIT = 1_000_000 // characters of terminal output kept per session for replay
 const QUIET_MS = 2_500 // no output for this long while alive => "waiting"
@@ -67,6 +68,9 @@ export class SessionManager extends EventEmitter {
 
   /** Called when a repo's context folder is linked into a new worktree (to deliver its tools). */
   onContext?: (repoKey: string) => void
+
+  /** Initial context (preprompt and files) of teams and projects; delivered to every agent session when it starts. */
+  initial?: InitialContext
 
   constructor(readonly teams: Teams) {
     super()
@@ -205,6 +209,8 @@ export class SessionManager extends EventEmitter {
     linkDir(contextDir(teamId, key), join(worktree, '.agentdeck'))
     this.onContext?.(key)
     await this.refreshLearnings(teamId, key)
+    // The team's newest initial context, if its server can be reached (else the last copy is used).
+    await this.initial?.sync(team, 30_000).catch(() => undefined)
 
     const session: Session = {
       id,
@@ -228,6 +234,24 @@ export class SessionManager extends EventEmitter {
     await this.refreshBranch(id).catch(() => undefined)
     await this.spawn(session, false)
     return session
+  }
+
+  /**
+   * Writes the team's and project's initial context into the session's .agentdeck folder, as it is now (a restart
+   * picks up changes). Returns whether the session has any. Never blocks a start: a failure is logged.
+   */
+  private deliverInitial(s: Session): boolean {
+    if (!this.initial || s.agent === 'shell') return false
+    try {
+      const team = this.teams.get(s.teamId)
+      const link = join(s.worktree, '.agentdeck')
+      // Older sessions may link an older folder: write where this worktree really reads.
+      const dir = existsSync(link) ? realpathSync(link) : contextDir(team.id, s.repoKey)
+      return this.initial.deliver(team.id, team.name, s.repoKey, dir)
+    } catch (e) {
+      console.error('Initial context:', (e as Error).message)
+      return false
+    }
   }
 
   /** The branch and base for an existing branch name or pull request (#12 or its URL). */
@@ -367,7 +391,8 @@ export class SessionManager extends EventEmitter {
     }
     const prompt = this.firstPrompt.get(session.id)
     this.firstPrompt.delete(session.id)
-    const cmd = session.agent === 'shell' ? undefined : agentCommand(session.agent, bin, resume && !!session.ran, session.worktree, prompt, session.model)
+    const initial = this.deliverInitial(session)
+    const cmd = session.agent === 'shell' ? undefined : agentCommand(session.agent, bin, resume && !!session.ran, session.worktree, prompt, session.model, initial)
     session.ran = true
     // A login shell gives the agent the same PATH the user has in their terminal.
     const proc = pty.spawn(userShell(), shellArgs(cmd), {
