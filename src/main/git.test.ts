@@ -82,7 +82,8 @@ describe('changeStats', () => {
   })
 })
 
-describe('branches and worktrees', () => {
+// Every test runs several git commands; starting git is slow on Windows runners.
+describe('branches and worktrees', { timeout: 30_000 }, () => {
   /** A repo with one commit on main, pushed to a local bare origin. */
   function setup() {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'adk-wt-')))
