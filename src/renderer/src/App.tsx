@@ -1,3 +1,4 @@
+import { NextStep, PrChip } from './Branch'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AGENTS, type AgentId, type DiffResult, type LinearIssue, type Presence, type Session, type Settings, type TeamsView } from '../../shared/types'
 import { disposeTerminal, getTerminal, setTerminalTheme } from './terminals'
@@ -490,9 +491,11 @@ function SessionView({
               </a>
             )}
             <span className="mono branch">{session.branch}</span>
+            <PrChip session={session} />
             <span className="meta-rest">
               {' · '}
-              {AGENTS[session.agent].label} · {STATUS_LABEL[session.status]}
+              {AGENTS[session.agent].label}
+              {session.model ? ` (${session.model})` : ''} · {STATUS_LABEL[session.status]}
               {session.exitCode !== undefined && session.exitCode !== 0 && ` (${session.exitCode})`}
             </span>
           </div>
@@ -513,6 +516,7 @@ function SessionView({
           {onCloseSplit && <Act icon="close" label="Close split" onClick={onCloseSplit} />}
         </div>
       </header>
+      <NextStep session={session} onError={setError} />
       <SessionStats session={session} onError={setError} />
       {error && <div className="error" onClick={() => setError('')}>{error}</div>}
       <TerminalPane id={session.id} visible={tab === 'terminal'} />
@@ -587,7 +591,14 @@ function Changes({ session, onError }: { session: Session; onError: (m: string) 
           }}
         >
           <Icon name="upload" size={14} />
-          {opening ? 'Pushing…' : session.pr ? 'View pull request' : 'Open pull request'}
+          {opening
+            ? 'Pushing…'
+            : (() => {
+                const pr = session.branchState?.pr
+                if (!pr) return session.pr ? 'View pull request' : 'Open pull request'
+                if (pr.state === 'merged' || pr.state === 'closed') return `View #${pr.number}`
+                return session.branchState?.upstream?.ahead ? `Push to #${pr.number}` : `View #${pr.number}`
+              })()}
         </button>
         {note && <span className="muted">{note}</span>}
       </div>
@@ -640,14 +651,41 @@ function NewSession({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [installed, setInstalled] = useState<Record<AgentId, string | null> | null>(null)
+  const [favorite, setFavorite] = useState<AgentId | ''>('')
+  const [defaults, setDefaults] = useState<Settings['agentModels']>({})
+  const [model, setModel] = useState('')
+  const [models, setModels] = useState<string[]>([])
+  const [from, setFrom] = useState('')
 
   useEffect(() => {
-    void window.api.agents().then((a) => {
+    void Promise.all([window.api.agents(), window.api.settings()]).then(([a, { settings }]) => {
       setInstalled(a)
-      // Default to an agent that is actually installed.
-      setAgent((cur) => (a[cur] ? cur : (Object.keys(a) as AgentId[]).find((id) => a[id]) ?? cur))
+      setFavorite(settings.favoriteAgent)
+      setDefaults(settings.agentModels)
+      // The favorite agent first, then the last one used; always one that is installed.
+      setAgent((cur) => {
+        const want = settings.favoriteAgent || cur
+        return a[want] ? want : (Object.keys(a) as AgentId[]).find((id) => a[id]) ?? want
+      })
     })
   }, [])
+
+  // The models to offer, and the agent's default model.
+  useEffect(() => {
+    setModel(defaults[agent] ?? '')
+    setModels([])
+    if (agent === 'shell') return
+    void window.api.models(agent).then((m) => {
+      setModels(m)
+      if (agent === 'ollama') setModel((cur) => cur || m[0] || '')
+    })
+  }, [agent, defaults])
+
+  const saveDefaults = async (patch: Partial<Settings>) => {
+    const r = await window.api.setSettings(patch)
+    setFavorite(r.favoriteAgent)
+    setDefaults(r.agentModels)
+  }
 
   useEffect(() => {
     if (!repo) return
@@ -669,6 +707,8 @@ function NewSession({
         agent,
         title: title.trim() || (ticket ? `${ticket.identifier} ${ticket.title}` : ''),
         baseBranch: base,
+        ...(model.trim() && agent !== 'shell' && { model: model.trim() }),
+        ...(from.trim() && { from: from.trim() }),
         teamId: teamId || undefined,
         ...(ticket && { ticket: ticket.identifier, startTicket })
       })
@@ -714,27 +754,75 @@ function NewSession({
             </select>
           </>
         )}
-        <label>Branch from</label>
-        <select value={base} onChange={(e) => setBase(e.target.value)}>
-          {branches.map((b) => <option key={b}>{b}</option>)}
-        </select>
-        <label>Agent</label>
-        <div className="row">
-          {(Object.keys(AGENTS) as AgentId[]).map((a) => (
-            <button
-              type="button"
-              key={a}
-              className={agent === a ? 'on' : ''}
-              disabled={installed !== null && !installed[a]}
-              title={installed?.[a] ?? `${AGENTS[a].label} is not installed`}
-              onClick={() => setAgent(a)}
-            >
-              {AGENTS[a].label}
-              {installed !== null && !installed[a] && <span className="muted"> · not installed</span>}
-            </button>
-          ))}
+        <label htmlFor="ns-from">
+          Work on <span className="optional">optional · an existing branch or pull request (#12 or its link)</span>
+        </label>
+        <input id="ns-from" value={from} onChange={(e) => setFrom(e.target.value)} placeholder="New branch" list="ns-branches" />
+        <datalist id="ns-branches">
+          {branches.map((b) => <option key={b} value={b} />)}
+        </datalist>
+        {!from.trim() && (
+          <>
+            <label htmlFor="ns-base">Branch from</label>
+            <select id="ns-base" value={base} onChange={(e) => setBase(e.target.value)}>
+              {branches.map((b) => <option key={b}>{b}</option>)}
+            </select>
+          </>
+        )}
+        <label htmlFor="ns-agent">Agent</label>
+        <div className="row agent-row">
+          <select id="ns-agent" value={agent} onChange={(e) => setAgent(e.target.value as AgentId)}>
+            {(Object.keys(AGENTS) as AgentId[]).map((a) => (
+              <option key={a} value={a} disabled={installed !== null && !installed[a]}>
+                {AGENTS[a].label}
+                {favorite === a ? ' ★' : ''}
+                {installed !== null && !installed[a] ? ' (not installed)' : ''}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className={`fav ${favorite === agent ? 'on' : ''}`}
+            aria-pressed={favorite === agent}
+            title={favorite === agent ? 'Your default agent. Click to stop defaulting to it.' : 'Start new sessions with this agent'}
+            onClick={() => void saveDefaults({ favoriteAgent: favorite === agent ? '' : agent })}
+          >
+            {favorite === agent ? '★ Default' : '☆ Make default'}
+          </button>
         </div>
         {installed?.[agent] && agent !== 'shell' && <div className="muted mono">{installed[agent]}</div>}
+        {agent !== 'shell' && (
+          <>
+            <label htmlFor="ns-model">
+              Model <span className="optional">{agent === 'ollama' ? 'a model Ollama has pulled' : `optional · empty is ${AGENTS[agent].label}'s default`}</span>
+            </label>
+            <div className="row agent-row">
+              <input
+                id="ns-model"
+                value={model}
+                onChange={(e) => setModel(e.target.value)}
+                list="ns-models"
+                placeholder={agent === 'ollama' ? 'qwen3-coder' : agent === 'claude' ? 'Default (or opus, sonnet, a model id)' : 'Default (or a model name)'}
+                spellCheck={false}
+              />
+              <datalist id="ns-models">
+                {models.map((m) => <option key={m} value={m} />)}
+              </datalist>
+              <button
+                type="button"
+                className={`fav ${(defaults[agent] ?? '') === model.trim() && model.trim() ? 'on' : ''}`}
+                disabled={!!model.trim() && !/^[\w.:/@-]{1,100}$/.test(model.trim())}
+                title={`Use this model for new ${AGENTS[agent].label} sessions`}
+                onClick={() => void saveDefaults({ agentModels: { ...defaults, [agent]: model.trim() } })}
+              >
+                {(defaults[agent] ?? '') === model.trim() && model.trim() ? '★ Default' : '☆ Make default'}
+              </button>
+            </div>
+            {agent === 'ollama' && installed?.ollama && models.length === 0 && (
+              <div className="muted">Ollama is not running or has no models. Start it, then: <code>ollama pull qwen3-coder</code></div>
+            )}
+          </>
+        )}
         <label>From a Linear ticket</label>
         <TicketPicker
           picked={ticket}

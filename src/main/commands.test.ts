@@ -35,3 +35,31 @@ describe('agentCommand', () => {
     expect(agentCommand('gemini', "/Users/o'neil/my tools/gemini", false, cwd)).toContain('my tools')
   })
 })
+
+describe('models and local agents', async () => {
+  const { agentCommand: cmd, ollamaUrl, ollamaEnv, ollamaModels } = await import('./commands')
+  const { tmpdir } = await import('node:os')
+  const { quoteArg: q } = await import('./platform')
+  it('passes the model to every agent, quoted, and drops invalid names', () => {
+    expect(cmd('claude', '/bin/claude', false, tmpdir(), undefined, 'opus')).toContain(` --model ${q('opus')}`)
+    expect(cmd('codex', '/bin/codex', true, tmpdir(), undefined, 'gpt-5')).toContain(`resume --last --model ${q('gpt-5')}`)
+    expect(cmd('gemini', '/bin/gemini', false, tmpdir(), 'go', 'gemini-pro')).toContain(`--model ${q('gemini-pro')} --prompt-interactive`)
+    expect(cmd('ollama', '/bin/claude', false, tmpdir(), undefined, 'qwen3-coder:30b')).toContain('qwen3-coder:30b')
+    expect(cmd('claude', '/bin/claude', false, tmpdir(), undefined, 'x; rm -rf ~')).not.toContain('--model')
+  })
+  it('points Claude Code at Ollama', () => {
+    expect(ollamaUrl({})).toBe('http://127.0.0.1:11434')
+    expect(ollamaUrl({ OLLAMA_HOST: '0.0.0.0:11500' })).toBe('http://127.0.0.1:11500')
+    expect(ollamaUrl({ OLLAMA_HOST: 'https://gpu.local/' })).toBe('https://gpu.local')
+    expect(ollamaEnv({})).toEqual({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:11434', ANTHROPIC_AUTH_TOKEN: 'ollama', ANTHROPIC_API_KEY: '' })
+  })
+  it('lists Ollama models newest first, and none when it is down', async () => {
+    const ok = (async () =>
+      new Response(JSON.stringify({ models: [{ name: 'old:7b', modified_at: '2026-01-01' }, { name: 'qwen3-coder', modified_at: '2026-12-01' }, { name: 'bad name' }] }))) as unknown as typeof fetch
+    expect(await ollamaModels(ok, {})).toEqual(['qwen3-coder', 'old:7b'])
+    const down = (async () => {
+      throw new Error('ECONNREFUSED')
+    }) as unknown as typeof fetch
+    expect(await ollamaModels(down, {})).toEqual([])
+  })
+})

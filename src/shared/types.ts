@@ -1,11 +1,19 @@
-export type AgentId = 'claude' | 'codex' | 'gemini' | 'shell'
+export type AgentId = 'claude' | 'codex' | 'gemini' | 'ollama' | 'shell'
 
 export const AGENTS: Record<AgentId, { label: string; command: string }> = {
   claude: { label: 'Claude Code', command: 'claude' },
   codex: { label: 'Codex', command: 'codex' },
   gemini: { label: 'Gemini CLI', command: 'gemini' },
+  // A local model from Ollama, driven by Claude Code's agent loop (Ollama speaks the Anthropic API).
+  ollama: { label: 'Ollama (local)', command: 'claude' },
   shell: { label: 'Shell', command: '' }
 }
+
+/** Agents whose conversations are Claude Code transcripts (metrics, search, handoff and tools read them). */
+export const usesClaude = (a: AgentId): boolean => a === 'claude' || a === 'ollama'
+
+/** A model name an agent CLI accepts: opus, gpt-5-codex, qwen3-coder:30b, hf.co/org/model:Q4_K_M. */
+export const MODEL_NAME = /^[\w.:/@-]{1,100}$/
 
 /** running: output in the last few seconds; waiting: alive but quiet (probably needs you); exited: process ended. */
 export type SessionStatus = 'running' | 'waiting' | 'exited'
@@ -31,12 +39,49 @@ export interface Session {
   statusSince?: number
   /** Time spent in each state so far (ms), not counting the current stretch since statusSince. */
   timing?: SessionTiming
-  /** Its pull request, once opened from AgentDeck. */
+  /** Its pull request's URL, once there is one (opened from AgentDeck or found on GitHub). */
   pr?: string
+  /** Its branch's upstream and pull request, as last read (see branch.ts). */
+  branchState?: BranchState
   /** How many times its conversation was handed off to a fresh one. */
   handoffs?: number
   /** The Linear ticket this session works on. */
   ticket?: { identifier: string; title: string; url: string }
+  /** The model the agent runs (empty: the agent's own default). */
+  model?: string
+}
+
+export type PrChecks = 'pass' | 'fail' | 'pending' | 'none'
+
+export interface PrInfo {
+  number: number
+  url: string
+  title: string
+  state: 'open' | 'draft' | 'merged' | 'closed'
+  head: string
+  base: string
+  checks: PrChecks
+  review: 'approved' | 'changes' | 'required' | null
+  conflicts: boolean
+}
+
+export interface BranchState {
+  /** Commits ahead of / behind the branch on origin; null when it was never pushed. */
+  upstream: { ahead: number; behind: number } | null
+  pr: PrInfo | null
+  /** The step that fits now (push, fix checks, …), or null. */
+  next: SessionNext | null
+  checkedAt: number
+  /** Why the pull request could not be read (gh missing, signed out), if so. */
+  note?: string
+}
+
+export interface SessionNext {
+  kind: 'push' | 'open-pr' | 'checks' | 'conflicts' | 'review' | 'merged' | 'closed'
+  label: string
+  hint: string
+  /** For the agent, when the step is its to do. */
+  prompt?: string
 }
 
 export interface SessionTiming {
@@ -218,6 +263,10 @@ export interface NewSessionInput {
   ticket?: string
   /** With a ticket: move it to In Progress in Linear. */
   startTicket?: boolean
+  /** Work on an existing branch or pull request (a branch name, #12, or its URL) instead of a new branch. */
+  from?: string
+  /** The model to run (empty: the agent's default; required for Ollama). */
+  model?: string
 }
 
 export interface DiffResult {
@@ -253,6 +302,10 @@ export interface Settings {
   backupDir: string
   /** How many scheduled backups to keep; older ones are deleted. */
   backupKeep: number
+  /** The agent New session starts with ('' : the last one used). */
+  favoriteAgent: AgentId | ''
+  /** Each agent's default model ('' or missing: the agent's own default). */
+  agentModels: Partial<Record<AgentId, string>>
   /** When the backup folder is a git repository: commit one file and push it, instead of dated copies. */
   backupGit: boolean
 }
@@ -273,7 +326,9 @@ export const DEFAULT_SETTINGS: Settings = {
   backupSchedule: 'off',
   backupDir: '',
   backupKeep: 30,
-  backupGit: true
+  backupGit: true,
+  favoriteAgent: '',
+  agentModels: {}
 }
 
 /** What the platform allows for "open at login" (not from a development build on macOS or Linux). */
@@ -354,6 +409,8 @@ export interface Api {
   listSessions(): Promise<Session[]>
   /** Absolute path of each agent's CLI, or null when it is not installed. */
   agents(): Promise<Record<AgentId, string | null>>
+  /** Models to offer for an agent: Claude's aliases, Ollama's installed models (empty for the others: type one). */
+  models(agent: AgentId): Promise<string[]>
   createSession(input: NewSessionInput): Promise<Session>
   pickRepo(): Promise<string | null>
   listBranches(repo: string): Promise<string[]>
@@ -382,6 +439,10 @@ export interface Api {
   searchSessions(query: string): Promise<SearchHit[]>
   /** Pushes the branch and opens a pull request (or GitHub's compare page). Returns its URL. */
   openPr(id: string): Promise<{ url: string; how: 'created' | 'exists' | 'compare' }>
+  /** Reads the session's upstream and pull request now. */
+  refreshBranch(id: string): Promise<BranchState>
+  /** Does the step its branch state calls for (push, ask the agent, archive, open the pull request). */
+  runNext(id: string): Promise<'done' | 'archived' | 'none'>
   /** Ends the agent's conversation and starts a fresh one here, briefed on the work so far. */
   handoff(id: string): Promise<void>
   /** A new name; the branch keeps its own. */

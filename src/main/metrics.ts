@@ -1,5 +1,5 @@
 import { closeSync, fstatSync, openSync, readFileSync } from 'node:fs'
-import type { Session, SessionMetrics } from '../shared/types'
+import { usesClaude, type Session, type SessionMetrics } from '../shared/types'
 import { claudeFiles, codexFiles } from './tools/reader'
 
 /**
@@ -125,10 +125,10 @@ function add(a: Usage, b: Usage): Usage {
 }
 
 export function sessionMetrics(s: Session): SessionMetrics | null {
-  if (s.agent !== 'claude' && s.agent !== 'codex') return null
+  if (!usesClaude(s.agent) && s.agent !== 'codex') return null
   const files =
-    s.agent === 'claude' ? claudeFiles(s.worktree) : (codexFiles([s.worktree], s.createdAt - 60_000).get(s.worktree) ?? [])
-  const parse = s.agent === 'claude' ? parseClaudeUsage : parseCodexUsage
+    usesClaude(s.agent) ? claudeFiles(s.worktree) : (codexFiles([s.worktree], s.createdAt - 60_000).get(s.worktree) ?? [])
+  const parse = usesClaude(s.agent) ? parseClaudeUsage : parseCodexUsage
   const sorted = files
     .map((f) => ({ f, at: mtime(f) }))
     .sort((a, b) => a.at - b.at)
@@ -210,8 +210,8 @@ export function codexRecap(content: string): Recap {
 
 /** The latest conversation's recap for a session, or null when its agent keeps no transcript. */
 export function sessionRecap(s: Session): Recap | null {
-  if (s.agent !== 'claude' && s.agent !== 'codex') return null
-  const files = s.agent === 'claude' ? claudeFiles(s.worktree) : (codexFiles([s.worktree], s.createdAt - 60_000).get(s.worktree) ?? [])
+  if (!usesClaude(s.agent) && s.agent !== 'codex') return null
+  const files = usesClaude(s.agent) ? claudeFiles(s.worktree) : (codexFiles([s.worktree], s.createdAt - 60_000).get(s.worktree) ?? [])
   const latest = files.map((f) => ({ f, at: mtime(f) })).sort((a, b) => b.at - a.at)[0]?.f
   if (!latest) return { asks: [], lastReport: '' }
   let content = ''
@@ -220,7 +220,7 @@ export function sessionRecap(s: Session): Recap | null {
   } catch {
     return { asks: [], lastReport: '' }
   }
-  return s.agent === 'claude' ? claudeRecap(content) : codexRecap(content)
+  return usesClaude(s.agent) ? claudeRecap(content) : codexRecap(content)
 }
 
 /**

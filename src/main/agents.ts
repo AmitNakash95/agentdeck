@@ -60,6 +60,14 @@ const cache = new Map<AgentId, string | null>()
 /** Absolute path of the agent's CLI, or null when it is not installed. */
 export async function resolveAgent(agent: AgentId): Promise<string | null> {
   if (agent === 'shell') return userShell()
+  if (agent === 'ollama') {
+    // Claude Code runs the agent loop; Ollama must be installed to serve the model.
+    if (cache.has(agent)) return cache.get(agent)!
+    const ollama = ((await which('ollama')) ?? fallbacks('ollama').find(executable)) || (process.platform === 'darwin' && executable('/Applications/Ollama.app/Contents/Resources/ollama') ? 'app' : null)
+    const found = ollama ? await resolveAgent('claude') : null
+    cache.set(agent, found)
+    return found
+  }
   if (cache.has(agent)) return cache.get(agent)!
   const command = AGENTS[agent].command
   let found: string | null = null
@@ -82,5 +90,6 @@ export const INSTALL_HINT: Record<AgentId, string> = {
   claude: 'npm install -g @anthropic-ai/claude-code',
   codex: 'npm install -g @openai/codex',
   gemini: 'npm install -g @google/gemini-cli',
+  ollama: 'Install Ollama from https://ollama.com and Claude Code (npm install -g @anthropic-ai/claude-code), then: ollama pull qwen3-coder',
   shell: ''
 }

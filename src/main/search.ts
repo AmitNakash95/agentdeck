@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import type { Session, SearchHit } from '../shared/types'
+import { usesClaude, type Session, type SearchHit } from '../shared/types'
 import { claudeFiles, codexFiles } from './tools/reader'
 import { claudeRecap, codexRecap } from './metrics'
 
@@ -51,10 +51,10 @@ export function searchSessions(sessions: Session[], query: string, backlog: (id:
       const i = text.toLowerCase().indexOf(q)
       if (i >= 0) found.push({ who, text: snippet(text, i, q.length) })
     }
-    if (s.agent === 'claude' || s.agent === 'codex') {
-      const files = s.agent === 'claude' ? claudeFiles(s.worktree) : (codexFiles([s.worktree], s.createdAt - 60_000).get(s.worktree) ?? [])
+    if (usesClaude(s.agent) || s.agent === 'codex') {
+      const files = usesClaude(s.agent) ? claudeFiles(s.worktree) : (codexFiles([s.worktree], s.createdAt - 60_000).get(s.worktree) ?? [])
       // Newest messages first: they are usually what you are looking for.
-      for (const f of files) for (const m of [...said(f, s.agent)].reverse()) look(m.who, m.text)
+      for (const f of files) for (const m of [...said(f, usesClaude(s.agent) ? 'claude' : 'codex')].reverse()) look(m.who, m.text)
     }
     if (found.length < 3) look('terminal', backlog(s.id).replace(ANSI, ''))
     if (found.length) hits.push({ id: s.id, matches: found })

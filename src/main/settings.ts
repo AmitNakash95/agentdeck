@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { DEFAULT_SETTINGS, type Settings } from '../shared/types'
+import { AGENTS, DEFAULT_SETTINGS, MODEL_NAME, type AgentId, type Settings } from '../shared/types'
 import { HOME } from './store'
 
 const FILE = join(HOME, 'settings.json')
@@ -41,6 +41,12 @@ export function sanitize(raw: unknown): Settings {
     backupSchedule: pick(r.backupSchedule, ['off', 'daily', 'weekly'] as const, d.backupSchedule),
     backupDir: typeof r.backupDir === 'string' ? r.backupDir.slice(0, 1024) : d.backupDir,
     backupGit: typeof r.backupGit === 'boolean' ? r.backupGit : d.backupGit,
+    favoriteAgent: pick(r.favoriteAgent, ['', ...(Object.keys(AGENTS) as AgentId[])] as const, d.favoriteAgent),
+    agentModels: Object.fromEntries(
+      Object.entries(typeof r.agentModels === 'object' && r.agentModels ? r.agentModels : {}).filter(
+        ([k, v]) => k in AGENTS && typeof v === 'string' && MODEL_NAME.test(v)
+      )
+    ) as Settings['agentModels'],
     backupKeep: typeof r.backupKeep === 'number' && Number.isInteger(r.backupKeep) && r.backupKeep >= 1 && r.backupKeep <= 1000 ? r.backupKeep : d.backupKeep
   }
 }

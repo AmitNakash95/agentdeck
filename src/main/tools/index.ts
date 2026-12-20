@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
-import type { Session, TeamTool, ToolDraft, ToolImportChoice, ToolImportReview, ToolsView, ToolSuggestion } from '../../shared/types'
+import { usesClaude, type Session, type TeamTool, type ToolDraft, type ToolImportChoice, type ToolImportReview, type ToolsView, type ToolSuggestion } from '../../shared/types'
 import { TOOL_NAME } from '../../shared/lessons'
 import { CONTEXT, HOME, contextSlug } from '../store'
 import { detect, type SessionLog } from './detect'
@@ -81,7 +81,7 @@ export class ToolFinder {
   /** Reads the transcripts of every session AgentDeck started (archived ones too) and finds the patterns. */
   scan(): ToolsView {
     for (const s of this.sessions())
-      if (s.agent === 'claude' || s.agent === 'codex')
+      if (usesClaude(s.agent) || s.agent === 'codex')
         this.state.known[s.id] = { worktree: s.worktree, title: s.title, agent: s.agent, repoKey: s.repoKey, createdAt: s.createdAt }
     const ids = Object.keys(this.state.known).sort((a, b) => this.state.known[b].createdAt - this.state.known[a].createdAt)
     for (const id of ids.slice(KNOWN_LIMIT)) delete this.state.known[id]
@@ -94,8 +94,8 @@ export class ToolFinder {
     )
     const logs: SessionLog[] = []
     for (const [sessionId, k] of known) {
-      const files = k.agent === 'claude' ? claudeFiles(k.worktree) : (codex.get(k.worktree) ?? [])
-      const steps = files.flatMap((f) => readSteps(f, k.worktree, k.agent as 'claude' | 'codex')).sort((a, b) => a.at - b.at)
+      const files = usesClaude(k.agent) ? claudeFiles(k.worktree) : (codex.get(k.worktree) ?? [])
+      const steps = files.flatMap((f) => readSteps(f, k.worktree, usesClaude(k.agent) ? 'claude' : 'codex')).sort((a, b) => a.at - b.at)
       if (steps.length) logs.push({ sessionId, title: k.title, agent: k.agent, repoKey: k.repoKey, steps })
     }
     const skip = new Set([...this.state.dismissed, ...this.state.accepted.map((t) => t.id)])

@@ -1,7 +1,7 @@
 import { readdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import type { AgentId } from '../shared/types'
+import { MODEL_NAME, type AgentId } from '../shared/types'
 import { invoke, quoteArg } from './platform'
 
 /**
@@ -20,17 +20,50 @@ export function hasClaudeConversation(cwd: string): boolean {
 }
 
 /** The command line for an agent. `resume` continues the agent's last conversation where there is one. */
-export function agentCommand(agent: AgentId, bin: string, resume: boolean, cwd: string, prompt?: string): string {
+/** Where Ollama listens: OLLAMA_HOST, else localhost:11434. */
+export function ollamaUrl(env: NodeJS.ProcessEnv = process.env): string {
+  const h = (env.OLLAMA_HOST || '').trim()
+  if (!h) return 'http://127.0.0.1:11434'
+  const url = /^https?:\/\//.test(h) ? h : `http://${h}`
+  return url.replace(/\/+$/, '').replace(/^(https?:\/\/)0\.0\.0\.0/, '$1127.0.0.1')
+}
+
+/** Environment that points Claude Code at Ollama's Anthropic-compatible API instead of Anthropic's. */
+export function ollamaEnv(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  return { ANTHROPIC_BASE_URL: ollamaUrl(env), ANTHROPIC_AUTH_TOKEN: 'ollama', ANTHROPIC_API_KEY: '' }
+}
+
+/** Claude Code's model aliases (any full model id works too). */
+export const CLAUDE_MODELS = ['opus', 'sonnet', 'haiku', 'opusplan']
+
+/** Models Ollama has installed, newest first; empty when it is not running. */
+export async function ollamaModels(fetchFn: typeof fetch = fetch, env: NodeJS.ProcessEnv = process.env): Promise<string[]> {
+  try {
+    const r = await fetchFn(`${ollamaUrl(env)}/api/tags`, { signal: AbortSignal.timeout(3000) })
+    if (!r.ok) return []
+    const body = (await r.json()) as { models?: { name?: string; modified_at?: string }[] }
+    return (body.models ?? [])
+      .filter((x) => typeof x.name === 'string' && MODEL_NAME.test(x.name))
+      .sort((a, b) => String(b.modified_at).localeCompare(String(a.modified_at)))
+      .map((x) => x.name!)
+  } catch {
+    return []
+  }
+}
+
+export function agentCommand(agent: AgentId, bin: string, resume: boolean, cwd: string, prompt?: string, model?: string): string {
   const base = invoke(bin)
+  // A model the agent runs; checked by MODEL_NAME and quoted anyway.
+  const m = model && MODEL_NAME.test(model) ? ` --model ${quoteArg(model)}` : ''
   // A first message (a Linear ticket) goes only to a new conversation, quoted for the shell.
   const first = prompt && !resume ? ` ${quoteArg(prompt)}` : ''
-  if (agent === 'claude') {
+  if (agent === 'claude' || agent === 'ollama') {
     const hint =
-      'Lessons from earlier sessions on this repo are in .agentdeck/LEARNINGS.md, tools made for it (if any) in .agentdeck/TOOLS.md, and team skills (if any) in .agentdeck/SKILLS.md. Read them before you start.'
+      'Lessons from earlier sessions on this repo are in .agentdeck/LEARNINGS.md, tools made for it (if any) in .agentdeck/TOOLS.md, and team skills (if any) in .agentdeck/SKILLS.md. Read them before you start. The branch and pull request of this session, and what to do with them, are in .agentdeck-session.md.'
     const cont = resume && hasClaudeConversation(cwd) ? ' --continue' : ''
-    return `${base}${cont} --append-system-prompt ${JSON.stringify(hint)}${first}`
+    return `${base}${cont}${m} --append-system-prompt ${JSON.stringify(hint)}${first}`
   }
-  if (agent === 'codex' && resume) return `${base} resume --last`
-  if (agent === 'gemini' && first) return `${base} --prompt-interactive${first}`
-  return `${base}${first}`
+  if (agent === 'codex' && resume) return `${base} resume --last${m}`
+  if (agent === 'gemini' && first) return `${base}${m} --prompt-interactive${first}`
+  return `${base}${m}${first}`
 }

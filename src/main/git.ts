@@ -27,6 +27,38 @@ export async function addWorktree(repo: string, path: string, branch: string, ba
   await git(repo, ['worktree', 'add', '-b', branch, path, base])
 }
 
+/** A branch name git accepts and that cannot be read as an option. */
+export const BRANCH_NAME = /^(?!-)(?!.*\.\.)(?!.*\/\/)(?!.*@\{)[\w./-]{1,200}(?<![./])$/
+
+/**
+ * A worktree on a branch that already exists: the local one, or origin's (tracked). git refuses a branch that is
+ * checked out in another folder; that message is made plain.
+ */
+export async function addExistingWorktree(repo: string, path: string, branch: string): Promise<void> {
+  const local = await git(repo, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`]).then(() => true, () => false)
+  try {
+    if (local) {
+      await git(repo, ['worktree', 'add', path, branch])
+      return
+    }
+    await git(repo, ['fetch', 'origin', `+refs/heads/${branch}:refs/remotes/origin/${branch}`]).catch(() => {
+      throw new Error(`No branch ${branch} here or on origin.`)
+    })
+    await git(repo, ['worktree', 'add', '--track', '-b', branch, path, `origin/${branch}`])
+  } catch (e) {
+    const m = /is already (?:checked out|used by worktree) at '([^']+)'/.exec((e as Error).message)
+    if (m) throw new Error(`${branch} is checked out in ${m[1]}. Switch that folder to another branch first.`)
+    throw e
+  }
+}
+
+/** The ref to compare against for a base branch: the local one when it exists, else origin's. */
+export async function baseRef(repo: string, name: string): Promise<string> {
+  if (await git(repo, ['rev-parse', '--verify', '--quiet', `refs/heads/${name}`]).then(() => true, () => false)) return name
+  await git(repo, ['fetch', 'origin', `+refs/heads/${name}:refs/remotes/origin/${name}`]).catch(() => undefined)
+  return (await git(repo, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${name}`]).then(() => true, () => false)) ? `origin/${name}` : name
+}
+
 export async function removeWorktree(repo: string, path: string, branch: string, deleteBranch: boolean): Promise<void> {
   // Windows can hold files open for a moment after a process exits: retry, then clean up whatever is left.
   for (let attempt = 0; attempt < 5; attempt++) {

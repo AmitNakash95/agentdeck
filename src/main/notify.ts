@@ -1,6 +1,6 @@
-import type { AppCommand, Learning, Presence, Session, Settings } from '../shared/types'
+import type { AppCommand, BranchState, Learning, Presence, Session, Settings } from '../shared/types'
 
-export type NoteKind = 'waiting' | 'done' | 'team' | 'lesson' | 'tool'
+export type NoteKind = 'waiting' | 'done' | 'team' | 'lesson' | 'tool' | 'pr'
 
 export interface Note {
   kind: NoteKind
@@ -16,7 +16,8 @@ export const NOTE_SETTING: Record<NoteKind, keyof Settings> = {
   done: 'notifyDone',
   team: 'notifyTeam',
   lesson: 'notifyLessons',
-  tool: 'notifyTools'
+  tool: 'notifyTools',
+  pr: 'notifyDone'
 }
 
 /** New team-tool suggestions, folded into one note. */
@@ -29,6 +30,20 @@ export function toolNote(fresh: { title: string; repoName: string }[]): Note | n
 
 const project = (repoKey: string) => repoKey.split('/').pop() ?? repoKey
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
+
+/** A pull request of a session changed in a way that needs you: merged, checks failed, conflicts, changes requested. */
+export function prNote(s: Session, prev: BranchState | undefined, now: BranchState): Note | null {
+  const p = now.pr
+  if (!p || !prev) return null // the first read is a baseline, not news
+  const was = prev.pr
+  const open = { type: 'open-session', id: s.id } as const
+  if (p.state === 'merged' && was?.state !== 'merged') return { kind: 'pr', title: `#${p.number} merged`, body: `${clip(p.title, 80)} · archive the session when you like.`, command: open }
+  if (p.checks === 'fail' && was?.checks !== 'fail') return { kind: 'pr', title: `Checks failed on #${p.number}`, body: `${s.title} · the agent can fix them.`, command: open }
+  if (p.conflicts && !was?.conflicts) return { kind: 'pr', title: `#${p.number} has conflicts`, body: `${s.title} · with ${p.base}.`, command: open }
+  if (p.review === 'changes' && was?.review !== 'changes') return { kind: 'pr', title: `Changes requested on #${p.number}`, body: s.title, command: open }
+  if (p.review === 'approved' && was?.review !== 'approved') return { kind: 'pr', title: `#${p.number} approved`, body: s.title, command: open }
+  return null
+}
 
 /** A session of yours needs you or has ended. */
 export function sessionNote(s: Session, why: 'waiting' | 'exited'): Note {

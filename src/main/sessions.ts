@@ -3,13 +3,14 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, realpathSync } from
 import { basename, delimiter, join } from 'node:path'
 import { EventEmitter } from 'node:events'
 import * as pty from 'node-pty'
-import { AGENTS, type Insights, type NewSessionInput, type Session } from '../shared/types'
+import { AGENTS, MODEL_NAME, type BranchState, type Insights, type NewSessionInput, type Session } from '../shared/types'
+import { SESSION_FILE, findPr, nextStep, prNumber, sessionContext, upstreamOf } from './branch'
 import * as g from './git'
 import { handoffPrompt, sessionRecap } from './metrics'
 import { INSTALL_HINT, resolveAgent } from './agents'
 import { CONTEXT, WORKTREES, contextSlug, loadSessions, saveSessions } from './store'
 import { Team } from './team'
-import { linkDir, shellArgs, unlinkDir, userShell } from './platform'
+import { linkDir, shellArgs, unlinkDir, userShell, which } from './platform'
 import type { Teams } from './team/registry'
 
 const BACKLOG_LIMIT = 1_000_000 // characters of terminal output kept per session for replay
@@ -37,7 +38,7 @@ function contextDir(teamId: string, repoKey: string): string {
 
 
 export { agentCommand, hasClaudeConversation } from './commands'
-import { agentCommand } from './commands'
+import { agentCommand, ollamaEnv, ollamaModels } from './commands'
 
 export class SessionManager extends EventEmitter {
   private sessions: Session[] = loadSessions()
@@ -46,6 +47,10 @@ export class SessionManager extends EventEmitter {
   private notes = new Map<string, string>()
   private timer = setInterval(() => this.tick(), 1000)
   private teamTimer = setInterval(() => void this.syncTeam(), 15_000)
+  // Branches and pull requests change outside AgentDeck (CI, reviewers, merges): read them every two minutes.
+  private branchTimer = setInterval(() => void this.refreshBranches(), 120_000)
+  private branchFirst = setTimeout(() => void this.refreshBranches(), 5_000)
+  private gh: Promise<string | null> | undefined
 
   /** Called when a repo's context folder is linked into a new worktree (to deliver its tools). */
   onContext?: (repoKey: string) => void
@@ -143,13 +148,33 @@ export class SessionManager extends EventEmitter {
 
   async create(input: NewSessionInput, from?: { prompt: string; ticket: NonNullable<Session['ticket']> }): Promise<Session> {
     const repo = await g.repoRoot(input.repo)
+    let model = input.model?.trim() || ''
+    if (model && !MODEL_NAME.test(model)) throw new Error(`"${model}" is not a model name.`)
+    if (input.agent === 'ollama' && !model) {
+      // A local model is required: take the newest one Ollama has.
+      model = (await ollamaModels())[0] ?? ''
+      if (!model) throw new Error('Ollama has no models, or is not running. Start it and pull one, e.g. `ollama pull qwen3-coder`.')
+    }
     const baseBranch = input.baseBranch || (await g.currentBranch(repo))
     const id = randomBytes(4).toString('hex')
-    const title = input.title.trim().slice(0, 120)
-    const name = `${slug(title) || 'session'}-${id}`
-    const branch = `agent/${name}`
+    let title = input.title.trim().slice(0, 120)
+    let branch: string
+    let base = baseBranch
+    let existing = false
+    if (input.from?.trim()) {
+      // An existing branch or pull request: work on it as it is, and push to it.
+      const target = await this.resolveFrom(repo, input.from.trim(), baseBranch)
+      branch = target.branch
+      base = target.base
+      title ||= target.title
+      existing = true
+    }
+    const name = `${slug(title || (existing ? branch! : '')) || 'session'}-${id}`
+    branch ??= `agent/${name}`
     const worktree = join(WORKTREES, slug(basename(repo)), name)
-    await g.addWorktree(repo, worktree, branch, baseBranch)
+    if (existing) await g.addExistingWorktree(repo, worktree, branch)
+    else await g.addWorktree(repo, worktree, branch, baseBranch)
+    await g.excludeInRepo(repo, `/${SESSION_FILE}`)
 
     // Link the shared context folder into the worktree and keep it out of git.
     const key = await g.repoKey(repo)
@@ -167,19 +192,113 @@ export class SessionManager extends EventEmitter {
       agent: input.agent,
       repo,
       branch,
-      baseBranch,
+      baseBranch: base,
       repoKey: key,
       teamId,
       worktree,
       createdAt: Date.now(),
       status: 'running',
+      ...(model && { model }),
       ...(from && { ticket: from.ticket })
     }
     if (from) this.firstPrompt.set(id, from.prompt)
     this.sessions.unshift(session)
     this.changed()
+    await this.refreshBranch(id).catch(() => undefined)
     await this.spawn(session, false)
     return session
+  }
+
+  /** The branch and base for an existing branch name or pull request (#12 or its URL). */
+  private async resolveFrom(repo: string, ref: string, fallbackBase: string): Promise<{ branch: string; base: string; title: string }> {
+    const n = prNumber(ref)
+    if (n !== null) {
+      const gh = await this.ghPath()
+      if (!gh) throw new Error('Install the GitHub CLI (gh) and sign in (gh auth login) to start from a pull request.')
+      const pr = await findPr(repo, gh, n)
+      if (!pr) throw new Error(`No pull request #${n} in this repository.`)
+      if (pr.state === 'merged' || pr.state === 'closed') throw new Error(`#${n} is ${pr.state}. Start from ${pr.base} instead.`)
+      return { branch: pr.head, base: await g.baseRef(repo, pr.base), title: pr.title }
+    }
+    const branch = ref.replace(/^origin\//, '').replace(/^refs\/heads\//, '')
+    if (!g.BRANCH_NAME.test(branch)) throw new Error(`"${ref}" is not a branch name or pull request.`)
+    return { branch, base: fallbackBase, title: '' }
+  }
+
+  private ghPath(): Promise<string | null> {
+    this.gh ??= which('gh').catch(() => null)
+    return this.gh
+  }
+
+  /**
+   * Reads the session's upstream and pull request, keeps them on the session, follows the pull request's base, and
+   * tells the agent in .agentdeck-session.md. Emits 'branch' with the old and new state for notifications.
+   */
+  async refreshBranch(id: string): Promise<BranchState> {
+    const s = this.get(id)
+    if (!existsSync(s.worktree)) return s.branchState ?? { upstream: null, pr: null, next: null, checkedAt: Date.now() }
+    const upstream = await upstreamOf(s.worktree)
+    const gh = await this.ghPath()
+    let pr = s.branchState?.pr ?? null
+    let note: string | undefined
+    if (!gh) note = 'Install the GitHub CLI (gh) and sign in to see this branch’s pull request.'
+    else if (upstream || pr || s.pr) {
+      // Never pushed and no PR known: there is nothing on GitHub to ask about.
+      try {
+        const found = await findPr(s.worktree, gh, s.branch)
+        pr = found && found.head === s.branch ? found : null
+      } catch (e) {
+        note = `Could not read the pull request: ${(e as Error).message}`
+      }
+    }
+    if (pr && (pr.state === 'open' || pr.state === 'draft') && pr.base !== s.baseBranch.replace(/^origin\//, '')) {
+      // The pull request decides what the branch merges into (diffs, handoffs and the agent follow it).
+      s.baseBranch = await g.baseRef(s.repo, pr.base)
+    }
+    const ahead = Number((await g.git(s.worktree, ['rev-list', '--count', `${s.baseBranch}..HEAD`]).catch(() => '0')).trim()) || 0
+    const prev = s.branchState
+    const state: BranchState = { upstream, pr, next: null, checkedAt: Date.now(), ...(note ? { note } : {}) }
+    state.next = nextStep(s, state, ahead)
+    s.branchState = state
+    if (pr) s.pr = pr.url
+    const file = join(s.worktree, SESSION_FILE)
+    const text = sessionContext(s, state)
+    if ((existsSync(file) ? readFileSync(file, 'utf8') : '') !== text) writeFileSync(file, text)
+    const same = (a?: BranchState) => JSON.stringify({ ...a, checkedAt: 0 }) === JSON.stringify({ ...state, checkedAt: 0 })
+    if (!same(prev)) {
+      this.emit('branch', s, prev, state)
+      this.changed()
+    }
+    return state
+  }
+
+  async refreshBranches(): Promise<void> {
+    for (const s of [...this.sessions]) await this.refreshBranch(s.id).catch(() => undefined)
+  }
+
+  /**
+   * Gives the agent a task (fix the checks, resolve conflicts, answer a review): typed into its prompt. A stopped
+   * agent is resumed first, and the task is typed once it is ready.
+   */
+  async ask(id: string, prompt: string): Promise<void> {
+    const s = this.get(id)
+    if (s.agent === 'shell') throw new Error('This is a shell session; there is no agent to ask.')
+    if (!this.live.has(id)) {
+      await this.restart(id)
+      const until = Date.now() + 30_000
+      while (s.status !== 'waiting' && this.live.has(id) && Date.now() < until) await new Promise((r) => setTimeout(r, 300))
+    }
+    if (!this.live.has(id)) throw new Error('The agent did not start.')
+    this.write(id, prompt)
+    await new Promise((r) => setTimeout(r, 250))
+    this.write(id, '\r')
+  }
+
+  /** Pushes the session's branch to origin (sets the upstream the first time). */
+  async push(id: string): Promise<void> {
+    const s = this.get(id)
+    await g.git(s.worktree, ['push', '-u', 'origin', `HEAD:refs/heads/${s.branch}`])
+    await this.refreshBranch(id)
   }
 
   private async spawn(session: Session, resume: boolean): Promise<void> {
@@ -200,7 +319,7 @@ export class SessionManager extends EventEmitter {
     }
     const prompt = this.firstPrompt.get(session.id)
     this.firstPrompt.delete(session.id)
-    const cmd = session.agent === 'shell' ? undefined : agentCommand(session.agent, bin, resume && !!session.ran, session.worktree, prompt)
+    const cmd = session.agent === 'shell' ? undefined : agentCommand(session.agent, bin, resume && !!session.ran, session.worktree, prompt, session.model)
     session.ran = true
     // A login shell gives the agent the same PATH the user has in their terminal.
     const proc = pty.spawn(userShell(), shellArgs(cmd), {
@@ -212,6 +331,7 @@ export class SessionManager extends EventEmitter {
         ...process.env,
         TERM: 'xterm-256color',
         COLORTERM: 'truecolor',
+        ...(session.agent === 'ollama' ? ollamaEnv() : {}),
         AGENTDECK_SESSION: session.id,
         AGENTDECK_CONTEXT: join(session.worktree, '.agentdeck'),
         // The project's accepted tools (see .agentdeck/TOOLS.md).
@@ -296,7 +416,7 @@ export class SessionManager extends EventEmitter {
 
   async handoff(id: string): Promise<void> {
     const s = this.get(id)
-    if (s.agent !== 'claude' && s.agent !== 'codex' && s.agent !== 'gemini') throw new Error('A shell has no conversation to hand off')
+    if (s.agent === 'shell') throw new Error('A shell has no conversation to hand off')
     const files = await g
       .git(s.worktree, ['diff', '--name-only', `${s.baseBranch}...HEAD`])
       .then((o) => o.split('\n').filter(Boolean))
@@ -443,6 +563,8 @@ export class SessionManager extends EventEmitter {
 
   dispose(): void {
     clearInterval(this.timer)
+    clearInterval(this.branchTimer)
+    clearTimeout(this.branchFirst)
     clearInterval(this.teamTimer)
     clearTimeout(this.publishTimer)
     for (const l of this.live.values()) l.proc.kill()

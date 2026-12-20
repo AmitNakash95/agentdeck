@@ -1,7 +1,8 @@
 import { join } from 'node:path'
 import { BrowserWindow, Menu, Notification, app, clipboard, dialog, ipcMain, safeStorage, shell, nativeTheme } from 'electron'
-import type { AppCommand, LoginSupport, NewSessionInput, SkillsView, TeamSkill, TeamSkillsView, Session, Settings, ToolDraft, ToolImportChoice } from '../shared/types'
+import type { AgentId, AppCommand, BranchState, LoginSupport, NewSessionInput, SkillsView, TeamSkill, TeamSkillsView, Session, Settings, ToolDraft, ToolImportChoice } from '../shared/types'
 import { sessionMetrics } from './metrics'
+import { CLAUDE_MODELS, ollamaModels } from './commands'
 import { openPr } from './pr'
 import { searchSessions } from './search'
 import { cleanSkill, linkSkills, localSkills, skillsIndex, writeTeamSkills } from './skills'
@@ -12,7 +13,7 @@ import { AppTray } from './tray'
 import { installMenu } from './menu'
 import { BackupScheduler, readBackupFile, setSkillSource, setToolSource, apply as applyImport, collect, count, incomplete, preview, review, snapshot, stamp, writePrivate } from './backup'
 import { writeBackup, type BackupSkill } from '../shared/lessons'
-import { NOTE_SETTING, TeamWatch, sessionNote, toolNote, type Note } from './notify'
+import { NOTE_SETTING, TeamWatch, prNote, sessionNote, toolNote, type Note } from './notify'
 import { ToolFinder } from './tools'
 import { agentAvailability } from './agents'
 import { listBranches } from './git'
@@ -188,6 +189,10 @@ function notify(note: Note): void {
   n.on('click', () => command(note.command))
   n.show()
 }
+sessions.on('branch', (s: Session, prev: BranchState | undefined, now: BranchState) => {
+  const note = prNote(s, prev, now)
+  if (note) notify(note)
+})
 sessions.on('attention', (s: Session, why: 'waiting' | 'exited') => {
   notify(sessionNote(s, why))
   if (why === 'exited') scanTools()
@@ -382,6 +387,7 @@ function updateSettings(patch: Partial<Settings>): Settings {
 ipcMain.handle('settings:set', (_e, patch: Partial<Settings>) => updateSettings(patch))
 ipcMain.handle('sessions:list', () => sessions.list())
 ipcMain.handle('agents', () => agentAvailability())
+ipcMain.handle('agents:models', (_e, agent: AgentId) => (agent === 'ollama' ? ollamaModels() : agent === 'claude' ? CLAUDE_MODELS : []))
 /** After any change to the set of teams: sync, and rebuild every session's LEARNINGS.md. */
 async function teamsChanged() {
   sessions.reassignOrphans()
@@ -511,6 +517,10 @@ ipcMain.on('sessions:menu', (e, id: string) => {
       : { label: s.ran ? 'Resume' : 'Start', click: () => void sessions.restart(id).catch(fail) },
     ...(s.agent !== 'shell' ? [{ label: 'Hand off to a fresh conversation', click: () => void sessions.handoff(id).catch(fail) }] : []),
     { type: 'separator' },
+    ...(s.branchState?.next && s.branchState.next.kind !== 'open-pr' && s.branchState.next.kind !== 'closed'
+      ? [{ label: s.branchState.next.label, toolTip: s.branchState.next.hint, click: () => void runNext(id).catch(fail) }]
+      : []),
+    { label: 'Refresh branch and pull request', click: () => void sessions.refreshBranch(id).catch(fail) },
     { label: 'Open folder', click: () => void shell.openPath(s.worktree) },
     {
       label: s.pr ? 'View pull request' : 'Open pull request',
@@ -540,8 +550,32 @@ ipcMain.handle('sessions:pr', async (_e, id: string) => {
   const r = await openPr(s)
   if (r.how !== 'compare') sessions.setPr(id, r.url)
   void shell.openExternal(r.url)
+  void sessions.refreshBranch(id).catch(() => undefined)
   return r
 })
+ipcMain.handle('sessions:branch', (_e, id: string) => sessions.refreshBranch(id))
+// The step the branch's state calls for: push, ask the agent, archive a merged session, open the pull request.
+ipcMain.handle('sessions:next', (_e, id: string) => runNext(id))
+async function runNext(id: string): Promise<'done' | 'archived' | 'none'> {
+  const s = sessions.list().find((x) => x.id === id)
+  const next = s?.branchState?.next
+  if (!s || !next) return 'none'
+  if (next.kind === 'push') await sessions.push(id)
+  else if (next.prompt) await sessions.ask(id, next.prompt)
+  else if (next.kind === 'merged') {
+    if (!(await askArchive(id))) return 'none'
+    command({ type: 'session-action', id, action: 'archived' })
+    return 'archived'
+  }
+  else if (next.kind === 'closed' && s.pr) void shell.openExternal(s.pr)
+  else if (next.kind === 'open-pr') {
+    const r = await openPr(s)
+    if (r.how !== 'compare') sessions.setPr(id, r.url)
+    void shell.openExternal(r.url)
+    await sessions.refreshBranch(id).catch(() => undefined)
+  }
+  return 'done'
+}
 ipcMain.handle('sessions:handoff', (_e, id: string) => sessions.handoff(id))
 ipcMain.handle('sessions:rename', (_e, id: string, title: string) => sessions.rename(id, title))
 ipcMain.handle('sessions:backlog', (_e, id: string) => sessions.backlog(id))
