@@ -6,16 +6,24 @@ import { http, type TeamBackend } from './backend'
  * Google Cloud Run (`deploy/gcp`), AWS ECS (`deploy/aws`) or Railway (`deploy/railway`). Same API everywhere.
  */
 export class SelfHostedBackend implements TeamBackend {
+  /** url: the server's address, or a function that opens a way to it first (an SSH tunnel) and returns it. */
   constructor(
-    private url: string,
+    private url: string | (() => Promise<string>),
     private token: string,
-    readonly kind: 'selfhosted' | 'gcp' | 'aws' | 'railway' = 'selfhosted'
-  ) {
-    this.url = url.replace(/\/+$/, '')
+    readonly kind: 'selfhosted' | 'gcp' | 'aws' | 'railway' = 'selfhosted',
+    private onClose?: () => void
+  ) {}
+
+  private async base(): Promise<string> {
+    return (typeof this.url === 'string' ? this.url : await this.url()).replace(/\/+$/, '')
   }
 
-  private call<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
-    return http<T>(this.url + path, {
+  close(): void {
+    this.onClose?.()
+  }
+
+  private async call<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+    return http<T>((await this.base()) + path, {
       method,
       headers: { authorization: `Bearer ${this.token}`, 'content-type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body)

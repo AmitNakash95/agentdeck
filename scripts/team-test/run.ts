@@ -341,5 +341,54 @@ if (process.env.SKIP_DOCKER) {
   }
 }
 
+// A team server on a remote computer, reached over SSH -------------------------
+// An sshd container stands in for the remote computer; a tiny HTTP server inside it stands in for the team server
+// (listening on its 127.0.0.1 only, like the real one). Proves the tunnel, the reconnect and the error messages.
+if (process.env.SKIP_DOCKER !== '1') {
+  const { execFileSync } = await import('node:child_process')
+  const { makeBackend } = await import('../../src/main/team')
+  const { remote } = await import('../../src/main/team/ssh')
+  const dir = mkdtempSync(join(tmpdir(), 'adk-ssh-'))
+  execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', join(dir, 'key')])
+  const { readFileSync } = await import('node:fs')
+  const pub = readFileSync(join(dir, 'key.pub'), 'utf8').trim()
+  const name = `adk-sshd-${process.pid}`
+  const boot = [
+    'apk add --no-cache openssh-server busybox-extras >/dev/null',
+    'adduser -D tester && sed -i "s/^tester:!/tester:*/" /etc/shadow',
+    'mkdir -p /home/tester/.ssh && echo "$PUBKEY" > /home/tester/.ssh/authorized_keys',
+    'chown -R tester /home/tester/.ssh && chmod 700 /home/tester/.ssh && chmod 600 /home/tester/.ssh/authorized_keys',
+    'ssh-keygen -A >/dev/null',
+    'mkdir -p /www/v1 && echo \'{"ok":true,"role":"admin","name":"admin","team":"Remote PC"}\' > /www/v1/whoami',
+    'httpd -p 127.0.0.1:8787 -h /www',
+    'exec /usr/sbin/sshd -D -e -o AllowTcpForwarding=yes -o PasswordAuthentication=no'
+  ].join(' && ')
+  execFileSync('docker', ['run', '-d', '--rm', '--name', name, '-e', `PUBKEY=${pub}`, '-p', '127.0.0.1::22', 'alpine:3.23', 'sh', '-c', boot], { stdio: 'ignore' })
+  try {
+    const port = Number(execFileSync('docker', ['port', name, '22/tcp'], { encoding: 'utf8' }).trim().split(':').pop())
+    const cfg = join(dir, 'ssh_config')
+    writeFileSync(cfg, `Host *\n  IdentityFile ${join(dir, 'key')}\n  IdentitiesOnly yes\n  UserKnownHostsFile ${join(dir, 'known_hosts')}\n`)
+    process.env.AGENTDECK_HOME ??= dir
+    process.env.AGENTDECK_SSH_CONFIG = cfg
+    const target = { host: 'tester@127.0.0.1', port }
+    let ready = ''
+    for (let i = 0; i < 60 && !ready; i++) {
+      ready = await remote(target, 'echo ready').catch(() => '')
+      if (!ready) await new Promise((r) => setTimeout(r, 1000))
+    }
+    check(ready.trim() === 'ready', 'ssh: runs commands on the remote computer with your key, no password')
+    check(existsSync(join(dir, 'known_hosts')), "ssh: the remote computer's key is remembered after the first connection")
+    const backend = makeBackend({ backend: 'selfhosted', user: 'me', url: 'http://127.0.0.1:8787', token: 't', ssh: { ...target, remotePort: 8787 } }, dir) as import('../../src/main/team/selfhosted').SelfHostedBackend
+    check((await backend.whoami()).team === 'Remote PC', 'ssh: reaches the server listening only on the remote computer, through the tunnel')
+    backend.close()
+    check((await backend.whoami()).team === 'Remote PC', 'ssh: a dropped tunnel opens again on the next call')
+    backend.close()
+    const denied = await remote({ host: 'nobody@127.0.0.1', port }, 'true').then(() => '', (e: Error) => e.message)
+    check(/SSH keys/.test(denied), `ssh: a refused login says what to do (${denied.slice(0, 60)})`)
+  } finally {
+    execFileSync('docker', ['rm', '-f', name], { stdio: 'ignore' })
+  }
+}
+
 console.log(failed ? `\n${failed} failed` : '\nteam tests passed')
 process.exit(failed ? 1 : 0)

@@ -15,6 +15,8 @@ First public release.
   lessons, list projects and sessions, and (admins) manage members.
 - Settings: open at login, menu bar / tray icon with waiting sessions, light / dark / system theme, text size,
   reduced motion, increased contrast, always-visible focus rings.
+- Team server on your remote computer: installed over SSH, reachable only through an encrypted tunnel; teammates
+  with their own SSH login join with an invite.
 - Lesson backups: export to a Markdown file AI agents can read directly, scheduled daily / weekly backups, and
   import with a per-lesson choice for conflicts (overwriting a lesson on a team server is admin-only).
 - Desktop notifications for waiting and finished sessions, teammates starting on your projects and new team lessons;

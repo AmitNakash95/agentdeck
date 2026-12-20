@@ -34,6 +34,9 @@ Security fixes go into the latest release on `main`.
 - A team server on your own computer answers only this computer unless you choose "Let teammates on this network join"
   (or `setup.sh --lan`). Then it uses plain HTTP: tokens cross the network unencrypted, so do that only on a network you
   trust, and use a cloud option (HTTPS) otherwise. AgentDeck warns when an invite points at such a server.
+- A team server on your remote computer is reached only through SSH, with your own keys (never passwords). The host
+  key is remembered on first connection and a changed key is refused. Teammates need their own SSH login to that
+  computer; their invite carries the host name, not yours.
 - A Supabase team uses one shared key with the same rights for everyone: anyone with it can add lessons under any name and
   change the live board. Rotate the key in Supabase to remove someone. For teams beyond a few people who trust each other,
   use a team server (personal tokens, revocable, names enforced).

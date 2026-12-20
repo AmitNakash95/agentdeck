@@ -17,6 +17,8 @@ export interface TeamBackend {
   removePresence(ids: string[]): Promise<void>
   /** repos 'all': every live session in the team, on any project. */
   listPresence(repos: string[] | 'all', since: string): Promise<Presence[]>
+  /** Releases what the backend holds open (an SSH tunnel). */
+  close?(): void
 }
 
 /** Presence older than this is treated as gone (the app crashed or the laptop slept). */

@@ -10,12 +10,14 @@ export interface Invite {
   token: string
   kind: Exclude<BackendKind, 'local'>
   team: string
+  /** A server reached over SSH: the host (without a user name: each person logs in as themselves) and ports. */
+  ssh?: { host: string; port?: number; remotePort?: number }
 }
 
 const PREFIX = 'adk1_'
 
 export function encodeInvite(i: Invite): string {
-  return PREFIX + Buffer.from(JSON.stringify({ u: i.url, t: i.token, k: i.kind, n: i.team })).toString('base64url')
+  return PREFIX + Buffer.from(JSON.stringify({ u: i.url, t: i.token, k: i.kind, n: i.team, ...(i.ssh ? { s: i.ssh } : {}) })).toString('base64url')
 }
 
 export function decodeInvite(code: string): Invite {
@@ -24,7 +26,9 @@ export function decodeInvite(code: string): Invite {
   try {
     const j = JSON.parse(Buffer.from(raw.slice(PREFIX.length), 'base64url').toString('utf8'))
     if (typeof j.u !== 'string' || typeof j.t !== 'string' || !['selfhosted', 'gcp', 'aws', 'railway', 'cloud'].includes(j.k)) throw 0
-    return { url: j.u, token: j.t, kind: j.k, team: typeof j.n === 'string' ? j.n : 'AgentDeck team' }
+    const ssh =
+      j.s && typeof j.s.host === 'string' ? { host: j.s.host, port: typeof j.s.port === 'number' ? j.s.port : undefined, remotePort: typeof j.s.remotePort === 'number' ? j.s.remotePort : undefined } : undefined
+    return { url: j.u, token: j.t, kind: j.k, team: typeof j.n === 'string' ? j.n : 'AgentDeck team', ...(ssh ? { ssh } : {}) }
   } catch {
     throw new Error('This invite code is damaged: copy it again in one piece')
   }

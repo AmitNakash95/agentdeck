@@ -210,6 +210,9 @@ export interface Api {
   /** Starts the team server on this computer with Docker and adds it as a team you admin. */
   /** lan: teammates on this network can reach the server (plain HTTP); otherwise only this computer. */
   setupLocalServer(teamName: string, user: string, lan: boolean): Promise<TeamsView>
+  /** Installs or updates the team server on a computer reached over SSH, then adds the team. */
+  setupRemoteServer(target: { host: string; port?: number }, teamName: string, user: string): Promise<TeamsView>
+  onSetupProgress(cb: (line: string) => void): () => void
   /** Absolute path of the project, for showing copyable deploy commands. */
   projectDir(): Promise<string>
   /** Teammates' running sessions (not this machine's), freshest first. */
@@ -232,6 +235,11 @@ export interface TeamConfig {
   token?: string
   /** The team's display name, from the server or the invite. */
   team?: string
+  /**
+   * A team server on a computer you reach over SSH: AgentDeck connects through an encrypted tunnel, and url is the
+   * server's address on that computer (http://127.0.0.1:8787).
+   */
+  ssh?: { host: string; port?: number; remotePort?: number }
 }
 
 export interface TeamSummary extends TeamStatus {

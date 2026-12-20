@@ -8,11 +8,16 @@ import { CloudBackend } from './cloud'
 import { LocalBackend } from './local'
 import { SelfHostedBackend } from './selfhosted'
 import { decodeInvite, encodeInvite, shareableUrl } from './invite'
+import { SshTunnel } from './ssh'
 
 export function makeBackend(config: TeamConfig, home: string): TeamBackend {
   if (config.backend === 'local') return new LocalBackend(home)
   if (!config.url || !config.token) throw new Error('A URL and a token are required')
   if (config.backend === 'cloud') return new CloudBackend(config.url, config.token)
+  if (config.ssh) {
+    const tunnel = new SshTunnel(config.ssh)
+    return new SelfHostedBackend(() => tunnel.url(), config.token, 'selfhosted', () => tunnel.close())
+  }
   return new SelfHostedBackend(config.url, config.token, config.backend)
 }
 
@@ -67,11 +72,17 @@ export class Team {
   }
 
   /** Checks the new backend first, so a typo never replaces a working setup. */
+  /** Closes what the team holds open (an SSH tunnel). */
+  close(): void {
+    this.backend.close?.()
+  }
+
   async setConfig(config: TeamConfig): Promise<TeamStatus> {
     const backend = makeBackend(config, this.home)
     await backend.check()
     const old = this.backend
     this.config = config
+    if (this.backend !== backend) this.backend.close?.()
     this.backend = backend
     writeFileSync(this.configFile, JSON.stringify(config, null, 2))
     chmodSync(this.configFile, 0o600) // holds the token
@@ -85,7 +96,7 @@ export class Team {
   /** Joins the team an invite code describes. Checks it first, so a bad code changes nothing. */
   async join(code: string, user: string): Promise<TeamStatus> {
     const i = decodeInvite(code)
-    return this.setConfig({ backend: i.kind, url: i.url, token: i.token, team: i.team, user: user.trim() || this.config.user })
+    return this.setConfig({ backend: i.kind, url: i.url, token: i.token, team: i.team, user: user.trim() || this.config.user, ...(i.ssh ? { ssh: i.ssh } : {}) })
   }
 
   private server(): SelfHostedBackend | null {
@@ -106,12 +117,18 @@ export class Team {
     if (!s || !this.config.url) throw new Error('Invites need a team server (on this computer, Google Cloud or AWS)')
     const m = await s.createMember(name)
     const team = (await s.whoami()).team
+    if (this.config.ssh) {
+      // Teammates reach the server through their own SSH login to the same computer.
+      const { host, port, remotePort } = this.config.ssh
+      return encodeInvite({ url: this.config.url, token: m.token, kind: s.kind, team, ssh: { host: host.replace(/^.*@/, ''), port, remotePort } })
+    }
     return encodeInvite({ url: shareableUrl(this.config.url), token: m.token, kind: s.kind, team })
   }
 
   /** Where remote agents connect over MCP, with your token. Only team servers have it (not Supabase or Personal). */
   mcpEndpoint(): { url: string; token: string } | null {
-    if (!this.server() || !this.config.url || !this.config.token) return null
+    // A server behind SSH has no address remote agents could use.
+    if (!this.server() || !this.config.url || !this.config.token || this.config.ssh) return null
     return { url: `${shareableUrl(this.config.url)}/mcp`, token: this.config.token }
   }
 

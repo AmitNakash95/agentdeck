@@ -122,7 +122,8 @@ export class Teams {
 
   /** Adds a team from a full config. Joining a server you are already in updates that team instead. */
   async add(config: TeamConfig): Promise<Team> {
-    const existing = this.all().find((t) => t.config.url && t.config.url === config.url && t.config.backend === config.backend)
+    const same = (t: Team) => t.config.url === config.url && t.config.backend === config.backend && (t.config.ssh?.host ?? '') === (config.ssh?.host ?? '')
+    const existing = this.all().find((t) => t.config.url && same(t))
     if (existing) {
       await existing.setConfig(config)
       return existing
@@ -150,10 +151,15 @@ export class Teams {
   /** Forgets a team on this computer (the server and its data are untouched). */
   leave(id: string): void {
     if (id === PERSONAL || !this.teams.has(id)) return
+    this.teams.get(id)?.close()
     rmSync(join(this.root, id), { recursive: true, force: true })
     this.teams.delete(id)
     for (const [repo, t] of Object.entries(this.registry.repoTeams)) if (t === id) delete this.registry.repoTeams[repo]
     this.save()
+  }
+
+  close(): void {
+    for (const t of this.all()) t.close()
   }
 
   async flush(): Promise<void> {

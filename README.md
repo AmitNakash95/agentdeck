@@ -102,7 +102,8 @@ Everyone has their own code, so **Remove** locks out one person without touching
 
 | Home | How | Cost |
 |---|---|---|
-| 💻 This computer | One click in the app (Docker Desktop) or `server/setup.sh` | free |
+| 💻 This computer | One click in the app (Docker Desktop) or `server/setup.sh` (add `--lan` to let teammates on your network join) | free |
+| 🖥️ Your remote computer | One click in the app: a Mac or Linux machine you reach over SSH, with Docker. Everything is stored there; the app connects through an encrypted SSH tunnel | free |
 | 🚂 Railway | `deploy/railway/deploy.sh "Team name"` | ~$5/mo |
 | ☁️ Google Cloud | `deploy/gcp/deploy.sh <project-id>` (Cloud Run + Cloud SQL) | a few $/mo |
 | 🟧 AWS | `deploy/aws/deploy.sh` (ECS + RDS + CloudFront) | ~$30/mo |
@@ -139,6 +140,7 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 - **Team presence** by repo, matched on the `origin` URL (SSH and HTTPS count as the same repo).
 - **Overview** (`⌘0` / `Ctrl+0`): sessions waiting for you, longest first; changes to review per session, sized in lines; who is on which project across your teams, people and remote agents, with overlaps flagged; the latest lessons.
 - **MCP endpoint** on every team server: remote agents do what a person in AgentDeck does.
+- **Your own hardware**: keep the team server on a remote computer you reach over SSH. AgentDeck installs it there, keeps it closed to the network, and connects through an encrypted tunnel that reopens after sleep or a network change.
 - **Lesson backups**: export every lesson from every team as one Markdown file that people and AI agents read as is, or schedule daily or weekly backups into a folder (keeps the newest 30). Import asks you about every lesson that changed since the backup: keep current, use the backup's, or keep both.
 - **Desktop notifications**: a session needs you or finished, a teammate or remote agent starts on a project you are working on, a new team lesson. Click one to jump there; each kind can be turned off.
 - **Menu bar / tray icon**: how many sessions wait for you, one click to any of them; closing the window keeps agents running.

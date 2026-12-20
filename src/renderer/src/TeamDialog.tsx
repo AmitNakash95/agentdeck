@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { teamSetupPrompt } from './prompts'
 import type { Member, Prerequisites, TeamConfig, TeamInfo, TeamSummary, TeamsView } from '../../shared/types'
 
-type Where = 'local' | 'gcp' | 'aws' | 'railway' | 'cloud'
+type Where = 'local' | 'remote' | 'gcp' | 'aws' | 'railway' | 'cloud'
 type Screen = { name: 'home' } | { name: 'add' } | { name: 'team'; id: string } | { name: 'join' } | { name: 'create'; where?: Where } | { name: 'manual' }
 
 const cleanError = (e: unknown) =>
@@ -122,7 +122,8 @@ function Join({ user, onJoined }: { user: string; onJoined: () => void }) {
 }
 
 const WHERE: Record<Where, { title: string; blurb: string }> = {
-  local: { title: 'This computer', blurb: 'One click with Docker. Teammates on the same network can join. Best for trying it out.' },
+  local: { title: 'This computer', blurb: 'One click with Docker. Teammates on the same network can join if you allow it. Best for trying it out.' },
+  remote: { title: 'Your remote computer', blurb: 'A Mac or Linux machine you reach over SSH, with Docker. Everything is stored there; AgentDeck connects through an encrypted tunnel.' },
   gcp: { title: 'Google Cloud', blurb: 'Cloud Run + Cloud SQL in your project. HTTPS, reachable from anywhere. A few dollars a month.' },
   aws: { title: 'AWS', blurb: 'ECS + RDS behind CloudFront in your account. HTTPS, reachable from anywhere. Around $30 a month.' },
   railway: { title: 'Railway', blurb: 'Server + Postgres in a Railway project, HTTPS. Fastest cloud setup; usage-based, about $5 a month.' },
@@ -157,6 +158,7 @@ function Create({ user, where, onPick, onDone }: { user: string; where?: Where; 
     <>
       <h2>Create a team: {WHERE[where].title}</h2>
       {where === 'local' && <CreateLocal user={user} pre={pre} onDone={onDone} />}
+      {where === 'remote' && <CreateRemote user={user} onDone={onDone} />}
       {(where === 'gcp' || where === 'aws' || where === 'railway') && <CreateCloud where={where} pre={pre} dir={dir} user={user} onDone={onDone} />}
       {where === 'cloud' && <CreateSupabase dir={dir} user={user} onDone={onDone} />}
     </>
@@ -170,6 +172,58 @@ function Check({ ok, label, fix }: { ok: boolean | undefined; label: string; fix
       <span>{label}</span>
       {ok === false && <span className="muted">{fix}</span>}
     </div>
+  )
+}
+
+function CreateRemote({ user, onDone }: { user: string; onDone: () => void }) {
+  const [host, setHost] = useState('')
+  const [port, setPort] = useState('')
+  const [team, setTeam] = useState('My team')
+  const [name, setName] = useState(user)
+  const [busy, setBusy] = useState(false)
+  const [step, setStep] = useState('')
+  const [error, setError] = useState('')
+  useEffect(() => window.api.onSetupProgress(setStep), [])
+  const start = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      await window.api.setupRemoteServer({ host: host.trim(), port: port.trim() ? Number(port) : undefined }, team, name)
+      onDone()
+    } catch (e) {
+      setError(cleanError(e))
+      setBusy(false)
+      setStep('')
+    }
+  }
+  return (
+    <form onSubmit={(e) => (e.preventDefault(), void start())}>
+      <p className="muted">
+        AgentDeck copies the team server to <code>~/agentdeck-server</code> on that computer, runs it with Docker, and keeps it
+        listening only there. This app, and teammates with their own SSH login to it, connect through SSH, so everything is
+        encrypted and nothing is opened to the network. Your SSH key (or ssh-agent) is used; check first that{' '}
+        <code>ssh {host.trim() || 'user@host'}</code> works in a terminal without a password.
+      </p>
+      <label>SSH host</label>
+      <input value={host} onChange={(e) => setHost(e.target.value)} placeholder="me@studio.local, or a Host from ~/.ssh/config" autoFocus />
+      <label>SSH port (optional)</label>
+      <input value={port} onChange={(e) => setPort(e.target.value.replace(/\D/g, ''))} placeholder="22" inputMode="numeric" />
+      <label>Team name</label>
+      <input value={team} onChange={(e) => setTeam(e.target.value)} />
+      <label>Your name</label>
+      <input value={name} onChange={(e) => setName(e.target.value)} />
+      {busy && step && (
+        <p className="muted" role="status">
+          {step}…
+        </p>
+      )}
+      {error && <div className="error">{error}</div>}
+      <div className="row end">
+        <button className="primary" disabled={busy || !host.trim() || !team.trim() || !name.trim()}>
+          {busy ? 'Setting up…' : 'Set up on that computer'}
+        </button>
+      </div>
+    </form>
   )
 }
 

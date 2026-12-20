@@ -48,6 +48,12 @@ const api: Api = {
   copy: (text) => ipcRenderer.invoke('clipboard:write', text),
   settings: () => ipcRenderer.invoke('settings:get'),
   setSettings: (patch) => ipcRenderer.invoke('settings:set', patch),
+  setupRemoteServer: (target, teamName, user) => ipcRenderer.invoke('team:setupRemote', target, teamName, user),
+  onSetupProgress: (cb) => {
+    const fn = (_e: unknown, line: string) => cb(line)
+    ipcRenderer.on('setup:progress', fn)
+    return () => ipcRenderer.removeListener('setup:progress', fn)
+  },
   onSettings: (cb) => {
     const fn = (_e: unknown, s: Settings) => cb(s)
     ipcRenderer.on('settings', fn)

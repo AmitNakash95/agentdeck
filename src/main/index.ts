@@ -14,6 +14,7 @@ import { HOME } from './store'
 import { Teams } from './team/registry'
 import { iconPath, kitDir } from './kit'
 import { prerequisites, startLocalServer } from './team/setup'
+import { setupRemoteServer } from './team/ssh'
 
 // Call the app AgentDeck everywhere (menu, About, notifications, taskbar), not "Electron", and keep the data folder
 // it has always used so nothing moves.
@@ -271,6 +272,16 @@ ipcMain.handle('team:setupLocal', async (_e, teamName: string, user: string, lan
   await teams.add({ backend: 'selfhosted', url, token, user, team: teamName })
   return teamsChanged()
 })
+ipcMain.handle('team:setupRemote', async (e, target: { host?: unknown; port?: unknown }, teamName: string, user: string) => {
+  const { token, ssh } = await setupRemoteServer(
+    join(kitDir(), 'server'),
+    { host: String(target?.host ?? ''), port: target?.port ? Number(target.port) : undefined },
+    String(teamName),
+    (line) => e.sender.send('setup:progress', line)
+  )
+  await teams.add({ backend: 'selfhosted', url: `http://127.0.0.1:${ssh.remotePort}`, token, user: String(user), team: String(teamName), ssh })
+  return teamsChanged()
+})
 ipcMain.handle('team:presence', () => sessions.teamPresence())
 ipcMain.handle('sessions:learnings', (_e, id: string) => sessions.learnings(id))
 ipcMain.handle('sessions:create', (_e, input) => sessions.create(input))
@@ -308,3 +319,5 @@ app.on('before-quit', () => {
   void teams.publish(sessions.list())
   sessions.dispose()
 })
+// SSH tunnels to remote team servers end with the app.
+app.on('will-quit', () => teams.close())
