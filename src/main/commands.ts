@@ -26,7 +26,7 @@ export function agentCommand(agent: AgentId, bin: string, resume: boolean, cwd: 
   const first = prompt && !resume ? ` ${quoteArg(prompt)}` : ''
   if (agent === 'claude') {
     const hint =
-      'Lessons from earlier sessions on this repo are in .agentdeck/LEARNINGS.md, and tools made for it (if any) in .agentdeck/TOOLS.md. Read them before you start.'
+      'Lessons from earlier sessions on this repo are in .agentdeck/LEARNINGS.md, tools made for it (if any) in .agentdeck/TOOLS.md, and team skills (if any) in .agentdeck/SKILLS.md. Read them before you start.'
     const cont = resume && hasClaudeConversation(cwd) ? ' --continue' : ''
     return `${base}${cont} --append-system-prompt ${JSON.stringify(hint)}${first}`
   }

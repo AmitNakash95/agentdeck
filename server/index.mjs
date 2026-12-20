@@ -126,7 +126,100 @@ const presenceRow = (r) => ({
   updatedAt: r.updated_at.toISOString()
 })
 
+const SKILL_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/
+const SKILL_PATH = /^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/
+const SKILL_MAX_FILES = 40
+const SKILL_MAX_CHARS = 400_000
+
+/** A skill folder as sent: a name, a one-line description and its text files, SKILL.md among them. */
+function skillInput(s) {
+  const name = str(s?.name, 'name', 64)
+  if (!SKILL_NAME.test(name)) throw new HttpError(400, 'name: lowercase letters, digits and dashes')
+  const description = str(s?.description ?? '', 'description', 500)
+  if (!Array.isArray(s?.files) || !s.files.length || s.files.length > SKILL_MAX_FILES) throw new HttpError(400, `files: 1 to ${SKILL_MAX_FILES}`)
+  let chars = 0
+  const files = s.files.map((f) => {
+    const path = str(f?.path, 'path', 200)
+    if (!SKILL_PATH.test(path) || path.split('/').some((p) => p === '..' || p === '.')) throw new HttpError(400, `bad file path ${path}`)
+    if (typeof f.content !== 'string') throw new HttpError(400, 'file content must be text')
+    chars += f.content.length
+    return { path, content: f.content }
+  })
+  if (chars > SKILL_MAX_CHARS) throw new HttpError(400, 'skill too large')
+  if (!files.some((f) => f.path === 'SKILL.md')) throw new HttpError(400, 'a skill needs a SKILL.md')
+  if (new Set(files.map((f) => f.path)).size !== files.length) throw new HttpError(400, 'duplicate file paths')
+  return { name, description, files }
+}
+
+const skillRow = (r) => ({
+  id: r.id,
+  name: r.name,
+  description: r.description,
+  files: r.files,
+  author: r.author,
+  status: r.status,
+  createdAt: r.created_at.toISOString(),
+  decidedBy: r.decided_by ?? undefined,
+  mine: undefined
+})
+
+/** Approving a skill replaces the approved one of the same name, in one transaction. */
+async function approveSkill(id, by) {
+  const c = await pool.connect()
+  try {
+    await c.query('begin')
+    const { rows } = await c.query("update skills set status = 'approved', decided_by = $2, decided_at = now() where id = $1 returning name", [id, by])
+    if (!rows[0]) throw new HttpError(404, 'no such skill')
+    await c.query("delete from skills where name = $1 and status = 'approved' and id <> $2", [rows[0].name, id])
+    await c.query('commit')
+  } catch (e) {
+    await c.query('rollback')
+    throw e
+  } finally {
+    c.release()
+  }
+}
+
 const routes = {
+  // Team skills. Members see approved skills and their own proposals; the admin sees every proposal.
+  'GET /v1/skills': async (_req, _url, who) => {
+    const { rows } =
+      who.role === 'admin'
+        ? await pool.query('select * from skills order by name, created_at limit 1000')
+        : await pool.query("select * from skills where status = 'approved' or author_id = $1 order by name, created_at limit 1000", [ownerOf(who)])
+    return rows.map((r) => ({ ...skillRow(r), mine: r.author_id === ownerOf(who) }))
+  },
+
+  // Share a skill: the admin's is approved at once; a member's waits for the admin.
+  'POST /v1/skills': async (req, _url, who) => {
+    const s = skillInput(await body(req))
+    const id = randomUUID()
+    await pool.query(
+      "insert into skills (id, name, description, files, author, author_id, status) values ($1, $2, $3, $4, $5, $6, 'proposed')",
+      [id, s.name, s.description, JSON.stringify(s.files), who.name, ownerOf(who)]
+    )
+    if (who.role === 'admin') await approveSkill(id, who.name)
+    return { id, status: who.role === 'admin' ? 'approved' : 'proposed' }
+  },
+
+  'POST /v1/skills/decide': async (req, _url, who) => {
+    admin(who, 'approve skills')
+    const { id, approve } = await body(req)
+    const sid = str(id, 'id', 64)
+    if (approve === true) await approveSkill(sid, who.name)
+    else await pool.query("delete from skills where id = $1 and status = 'proposed'", [sid])
+    return { ok: true }
+  },
+
+  // The admin removes any skill; a member can withdraw their own proposal.
+  'POST /v1/skills/remove': async (req, _url, who) => {
+    const { id } = await body(req)
+    const sid = str(id, 'id', 64)
+    if (who.role === 'admin') await pool.query('delete from skills where id = $1', [sid])
+    else await pool.query("delete from skills where id = $1 and status = 'proposed' and author_id = $2", [sid, ownerOf(who)])
+    return { ok: true }
+  },
+
   'GET /v1/whoami': async (_req, _url, who) => ({ ok: true, role: who.role, name: who.name, team: process.env.TEAM_NAME ?? 'AgentDeck team' }),
 
   // Members: an admin invites people (each gets a personal token, shown once) and can revoke them.

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { closeSync, fchmodSync, fstatSync, mkdirSync, openSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { planImport, readBackup, writeBackup, type Backup } from '../shared/lessons'
+import { planImport, readBackup, writeBackup, type Backup, type BackupSkill } from '../shared/lessons'
 import type { BackupStatus, ImportPreview, ImportReview, Learning, Settings, TeamTool } from '../shared/types'
 import type { Teams } from './team/registry'
 
@@ -16,6 +16,12 @@ export function setToolSource(fn: typeof toolSource): void {
   toolSource = fn
 }
 
+let skillSource: (() => Promise<BackupSkill[]>) | undefined
+/** Where backups get each team's approved skills (the team servers). */
+export function setSkillSource(fn: typeof skillSource): void {
+  skillSource = fn
+}
+
 /** Every lesson of every team you are in, and your tools, newest file format. Teams that cannot be reached use their last copy. */
 export async function collect(teams: Teams): Promise<Backup> {
   const all = await Promise.all(
@@ -28,7 +34,8 @@ export async function collect(teams: Teams): Promise<Backup> {
       ))
     }))
   )
-  return { exportedAt: new Date().toISOString(), teams: all, ...(toolSource ? { tools: toolSource() } : {}) }
+  const skills = skillSource ? await skillSource().catch(() => []) : []
+  return { exportedAt: new Date().toISOString(), teams: all, ...(toolSource ? { tools: toolSource() } : {}), ...(skills.length ? { skills } : {}) }
 }
 
 export const count = (b: Backup) => b.teams.reduce((n, t) => n + t.lessons.length, 0)
@@ -59,7 +66,8 @@ export function preview(file: string): ImportPreview {
       name: t.name,
       count: t.lessons.length
     })),
-    tools: b.tools?.accepted.length ?? 0
+    tools: b.tools?.accepted.length ?? 0,
+    skills: (b.skills ?? []).map((s, i) => ({ key: i, teamId: s.teamId, teamName: s.teamName, name: s.name, description: s.description, author: s.author, files: s.files }))
   }
 }
 

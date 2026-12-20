@@ -59,6 +59,49 @@ export interface SessionMetrics {
   model?: string
 }
 
+/** One file of an agent skill folder (text). */
+export interface SkillFile {
+  path: string
+  content: string
+}
+
+/** A skill shared with a team: approved for everyone, or waiting for the admin. */
+export interface TeamSkill {
+  id: string
+  name: string
+  description: string
+  files: SkillFile[]
+  author: string
+  status: 'proposed' | 'approved'
+  createdAt: string
+  decidedBy?: string
+  /** You shared it. */
+  mine?: boolean
+}
+
+/** A skill on this computer you could share (~/.claude/skills). */
+export interface LocalSkill {
+  name: string
+  description: string
+  dir: string
+  files: SkillFile[]
+}
+
+export interface TeamSkillsView {
+  teamId: string
+  teamName: string
+  /** Approval needs a team server (Supabase has no admin; Personal has no one to share with). */
+  supported: boolean
+  admin: boolean
+  skills: TeamSkill[]
+  error?: string
+}
+
+export interface SkillsView {
+  teams: TeamSkillsView[]
+  local: LocalSkill[]
+}
+
 /** Where a search matched inside a session. */
 export interface SearchHit {
   id: string
@@ -254,6 +297,8 @@ export interface ImportPreview {
   teams: BackupFileTeam[]
   /** Tools in the backup (none in a backup from before tools were saved). */
   tools: number
+  /** Skills in the backup; key is its place in the file, for importSkills. */
+  skills: { key: number; teamId: string; teamName: string; name: string; description: string; author: string; files: SkillFile[] }[]
 }
 
 /** What importing one backup team into one of your teams would do. */
@@ -315,6 +360,13 @@ export interface Api {
   addLearning(id: string, text: string): Promise<string>
   /** Turns, tool calls and tokens from the agent's transcript; null for agents without one. */
   sessionMetrics(id: string): Promise<SessionMetrics | null>
+  skills(): Promise<SkillsView>
+  /** Shares skills from a backup with your teams (the admin approves them as usual). */
+  importSkills(file: string, picks: { key: number; teamId: string }[]): Promise<{ approved: number; proposed: number }>
+  /** Shares one of your skills with a team: approved at once for the admin, otherwise it waits for the admin. */
+  shareSkill(teamId: string, dir: string): Promise<SkillsView>
+  decideSkill(teamId: string, id: string, approve: boolean): Promise<SkillsView>
+  removeSkill(teamId: string, id: string): Promise<SkillsView>
   /** Asks how to archive (keep or delete the branch, or cancel), then archives. True when archived. */
   askArchive(id: string): Promise<boolean>
   /** Shows the session's right-click menu. */

@@ -132,6 +132,30 @@ if (process.env.SKIP_DOCKER) {
       await dana.restore([{ ...danas, text: 'ignored' }], false)
       check((await admin.learnings(repo)).find((l) => l.id === danas.id)?.text === 'Restored from a backup', 'backup: adding never overwrites')
 
+      // Skills: a member's share waits for the admin; approving replaces the old version; members cannot approve.
+      {
+        const files = (v: string) => [{ path: 'SKILL.md', content: `---\nname: notes\ndescription: ${v}\n---\n` }]
+        const danaS = dana.serverBackend()!
+        const adminS = admin.serverBackend()!
+        const name = `notes-${Date.now()}`
+        const r = await danaS.shareSkill({ name, description: 'v1', files: files('v1') })
+        check(r.status === 'proposed', 'skills: a member shares a skill, which waits for the admin')
+        check((await danaS.listSkills()).some((s) => s.id === r.id && s.mine), 'skills: Dana sees her own proposal')
+        const denied = await danaS.decideSkill(r.id, true).then(() => '', (e: Error) => e.message)
+        check(/403|admin/.test(denied), 'skills: a member cannot approve')
+        await adminS.decideSkill(r.id, true)
+        check((await danaS.listSkills()).find((s) => s.id === r.id)?.status === 'approved', 'skills: approved by the admin, it reaches the team')
+        const v2 = await adminS.shareSkill({ name, description: 'v2', files: files('v2') })
+        const now = (await danaS.listSkills()).filter((s) => s.name === name)
+        check(v2.status === 'approved' && now.length === 1 && now[0].description === 'v2', "skills: the admin's update replaces the approved version")
+        await danaS.removeSkill(v2.id)
+        check((await danaS.listSkills()).some((s) => s.id === v2.id), 'skills: a member cannot remove an approved skill')
+        const bad = await danaS.shareSkill({ name, description: '', files: [{ path: '../x', content: '' }, ...files('x')] }).then(() => '', (e: Error) => e.message)
+        check(/400|path/.test(bad), 'skills: the server refuses paths that leave the folder')
+        await adminS.removeSkill(v2.id)
+        check(!(await danaS.listSkills()).some((s) => s.name === name), 'skills: the admin removes it')
+      }
+
       // Security: a member cannot pose as someone else, date lessons in the future, or touch others' presence rows.
       {
         const danaToken = decodeInvite(code).token

@@ -100,6 +100,11 @@ export class Team {
     return this.setConfig({ backend: i.kind, url: i.url, token: i.token, team: i.team, user: user.trim() || this.config.user, ...(i.ssh ? { ssh: i.ssh } : {}) })
   }
 
+  /** The team server, when this team has one (skills and members need it). */
+  serverBackend(): SelfHostedBackend | null {
+    return this.server()
+  }
+
   private server(): SelfHostedBackend | null {
     return this.backend instanceof SelfHostedBackend ? this.backend : null
   }

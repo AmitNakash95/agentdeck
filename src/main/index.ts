@@ -1,15 +1,17 @@
 import { join } from 'node:path'
 import { BrowserWindow, Menu, Notification, app, clipboard, dialog, ipcMain, safeStorage, shell, nativeTheme } from 'electron'
-import type { AppCommand, LoginSupport, NewSessionInput, Session, Settings, ToolDraft, ToolImportChoice } from '../shared/types'
+import type { AppCommand, LoginSupport, NewSessionInput, SkillsView, TeamSkill, TeamSkillsView, Session, Settings, ToolDraft, ToolImportChoice } from '../shared/types'
 import { sessionMetrics } from './metrics'
 import { openPr } from './pr'
 import { searchSessions } from './search'
+import { cleanSkill, linkSkills, localSkills, skillsIndex, writeTeamSkills } from './skills'
+import { existsSync, rmSync, writeFileSync } from 'node:fs'
 import { LinearClient, LinearKeys, status as linearStatus, ticketPrompt } from './linear'
 import { ZOOM, linuxAutostart, loadSettings, sanitize, saveSettings } from './settings'
 import { AppTray } from './tray'
 import { installMenu } from './menu'
-import { BackupScheduler, readBackupFile, setToolSource, apply as applyImport, collect, count, incomplete, preview, review, snapshot, stamp, writePrivate } from './backup'
-import { writeBackup } from '../shared/lessons'
+import { BackupScheduler, readBackupFile, setSkillSource, setToolSource, apply as applyImport, collect, count, incomplete, preview, review, snapshot, stamp, writePrivate } from './backup'
+import { writeBackup, type BackupSkill } from '../shared/lessons'
 import { NOTE_SETTING, TeamWatch, sessionNote, toolNote, type Note } from './notify'
 import { ToolFinder } from './tools'
 import { agentAvailability } from './agents'
@@ -192,6 +194,103 @@ sessions.on('attention', (s: Session, why: 'waiting' | 'exited') => {
 })
 setInterval(() => scanTools(0), 10 * 60_000)
 
+// Team skills: approved skills from each team server, kept on disk and linked into the team's worktrees.
+async function syncSkills(): Promise<void> {
+  for (const team of teams.all()) {
+    const server = team.serverBackend()
+    if (!server) continue
+    const list = await server.listSkills().catch(() => null)
+    if (!list) continue // offline: keep what is there
+    const root = join(HOME, 'skills', team.id)
+    let names: string[]
+    try {
+      names = writeTeamSkills(root, list)
+    } catch (e) {
+      console.error('Skills:', (e as Error).message)
+      continue
+    }
+    const index = skillsIndex(list)
+    for (const s of sessions.list().filter((x) => teams.get(x.teamId).id === team.id && existsSync(x.worktree))) {
+      await linkSkills(s, root, names).catch((e) => console.error('Skills:', (e as Error).message))
+      const file = join(s.worktree, '.agentdeck', 'SKILLS.md')
+      if (index) writeFileSync(file, index)
+      else rmSync(file, { force: true })
+    }
+  }
+}
+setInterval(() => void syncSkills(), 10 * 60_000)
+
+async function skillsView(): Promise<SkillsView> {
+  const views = await Promise.all(
+    teams
+      .all()
+      .filter((t) => t.id !== 'personal')
+      .map(async (t): Promise<TeamSkillsView> => {
+        const server = t.serverBackend()
+        const base = { teamId: t.id, teamName: t.name, supported: !!server, admin: false, skills: [] as TeamSkill[] }
+        if (!server) return base
+        try {
+          const [info, skills] = await Promise.all([t.info(), server.listSkills()])
+          return { ...base, admin: info?.role === 'admin', skills }
+        } catch (e) {
+          return { ...base, error: (e as Error).message }
+        }
+      })
+  )
+  return { teams: views, local: localSkills() }
+}
+const serverOf = (teamId: string) => {
+  const s = teams.has(teamId) ? teams.get(teamId).serverBackend() : null
+  if (!s) throw new Error('Team skills need a team server.')
+  return s
+}
+const afterSkills = async () => {
+  await syncSkills().catch(() => {})
+  return skillsView()
+}
+ipcMain.handle('skills:list', () => skillsView())
+ipcMain.handle('skills:import', async (_e, file: string, picks: { key: number; teamId: string }[]) => {
+  const b = readBackupFile(file)
+  let approved = 0
+  let proposed = 0
+  for (const p of picks ?? []) {
+    const s = b.skills?.[Number(p.key)]
+    if (!s) continue
+    const r = await serverOf(String(p.teamId)).shareSkill(cleanSkill(s))
+    if (r.status === 'approved') approved++
+    else proposed++
+  }
+  await syncSkills().catch(() => {})
+  return { approved, proposed }
+})
+// Backups include each team's approved skills.
+setSkillSource(async () => {
+  const out: BackupSkill[] = []
+  for (const t of teams.all()) {
+    const server = t.serverBackend()
+    if (!server) continue
+    const list = await server.listSkills().catch(() => [])
+    for (const s of list.filter((x) => x.status === 'approved'))
+      out.push({ teamId: t.id, teamName: t.name, name: s.name, description: s.description, author: s.author, files: s.files })
+  }
+  return out
+})
+ipcMain.handle('skills:share', async (_e, teamId: string, dir: string) => {
+  // Only a folder AgentDeck offered: one of your skills.
+  const skill = localSkills().find((s) => s.dir === dir)
+  if (!skill) throw new Error('That skill is no longer in ~/.claude/skills.')
+  await serverOf(teamId).shareSkill(cleanSkill(skill))
+  return afterSkills()
+})
+ipcMain.handle('skills:decide', async (_e, teamId: string, id: string, approve: boolean) => {
+  await serverOf(teamId).decideSkill(String(id), approve === true)
+  return afterSkills()
+})
+ipcMain.handle('skills:remove', async (_e, teamId: string, id: string) => {
+  await serverOf(teamId).removeSkill(String(id))
+  return afterSkills()
+})
+
 // Team news: polled here, not in the window, so it arrives while the window is closed to the menu bar.
 const teamWatch = new TeamWatch()
 async function watchTeam(): Promise<void> {
@@ -329,6 +428,13 @@ ipcMain.handle('team:setupRemote', async (e, target: { host?: unknown; port?: un
 ipcMain.handle('team:presence', () => sessions.teamPresence())
 ipcMain.handle('sessions:learnings', (_e, id: string) => sessions.learnings(id))
 ipcMain.handle('sessions:create', async (_e, input: NewSessionInput) => {
+  const s = await createSession(input)
+  // Give the new worktree the team's skills right away (they are also synced every 10 minutes).
+  void syncSkills().catch(() => {})
+  return s
+})
+
+async function createSession(input: NewSessionInput): Promise<Session> {
   if (!input.ticket) return sessions.create(input)
   const key = linearKeys.get()
   if (!key) throw new Error('Connect Linear in Settings first.')
@@ -338,7 +444,7 @@ ipcMain.handle('sessions:create', async (_e, input: NewSessionInput) => {
   // Moving the ticket is a nicety: the session runs whether or not Linear accepts it.
   if (input.startTicket) void client.start(issue.identifier).catch((e) => console.error('Linear:', (e as Error).message))
   return session
-})
+}
 
 // Linear: the API key is checked before it is kept, and kept encrypted by the system keychain.
 const linearKeys = new LinearKeys(join(HOME, 'linear.json'), safeStorage)
@@ -458,6 +564,7 @@ app.whenReady().then(() => {
   void watchTeam() // baseline: only what happens from now on is news
   finder.deliverAll()
   scanTools(20_000)
+  setTimeout(() => void syncSkills(), 15_000)
   void backups.tick(settings)
   createWindow()
   app.on('activate', () => showWindow())

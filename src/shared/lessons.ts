@@ -1,4 +1,4 @@
-import { AGENTS, type Learning, type TeamTool, type ToolPattern } from './types'
+import { AGENTS, type Learning, type SkillFile, type TeamTool, type ToolPattern } from './types'
 
 /**
  * The lessons backup: one Markdown file. An AI agent reads it as plain notes (team → project → lesson, with a short
@@ -23,6 +23,18 @@ export interface Backup {
   teams: BackupTeam[]
   /** Tools you accepted, and the ideas you dismissed (so they are not suggested again). Added in AgentDeck 0.2. */
   tools?: { accepted: TeamTool[]; dismissed: string[] }
+  /** Each team's approved skills. Added in AgentDeck 0.2. */
+  skills?: BackupSkill[]
+}
+
+export interface BackupSkill {
+  /** The team it was approved in, on the exporting computer. */
+  teamId: string
+  teamName: string
+  name: string
+  description: string
+  author: string
+  files: SkillFile[]
 }
 
 const META = /^<!-- lesson (\{.*\}) -->$/
@@ -30,6 +42,10 @@ const TEAM = /^## (.+?) <!-- team (\{.*\}) -->$/
 const TOOL = /^<!-- tool (\{.*\}) -->$/
 const DISMISSED = /^<!-- tools-dismissed (\[.*\]) -->$/
 const TOOLS_HEADING = '## Tools <!-- tools -->'
+const SKILLS_HEADING = '## Skills <!-- skills -->'
+const SKILL = /^<!-- skill (\{.*\}) -->$/
+const SKILL_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/
+const SKILL_PATH = /^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/
 
 /** Collapses lines and escapes so a value cannot close the HTML comment it sits in. */
 const safeJson = (v: unknown) => JSON.stringify(v).replace(/--/g, '-\\u002d').replace(/>/g, '\\u003e')
@@ -45,6 +61,7 @@ export function writeBackup(b: Backup): string {
     `lessons: ${count}`,
     `complete: ${b.teams.every((t) => t.complete !== false)}`,
     ...(b.tools ? [`tools: ${b.tools.accepted.length}`] : []),
+    ...(b.skills ? [`skills: ${b.skills.length}`] : []),
     '---',
     '',
     '# AgentDeck lessons',
@@ -79,6 +96,7 @@ export function writeBackup(b: Backup): string {
     }
   }
   if (b.tools && (b.tools.accepted.length || b.tools.dismissed.length)) out.push(...writeTools(b.tools))
+  if (b.skills?.length) out.push(...writeSkills(b.skills))
   return out.join('\n')
 }
 
@@ -110,6 +128,53 @@ function writeTools(tools: NonNullable<Backup['tools']>): string[] {
   }
   if (tools.dismissed.length) out.push(`<!-- tools-dismissed ${safeJson(tools.dismissed)} -->`, '')
   return out
+}
+
+/** Skills, after tools: each file shown for people and agents, and the whole skill in a comment for AgentDeck. */
+function writeSkills(skills: BackupSkill[]): string[] {
+  const out = [
+    SKILLS_HEADING,
+    '',
+    'Agent skills each team approved. A skill is a folder with a SKILL.md (when to use it and how) and any files it refers to.',
+    'Importing shares a skill with the team you choose; there the admin approves it as usual.',
+    ''
+  ]
+  const byTeam = new Map<string, BackupSkill[]>()
+  for (const s of [...skills].sort((a, c) => a.name.localeCompare(c.name))) byTeam.set(s.teamName, [...(byTeam.get(s.teamName) ?? []), s])
+  for (const [team, list] of [...byTeam].sort(([a], [c]) => a.localeCompare(c))) {
+    out.push(`### ${oneLine(team)}`, '')
+    for (const s of list) {
+      out.push(`- **${s.name}**: ${oneLine(s.description || 'no description')} (shared by ${oneLine(s.author)})`, '')
+      for (const f of s.files) {
+        const fence = '`'.repeat(Math.max(3, ...[...f.content.matchAll(/`+/g)].map((m) => m[0].length + 1)))
+        out.push(`  \`${f.path}\`:`, '', `  ${fence}`, ...f.content.replace(/\n$/, '').split('\n').map((l) => (l ? `  ${l}` : '')), `  ${fence}`, '')
+      }
+      out.push(`  <!-- skill ${safeJson(s)} -->`, '')
+    }
+  }
+  return out
+}
+
+/** A skill read back from a backup, checked like one from a server; null when it is not valid. */
+export function cleanBackupSkill(raw: Partial<BackupSkill>): BackupSkill | null {
+  if (!raw || !SKILL_NAME.test(String(raw.name)) || !Array.isArray(raw.files) || !raw.files.length || raw.files.length > 40) return null
+  const files: SkillFile[] = []
+  let chars = 0
+  for (const f of raw.files) {
+    const path = String(f?.path ?? '')
+    if (!SKILL_PATH.test(path) || path.split('/').some((x) => x === '..' || x === '.') || typeof f.content !== 'string') return null
+    chars += f.content.length
+    files.push({ path, content: f.content })
+  }
+  if (chars > 400_000 || !files.some((f) => f.path === 'SKILL.md')) return null
+  return {
+    teamId: String(raw.teamId ?? '').slice(0, 64),
+    teamName: String(raw.teamName ?? '').slice(0, 200),
+    name: String(raw.name),
+    description: String(raw.description ?? '').slice(0, 500),
+    author: String(raw.author ?? '').slice(0, 200),
+    files
+  }
 }
 
 const PATTERNS: ToolPattern[] = ['sequence', 'heavy', 'fixloop', 'orientation', 'risky']
@@ -180,7 +245,9 @@ export function readBackup(text: string): Backup {
 
   const teams: BackupTeam[] = []
   const tools: NonNullable<Backup['tools']> = { accepted: [], dismissed: [] }
+  const skills: BackupSkill[] = []
   let inTools = false
+  let inSkills = false
   let team: BackupTeam | undefined
   let repo = ''
   let item: string[] | undefined
@@ -197,6 +264,18 @@ export function readBackup(text: string): Backup {
     item = undefined
   }
   for (const raw of lines) {
+    if (raw === SKILLS_HEADING) {
+      inSkills = true
+      inTools = false
+      item = undefined
+      continue
+    }
+    if (inSkills) {
+      const m = SKILL.exec(raw.trim())
+      const s = m ? cleanBackupSkill(JSON.parse(m[1]) as Partial<BackupSkill>) : null
+      if (s) skills.push(s)
+      continue
+    }
     if (raw === TOOLS_HEADING) {
       inTools = true
       item = undefined
@@ -236,7 +315,7 @@ export function readBackup(text: string): Backup {
     } else if (raw.startsWith('### ')) repo = raw.slice(4).trim()
     else if (raw.startsWith('- ') && repo) item = [raw.slice(2)]
   }
-  return { exportedAt, teams, ...(inTools ? { tools } : {}) }
+  return { exportedAt, teams, ...(tools.accepted.length || tools.dismissed.length || lines.includes(TOOLS_HEADING) ? { tools } : {}), ...(skills.length ? { skills } : {}) }
 }
 
 export type ImportChoice = 'keep' | 'replace' | 'both'

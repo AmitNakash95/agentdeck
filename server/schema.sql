@@ -32,3 +32,19 @@ create table if not exists members (
   created_at  timestamptz not null default now(),
   revoked_at  timestamptz
 );
+
+-- Team skills: an agent skill folder (SKILL.md and its files). A member's share waits as 'proposed' until an admin
+-- approves it; approved skills reach every teammate's sessions.
+create table if not exists skills (
+  id          uuid primary key,
+  name        text not null,
+  description text not null,
+  files       jsonb not null,
+  author      text not null,
+  author_id   text not null,
+  status      text not null check (status in ('proposed', 'approved')),
+  created_at  timestamptz not null default now(),
+  decided_by  text,
+  decided_at  timestamptz
+);
+create index if not exists skills_name on skills (name, status);
