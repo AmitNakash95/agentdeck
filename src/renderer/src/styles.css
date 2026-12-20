@@ -166,6 +166,13 @@ kbd { font: 11px system-ui; opacity: 0.6; margin-inline-start: 6px; letter-spaci
   -webkit-app-region: drag;
 }
 .sidebar > * { -webkit-app-region: no-drag; }
+/* The sidebar never scrolls as a whole: brand, view switch and search stay on top, the session list in the middle
+   scrolls on its own, and the footer (teams, settings) is pinned and always visible, however short the window. */
+.sidebar { overflow: hidden; }
+.sidebar > * { flex: none; }
+.sidebar > .tree { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin-inline: -4px; padding-inline: 4px; scrollbar-width: thin; }
+.sidebar > .spacer { flex: 1 1 0; min-height: 0; }
+.sidebar > .footer { padding-top: 8px; box-shadow: 0 -1px 0 var(--line); margin-inline: -2px; padding-inline: 2px; }
 .brand { font-weight: 700; font-size: 15px; letter-spacing: -0.022em; display: flex; align-items: center; gap: 8px; padding: 0 6px 4px; }
 .brand img { width: 22px; height: 22px; }
 .badge { background: linear-gradient(180deg, color-mix(in srgb, var(--amber) 80%, #fff), var(--amber)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5); color: var(--badge-ink); border-radius: 10px; padding: 0 7px; font-size: 11px; font-weight: 650; min-width: 20px; text-align: center; animation: pop 320ms var(--ease); }
