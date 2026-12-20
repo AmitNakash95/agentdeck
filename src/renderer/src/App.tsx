@@ -79,8 +79,18 @@ export function App() {
     () =>
       window.api.onCommand((c) => {
         if (c.type === 'session-action') {
-          if (c.action === 'archived') {
+          if (c.action === 'split') {
+            setView('sessions')
+            setSplitIdState((cur) => {
+              const next = cur === c.id ? null : c.id
+              if (next) localStorage.setItem('agentdeck.split', next)
+              else localStorage.removeItem('agentdeck.split')
+              return next
+            })
+            setRightFocused(true)
+          } else if (c.action === 'archived') {
             disposeTerminal(c.id)
+            setSplitIdState((cur) => (cur === c.id ? null : cur))
             setActiveId((cur) => (cur === c.id ? null : cur))
           } else {
             openSession(c.id)
@@ -104,8 +114,19 @@ export function App() {
     localStorage.setItem('agentdeck.view', v)
     setViewState(v)
   }
+  // Split view: a second session beside the first. Sidebar clicks go to whichever pane you used last.
+  const [splitId, setSplitIdState] = useState<string | null>(() => localStorage.getItem('agentdeck.split'))
+  const [rightFocused, setRightFocused] = useState(false)
+  const setSplitId = (id: string | null) => {
+    if (id) localStorage.setItem('agentdeck.split', id)
+    else localStorage.removeItem('agentdeck.split')
+    setSplitIdState(id)
+    setRightFocused(!!id)
+  }
   const openSession = (id: string) => {
-    setActiveId(id)
+    if (splitId && rightFocused && id !== activeId) setSplitId(id)
+    else if (splitId === id) setRightFocused(true)
+    else setActiveId(id)
     setView('sessions')
   }
   const [query, setQuery] = useState('')
@@ -162,6 +183,7 @@ export function App() {
     if (active && active.id !== activeId) setActiveId(active.id)
   }, [active, activeId])
   const waiting = sessions.filter((s) => s.status === 'waiting').length
+  const split = splitId && splitId !== active?.id ? (sessions.find((s) => s.id === splitId) ?? null) : null
 
   return (
     <div className="app">
@@ -240,7 +262,7 @@ export function App() {
                               {p.sessions.map((s) => (
                                 <button
                                   key={s.id}
-                                  className={`session ${view === 'sessions' && s.id === activeId ? 'active' : ''}`}
+                                  className={`session ${view === 'sessions' && (s.id === activeId || s.id === split?.id) ? 'active' : ''}`}
                                   onClick={() => openSession(s.id)}
                                   onContextMenu={(e) => {
                                     e.preventDefault()
@@ -299,16 +321,35 @@ export function App() {
         ) : view === 'tools' ? (
           <ToolsPanel />
         ) : active ? (
-          <SessionView
-            key={active.id}
-            session={active}
-            action={pendingAction?.id === active.id ? pendingAction : undefined}
-            onActionDone={() => setPendingAction(null)}
-            onArchived={() => {
-              disposeTerminal(active.id)
-              setActiveId(sessions.find((s) => s.id !== active.id)?.id ?? null)
-            }}
-          />
+          <div className={`split ${split ? 'on' : ''}`}>
+            <div className={`pane ${split && !rightFocused ? 'focused' : ''}`} onMouseDownCapture={() => setRightFocused(false)}>
+              <SessionView
+                key={active.id}
+                session={active}
+                action={pendingAction?.id === active.id ? pendingAction : undefined}
+                onActionDone={() => setPendingAction(null)}
+                onArchived={() => {
+                  disposeTerminal(active.id)
+                  setActiveId(sessions.find((s) => s.id !== active.id && s.id !== split?.id)?.id ?? null)
+                }}
+              />
+            </div>
+            {split && (
+              <div className={`pane ${rightFocused ? 'focused' : ''}`} onMouseDownCapture={() => setRightFocused(true)}>
+                <SessionView
+                  key={split.id}
+                  session={split}
+                  action={pendingAction?.id === split.id ? pendingAction : undefined}
+                  onActionDone={() => setPendingAction(null)}
+                  onCloseSplit={() => setSplitId(null)}
+                  onArchived={() => {
+                    disposeTerminal(split.id)
+                    setSplitId(null)
+                  }}
+                />
+              </div>
+            )}
+          </div>
         ) : (
           <div className="empty">
             <img className="hero for-dark" src={mark} alt="" />
@@ -374,12 +415,14 @@ function SessionView({
   session,
   onArchived,
   action,
-  onActionDone
+  onActionDone,
+  onCloseSplit
 }: {
   session: Session
   onArchived: () => void
   action?: { action: 'rename' | 'learning'; n: number }
   onActionDone?: () => void
+  onCloseSplit?: () => void
 }) {
   const [tab, setTab] = useState<'terminal' | 'changes'>('terminal')
   const [renaming, setRenaming] = useState(false)
@@ -467,6 +510,7 @@ function SessionView({
           <Act icon="folder" label="Open folder" onClick={() => void run(window.api.openInEditor(session.id))} />
           <Act icon="bulb" label="Save learning" onClick={saveLearning} />
           <Act icon="archive" label="Archive" className="danger" onClick={archive} />
+          {onCloseSplit && <Act icon="close" label="Close split" onClick={onCloseSplit} />}
         </div>
       </header>
       <SessionStats session={session} onError={setError} />

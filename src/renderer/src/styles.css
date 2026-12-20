@@ -551,3 +551,11 @@ h2 > .icon, h3 > .icon { color: var(--muted); }
 .result-sub mark { background: color-mix(in srgb, var(--amber) 35%, transparent); color: inherit; border-radius: 2px; }
 .tree .session.result { display: flex; flex-direction: column; align-items: stretch; grid-template-columns: none; width: 100%; text-align: start; }
 .tree .session.result .result-head { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; }
+
+/* Split view: two sessions side by side; the pane you used last takes sidebar clicks */
+.split { display: flex; flex: 1; min-height: 0; min-width: 0; }
+.split > .pane { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; }
+.split.on > .pane + .pane { border-inline-start: 1px solid var(--line-strong, var(--line)); }
+.split.on > .pane:not(.focused) { opacity: 0.86; }
+.split.on > .pane.focused .toolbar { box-shadow: inset 0 2px 0 var(--accent), 0 1px 0 var(--line); }
+.split > .pane > .session-view { flex: 1; min-height: 0; height: auto; }

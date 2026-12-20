@@ -396,6 +396,7 @@ ipcMain.on('sessions:menu', (e, id: string) => {
   const menu = Menu.buildFromTemplate([
     { label: 'Open', click: () => command({ type: 'open-session', id }) },
     { label: 'Rename…', click: act('rename') },
+    { label: 'Open in split view', click: () => command({ type: 'session-action', id, action: 'split' }) },
     { type: 'separator' },
     live
       ? { label: 'Stop', toolTip: 'Stop the agent; Resume continues it', click: () => void sessions.pause(id).catch(fail) }
