@@ -1,6 +1,7 @@
 import { NextStep, PrChip } from './Branch'
+import { SubAgents } from './SubAgents'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { AGENTS, type AgentId, type DiffResult, type LinearIssue, type Presence, type Session, type Settings, type TeamsView } from '../../shared/types'
+import { AGENTS, STATE_LABEL, needsYou, sessionState, type AgentId, type DiffResult, type LinearIssue, type Presence, type Session, type Settings, type TeamsView } from '../../shared/types'
 import { disposeTerminal, getTerminal, setTerminalTheme } from './terminals'
 import { Dashboard } from './Dashboard'
 import { TicketPicker } from './Linear'
@@ -183,7 +184,7 @@ export function App() {
   useEffect(() => {
     if (active && active.id !== activeId) setActiveId(active.id)
   }, [active, activeId])
-  const waiting = sessions.filter((s) => s.status === 'waiting').length
+  const waiting = sessions.filter(needsYou).length
   const split = splitId && splitId !== active?.id ? (sessions.find((s) => s.id === splitId) ?? null) : null
 
   return (
@@ -193,7 +194,7 @@ export function App() {
           <img className="for-dark" src={mark} alt="" />
           <img className="for-light" src={markLight} alt="" />
           AgentDeck
-          {waiting > 0 && <span className="badge" title="Sessions waiting for you">{waiting}</span>}
+          {waiting > 0 && <span className="badge" title="Sessions that need you">{waiting}</span>}
         </div>
         <button className="primary" onClick={() => setShowNew(true)}>
           <Icon name="plus" size={15} /> New session <kbd>{MOD}N</kbd>
@@ -221,7 +222,7 @@ export function App() {
             const hideTeam = !multiTeam && team.id === 'personal'
             if (team.id === 'personal' && multiTeam && team.projects.length === 0) return null
             const teamOpen = hideTeam || !collapsed.has(`t:${team.id}`)
-            const teamWaiting = team.projects.reduce((n, p) => n + p.sessions.filter((s) => s.status === 'waiting').length, 0)
+            const teamWaiting = team.projects.reduce((n, p) => n + p.sessions.filter(needsYou).length, 0)
             return (
               <section key={team.id} className="tree-team">
                 {!hideTeam && (
@@ -250,7 +251,7 @@ export function App() {
                     {team.projects.map((p) => {
                       const key = `p:${team.id}:${p.key}`
                       const open = !collapsed.has(key)
-                      const pWaiting = p.sessions.filter((s) => s.status === 'waiting').length
+                      const pWaiting = p.sessions.filter(needsYou).length
                       return (
                         <div key={p.key} className="tree-project">
                           <button className="disclosure project-head" aria-expanded={open} onClick={() => toggle(key)} title={p.key}>
@@ -260,10 +261,10 @@ export function App() {
                           </button>
                           <div className={`tree-body ${open ? 'open' : ''}`}>
                             <div className="tree-inner">
-                              {p.sessions.map((s) => (
+                              {[...p.sessions].sort((a, b) => Number(!!a.resolved) - Number(!!b.resolved)).map((s) => (
                                 <button
                                   key={s.id}
-                                  className={`session ${view === 'sessions' && (s.id === activeId || s.id === split?.id) ? 'active' : ''}`}
+                                  className={`session ${s.resolved ? 'resolved' : ''} ${view === 'sessions' && (s.id === activeId || s.id === split?.id) ? 'active' : ''}`}
                                   onClick={() => openSession(s.id)}
                                   onContextMenu={(e) => {
                                     e.preventDefault()
@@ -271,8 +272,14 @@ export function App() {
                                   }}
                                   title="Right-click for actions"
                                 >
-                                  <span className={`dot ${s.status}`} title={s.status} />
+                                  <span className={`dot ${sessionState(s)}`} title={STATE_LABEL[sessionState(s)]} />
                                   <span className="session-title">{s.title}</span>
+                                  {!!s.subagents?.running && (
+                                    <span className="sub-count" title={`${s.subagents.running} sub-agent${s.subagents.running === 1 ? '' : 's'} working`}>
+                                      <Icon name="users" size={11} />
+                                      {s.subagents.running}
+                                    </span>
+                                  )}
                                   <span className="agent">{AGENTS[s.agent].label}</span>
                                 </button>
                               ))}
@@ -379,7 +386,6 @@ export function App() {
   )
 }
 
-const STATUS_LABEL: Record<Session['status'], string> = { running: 'Working', waiting: 'Waiting for you', exited: 'Done' }
 
 /** A toolbar button: icon and label, or the icon alone when the window is narrow (the label stays as its name). */
 function Act({
@@ -495,7 +501,7 @@ function SessionView({
             <span className="meta-rest">
               {' · '}
               {AGENTS[session.agent].label}
-              {session.model ? ` (${session.model})` : ''} · {STATUS_LABEL[session.status]}
+              {session.model ? ` (${session.model})` : ''} · {STATE_LABEL[sessionState(session)]}
               {session.exitCode !== undefined && session.exitCode !== 0 && ` (${session.exitCode})`}
             </span>
           </div>
@@ -517,6 +523,7 @@ function SessionView({
         </div>
       </header>
       <NextStep session={session} onError={setError} />
+      <SubAgents session={session} />
       <SessionStats session={session} onError={setError} />
       {error && <div className="error" onClick={() => setError('')}>{error}</div>}
       <TerminalPane id={session.id} visible={tab === 'terminal'} />

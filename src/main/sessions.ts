@@ -1,13 +1,15 @@
 import { randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, writeFileSync, realpathSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync, realpathSync, statSync } from 'node:fs'
 import { basename, delimiter, join } from 'node:path'
 import { EventEmitter } from 'node:events'
 import * as pty from 'node-pty'
-import { AGENTS, MODEL_NAME, type BranchState, type Insights, type NewSessionInput, type Session } from '../shared/types'
+import { AGENTS, MODEL_NAME, usesClaude, type BranchState, type Insights, type NewSessionInput, type Session } from '../shared/types'
 import { SESSION_FILE, findPr, nextStep, prNumber, sessionContext, upstreamOf } from './branch'
 import * as g from './git'
 import { handoffPrompt, sessionRecap } from './metrics'
-import { HANDOFF_PHASE, stopAgent, type HandoffPhase } from './handoff'
+import { HANDOFF_PHASE, quietReason, stopAgent, type HandoffPhase } from './handoff'
+import { readSubagents } from './subagents'
+import { claudeFiles } from './tools/reader'
 import { INSTALL_HINT, resolveAgent } from './agents'
 import { CONTEXT, WORKTREES, contextSlug, loadSessions, saveSessions } from './store'
 import { Team } from './team'
@@ -23,6 +25,14 @@ interface Live {
   lastOutput: number
   cols: number
   rows: number
+}
+
+function mtimeOf(f: string): number {
+  try {
+    return statSync(f).mtimeMs
+  } catch {
+    return 0
+  }
 }
 
 function slug(text: string): string {
@@ -51,6 +61,8 @@ export class SessionManager extends EventEmitter {
   // Branches and pull requests change outside AgentDeck (CI, reviewers, merges): read them every two minutes.
   private branchTimer = setInterval(() => void this.refreshBranches(), 120_000)
   private branchFirst = setTimeout(() => void this.refreshBranches(), 5_000)
+  // Spawned agents start and finish while the session works: read them often, cheaply (cached by file size).
+  private subTimer = setInterval(() => this.refreshSubagents(), 3_000)
   private gh: Promise<string | null> | undefined
 
   /** Called when a repo's context folder is linked into a new worktree (to deliver its tools). */
@@ -262,6 +274,8 @@ export class SessionManager extends EventEmitter {
     state.next = nextStep(s, state, ahead)
     s.branchState = state
     if (pr) s.pr = pr.url
+    // Merged: the work is in. Resolved, once (reopening it is yours).
+    if (pr?.state === 'merged' && prev?.pr?.state !== 'merged') s.resolved = true
     const file = join(s.worktree, SESSION_FILE)
     const text = sessionContext(s, state)
     if ((existsSync(file) ? readFileSync(file, 'utf8') : '') !== text) writeFileSync(file, text)
@@ -271,6 +285,25 @@ export class SessionManager extends EventEmitter {
       this.changed()
     }
     return state
+  }
+
+  /** The agents each live Claude Code session spawned, from its latest transcript. */
+  refreshSubagents(): void {
+    let changed = false
+    for (const s of this.sessions) {
+      if (!usesClaude(s.agent) || !this.live.has(s.id)) continue
+      const latest = claudeFiles(s.worktree)
+        .map((f) => ({ f, at: mtimeOf(f) }))
+        .sort((a, b) => b.at - a.at)[0]?.f
+      const all = latest ? readSubagents(latest) : []
+      const next = all.length ? { running: all.filter((a) => a.state === 'running').length, total: all.length, recent: all.slice(-8) } : undefined
+      if (JSON.stringify(next) !== JSON.stringify(s.subagents)) {
+        if (next) s.subagents = next
+        else delete s.subagents
+        changed = true
+      }
+    }
+    if (changed) this.changed()
   }
 
   async refreshBranches(): Promise<void> {
@@ -373,6 +406,7 @@ export class SessionManager extends EventEmitter {
       const live = this.live.get(s.id)
       if (live && s.status === 'running' && now - live.lastOutput > QUIET_MS) {
         s.status = 'waiting'
+        s.attention = quietReason(live.backlog.slice(-20_000), s.agent === 'shell' ? undefined : (sessionRecap(s)?.lastReport ?? undefined))
         this.emit('attention', s, 'waiting')
         this.changed()
       }
@@ -381,6 +415,24 @@ export class SessionManager extends EventEmitter {
 
   write(id: string, data: string): void {
     this.live.get(id)?.proc.write(data)
+  }
+
+  /** What you type: sending the agent something (Enter) reopens a resolved session. */
+  input(id: string, data: string): void {
+    const s = this.sessions.find((x) => x.id === id)
+    if (s?.resolved && /\r/.test(data)) {
+      delete s.resolved
+      this.changed()
+    }
+    this.write(id, data)
+  }
+
+  /** Marks a session resolved (or open again). */
+  resolve(id: string, resolved: boolean): void {
+    const s = this.get(id)
+    if (resolved) s.resolved = true
+    else delete s.resolved
+    this.changed()
   }
 
   resize(id: string, cols: number, rows: number): void {
@@ -612,6 +664,7 @@ export class SessionManager extends EventEmitter {
   dispose(): void {
     clearInterval(this.timer)
     clearInterval(this.branchTimer)
+    clearInterval(this.subTimer)
     clearTimeout(this.branchFirst)
     clearInterval(this.teamTimer)
     clearTimeout(this.publishTimer)

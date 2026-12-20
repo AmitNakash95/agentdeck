@@ -126,3 +126,20 @@ export async function stopAgent(
   await io.kill()
   return 'killed'
 }
+
+/**
+ * After an agent goes quiet: does it need you (a permission or choice prompt on screen, or its last message asks
+ * something), or did it finish its turn?
+ */
+export function quietReason(screen: string, lastReport?: string): 'input' | 'done' {
+  if (awaitingChoice(screen)) return 'input'
+  const said = (lastReport ?? '').trim()
+  if (said) {
+    const last = said.split('\n').map((l) => l.trim()).filter(Boolean).pop() ?? ''
+    if (/\?\s*\**\s*$/.test(last) || /\b(should I|shall I|do you want|would you like|which (one|option)|let me know|confirm)\b/i.test(said.slice(-400))) return 'input'
+    return 'done'
+  }
+  // No transcript (Gemini, a shell): the last lines on screen.
+  const tail = screen.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\x1b\][^\x07]*\x07/g, '').trim().split('\n').slice(-12).join('\n')
+  return /\?\s*$/m.test(tail) ? 'input' : 'done'
+}

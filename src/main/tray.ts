@@ -1,6 +1,6 @@
 import { Menu, Tray, app, nativeImage, type MenuItemConstructorOptions } from 'electron'
 import { join } from 'node:path'
-import { AGENTS, type AppCommand, type Session } from '../shared/types'
+import { AGENTS, needsYou, type AppCommand, type Session } from '../shared/types'
 
 /** Where the tray images live: build/ in development, the app's resources when installed. */
 const imageDir = () => (app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'build'))
@@ -42,7 +42,7 @@ export class AppTray {
 
   update(sessions: Session[]): void {
     if (!this.tray) return
-    const waiting = sessions.filter((s) => s.status === 'waiting')
+    const waiting = sessions.filter(needsYou)
     const running = sessions.filter((s) => s.status === 'running')
     // Only rebuild when something visible changed (sessions emit often while agents print).
     const key = JSON.stringify([waiting.map((s) => [s.id, s.title]), running.length])
@@ -51,7 +51,7 @@ export class AppTray {
 
     const summary =
       waiting.length > 0
-        ? `${waiting.length} waiting for you`
+        ? `${waiting.length} need${waiting.length === 1 ? 's' : ''} you`
         : running.length > 0
           ? `${running.length} working, none waiting`
           : 'No sessions running'

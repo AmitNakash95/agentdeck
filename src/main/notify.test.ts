@@ -33,7 +33,7 @@ const teamOf = (s: Session) => s.teamId ?? 'personal'
 
 describe('sessionNote', () => {
   it('opens the session on click', () => {
-    expect(sessionNote(session(), 'waiting')).toMatchObject({ kind: 'waiting', body: 'Waiting for you · shop', command: { type: 'open-session', id: 's1' } })
+    expect(sessionNote(session(), 'waiting')).toMatchObject({ kind: 'waiting', body: 'Needs you · shop', command: { type: 'open-session', id: 's1' } })
     expect(sessionNote(session(), 'exited').kind).toBe('done')
   })
 })

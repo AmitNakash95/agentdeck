@@ -48,8 +48,10 @@ export function prNote(s: Session, prev: BranchState | undefined, now: BranchSta
 
 /** A session of yours needs you or has ended. */
 export function sessionNote(s: Session, why: 'waiting' | 'exited'): Note {
+  if (why === 'waiting' && s.attention === 'done')
+    return { kind: 'done', title: s.title, body: `Done · ${project(s.repoKey)}. Review it, or mark it resolved.`, command: { type: 'open-session', id: s.id } }
   return why === 'waiting'
-    ? { kind: 'waiting', title: s.title, body: `Waiting for you · ${project(s.repoKey)}`, command: { type: 'open-session', id: s.id } }
+    ? { kind: 'waiting', title: s.title, body: `Needs you · ${project(s.repoKey)}`, command: { type: 'open-session', id: s.id } }
     : { kind: 'done', title: s.title, body: `Finished · ${project(s.repoKey)}. Review its changes.`, command: { type: 'open-session', id: s.id } }
 }
 

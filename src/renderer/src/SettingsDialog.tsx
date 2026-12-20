@@ -73,13 +73,13 @@ export function SettingsDialog({ settings, onClose }: { settings: Settings; onCl
               </p>
               <Toggle
                 label="A session needs you"
-                hint="An agent is waiting for your input."
+                hint="An agent asks you something or waits for a permission."
                 checked={settings.notifyWaiting}
                 onChange={(v) => set({ notifyWaiting: v })}
               />
               <Toggle
                 label="A session finished"
-                hint="Its changes are ready to review."
+                hint="It finished its turn or its process ended: its changes are ready to review. Pull requests that merge, fail checks or get a review notify here too."
                 checked={settings.notifyDone}
                 onChange={(v) => set({ notifyDone: v })}
               />

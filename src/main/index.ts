@@ -568,6 +568,9 @@ ipcMain.on('sessions:menu', (e, id: string) => {
   const menu = Menu.buildFromTemplate([
     { label: 'Open', click: () => command({ type: 'open-session', id }) },
     { label: 'Rename…', click: act('rename') },
+    s.resolved
+      ? { label: 'Reopen', click: () => sessions.resolve(id, false) }
+      : { label: 'Mark resolved', toolTip: 'Done with it: it moves to the end of its project', click: () => sessions.resolve(id, true) },
     { label: 'Open in split view', click: () => command({ type: 'session-action', id, action: 'split' }) },
     { type: 'separator' },
     live
@@ -661,7 +664,8 @@ ipcMain.handle('sessions:commit', (_e, id: string, message: string) => sessions.
 ipcMain.handle('sessions:archive', (_e, id: string, deleteBranch: boolean) => sessions.archive(id, deleteBranch))
 ipcMain.handle('sessions:learning', (_e, id: string, text: string) => sessions.addLearning(id, text))
 ipcMain.handle('sessions:open', (_e, id: string) => shell.openPath(sessions.worktreeOf(id)))
-ipcMain.on('sessions:write', (_e, id: string, data: string) => sessions.write(id, data))
+ipcMain.on('sessions:write', (_e, id: string, data: string) => sessions.input(id, data))
+ipcMain.handle('sessions:resolve', (_e, id: string, resolved: boolean) => sessions.resolve(id, resolved === true))
 ipcMain.on('sessions:resize', (_e, id: string, cols: number, rows: number) => sessions.resize(id, cols, rows))
 ipcMain.handle('repo:branches', (_e, repo: string) => listBranches(repo))
 ipcMain.handle('repo:pick', async () => {

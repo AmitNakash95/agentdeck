@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AGENTS, type SearchHit, type Session } from '../../shared/types'
+import { AGENTS, sessionState, type SearchHit, type Session } from '../../shared/types'
 import { Icon } from './Icon'
 
 const MOD = navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl+'
@@ -69,7 +69,7 @@ export function SearchResults({ query, sessions, activeId, onOpen }: { query: st
       }}
     >
       <span className="result-head">
-        <span className={`dot ${s.status}`} />
+        <span className={`dot ${sessionState(s)}`} />
         <span className="session-title">{s.title}</span>
         <span className="agent">{AGENTS[s.agent].label}</span>
       </span>

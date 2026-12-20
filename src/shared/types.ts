@@ -15,6 +15,24 @@ export const usesClaude = (a: AgentId): boolean => a === 'claude' || a === 'olla
 /** A model name an agent CLI accepts: opus, gpt-5-codex, qwen3-coder:30b, hf.co/org/model:Q4_K_M. */
 export const MODEL_NAME = /^[\w.:/@-]{1,100}$/
 
+/**
+ * What a session means for you, from its process status and what it said last:
+ * working · needs you (a question or a permission prompt) · done (finished its turn) · resolved (you, or a merged
+ * pull request, closed it) · stopped (the process ended with an error).
+ */
+export type SessionState = 'working' | 'needs-you' | 'done' | 'resolved' | 'stopped'
+
+export const STATE_LABEL: Record<SessionState, string> = { working: 'Working', 'needs-you': 'Needs you', done: 'Done', resolved: 'Resolved', stopped: 'Stopped' }
+
+export function sessionState(s: Pick<Session, 'status' | 'attention' | 'resolved' | 'exitCode'>): SessionState {
+  if (s.resolved) return 'resolved'
+  if (s.status === 'running') return 'working'
+  if (s.status === 'waiting') return s.attention === 'done' ? 'done' : 'needs-you'
+  return s.exitCode === 0 ? 'done' : 'stopped'
+}
+
+export const needsYou = (s: Pick<Session, 'status' | 'attention' | 'resolved' | 'exitCode'>) => sessionState(s) === 'needs-you'
+
 /** running: output in the last few seconds; waiting: alive but quiet (probably needs you); exited: process ended. */
 export type SessionStatus = 'running' | 'waiting' | 'exited'
 
@@ -45,6 +63,12 @@ export interface Session {
   branchState?: BranchState
   /** How many times its conversation was handed off to a fresh one. */
   handoffs?: number
+  /** While waiting: the agent asked something or shows a prompt (input), or finished its turn (done). */
+  attention?: 'input' | 'done'
+  /** Agents it spawned in its current conversation: how many are working, and the most recent ones. */
+  subagents?: { running: number; total: number; recent: SubAgent[] }
+  /** Closed by you, or by its pull request merging. Cleared when you send the agent something new. */
+  resolved?: boolean
   /** A handoff under way, and its step. */
   handoff?: 'finishing' | 'wrapping-up' | 'exiting' | 'stopping' | 'starting'
   /** The Linear ticket this session works on. */
@@ -95,6 +119,17 @@ export interface UpdateStatus {
   percent?: number
   error?: string
   checkedAt?: number
+}
+
+/** An agent a session spawned (Claude Code's Agent tool). */
+export interface SubAgent {
+  id: string
+  description: string
+  /** Its type: general-purpose, Explore, a custom agent… */
+  kind: string
+  state: 'running' | 'done' | 'failed'
+  startedAt: number
+  endedAt?: number
 }
 
 export interface SessionTiming {
@@ -506,6 +541,8 @@ export interface Api {
   /** Ends the agent's conversation and starts a fresh one here, briefed on the work so far. */
   /** Asks the agent to stop, waits for it to exit, then starts a fresh conversation briefed on the work. force: stop it right away. */
   handoff(id: string, force?: boolean): Promise<void>
+  /** Marks a session resolved, or open again. */
+  resolve(id: string, resolved: boolean): Promise<void>
   /** A new name; the branch keeps its own. */
   renameSession(id: string, title: string): Promise<Session>
   openInEditor(id: string): Promise<void>

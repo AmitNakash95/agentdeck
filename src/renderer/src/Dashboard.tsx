@@ -1,6 +1,6 @@
 import { Icon, type IconName } from './Icon'
 import { useEffect, useMemo, useState } from 'react'
-import { AGENTS, type Insights, type Presence, type Session, type TeamsView } from '../../shared/types'
+import { AGENTS, needsYou, sessionState, type Insights, type Presence, type Session, type TeamsView } from '../../shared/types'
 
 /**
  * The overview: only what you would act on. What is waiting for you, what changed and needs review, who is on which
@@ -30,7 +30,7 @@ export function Dashboard({
   }, [])
 
   const teamName = (id?: string) => teams?.teams.find((t) => t.id === (id ?? 'personal'))?.name ?? 'Personal'
-  const waiting = sessions.filter((s) => s.status === 'waiting').sort((a, b) => (a.statusSince ?? 0) - (b.statusSince ?? 0))
+  const waiting = sessions.filter(needsYou).sort((a, b) => (a.statusSince ?? 0) - (b.statusSince ?? 0))
   const running = sessions.filter((s) => s.status === 'running')
   const remote = teammates.filter((t) => t.machine.startsWith('remote'))
   const changes = insights?.changes ?? {}
@@ -62,7 +62,7 @@ export function Dashboard({
       )}
 
       <section className="tiles">
-        <Tile tone="amber" value={waiting.length} label="Waiting for you" hint={waiting[0] ? `longest ${ago(waiting[0].statusSince, now)}` : 'nothing blocked'} />
+        <Tile tone="amber" value={waiting.length} label="Needs you" hint={waiting[0] ? `longest ${ago(waiting[0].statusSince, now)}` : 'nothing blocked'} />
         <Tile tone="green" value={running.length} label="Working now" hint={`${sessions.length - running.length - waiting.length} done`} />
         <Tile tone="blue" value={teammates.length} label="Teammates live" hint={remote.length ? `${remote.length} remote agent${remote.length === 1 ? '' : 's'}` : 'people in AgentDeck'} />
         <Tile
@@ -102,7 +102,7 @@ export function Dashboard({
               const c = changes[s.id]
               return (
                 <button key={s.id} className="row-item change" onClick={() => onOpen(s.id)}>
-                  <span className={`dot ${s.status}`} />
+                  <span className={`dot ${sessionState(s)}`} />
                   <span className="row-main">
                     <strong>{s.title}</strong>
                     <span className="muted">
