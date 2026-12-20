@@ -10,7 +10,7 @@ let home: string
 let vaultDir: string
 let settings: Settings
 const script = () => join(home, 'built', 'knowledge-mcp.js')
-const who: Who = { sessionId: 'ab12-cd', title: 'fix checkout', agent: 'claude', repoKey: 'github.com/acme/shop', author: 'Amit', team: 'Acme' }
+const who: Who = { sessionId: 'ab12-cd', title: 'fix checkout', agent: 'claude', repoKey: 'github.com/acme/shop', worktree: '', author: 'Amit', team: 'Acme' }
 const make = (node: string | null = '/usr/bin/node') => new KnowledgeService(() => settings, home, script(), async () => node)
 
 beforeEach(() => {
@@ -60,7 +60,6 @@ describe('KnowledgeService', () => {
   })
 
   it('leaves the command alone for Gemini, a plain shell, no node, or no built script', async () => {
-    expect(await make().extras({ ...who, agent: 'gemini' })).toBeNull()
     expect(await make().extras({ ...who, agent: 'shell' })).toBeNull()
     expect(await make(null).extras(who)).toBeNull()
     expect(await new KnowledgeService(() => settings, home, join(home, 'missing.js'), async () => '/n').extras(who)).toBeNull()

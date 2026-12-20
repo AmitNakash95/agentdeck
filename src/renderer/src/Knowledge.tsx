@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { KnowledgeStatus, Settings } from '../../shared/types'
+import type { KnowledgeHit, KnowledgeReviewItem, KnowledgeStatus, Settings } from '../../shared/types'
 import { Icon } from './Icon'
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
@@ -8,6 +8,26 @@ const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
 export function KnowledgeSection({ settings, set }: { settings: Settings; set: (p: Partial<Settings>) => void }) {
   const [status, setStatus] = useState<KnowledgeStatus | null>(null)
   const [busy, setBusy] = useState(false)
+  const [query, setQuery] = useState('')
+  const [hits, setHits] = useState<KnowledgeHit[] | null>(null)
+  const [review, setReview] = useState<KnowledgeReviewItem[]>([])
+  const [note, setNote] = useState('')
+  const loadReview = () => void window.api.knowledgeReview().then(setReview)
+  useEffect(() => {
+    if (settings.knowledgeDir) loadReview()
+    else setReview([])
+  }, [settings.knowledgeDir])
+  const search = (q: string) => {
+    setQuery(q)
+    if (!q.trim()) return setHits(null)
+    void window.api.knowledgeSearch(q).then((h) => setHits(h))
+  }
+  const resolve = (name: string, action: 'merge' | 'keep') =>
+    void window.api
+      .knowledgeResolve(name, action)
+      .then(setNote)
+      .catch((e: unknown) => setNote(e instanceof Error ? e.message : String(e)))
+      .finally(loadReview)
   useEffect(() => void window.api.knowledgeStatus().then(setStatus), [settings.knowledgeDir, settings.knowledgeEmbeddings, settings.knowledgeModel])
 
   return (
@@ -59,6 +79,40 @@ export function KnowledgeSection({ settings, set }: { settings: Settings; set: (
           )}
         </span>
       </div>
+      {settings.knowledgeDir && status?.enabled && !status.problem && (
+        <div className="setting">
+          <span className="setting-text">
+            <span className="setting-label">Search the notes</span>
+            <input type="search" value={query} placeholder="An error message, a symptom, a topic" aria-label="Search the notes" onChange={(e) => search(e.target.value)} />
+            {hits && !hits.length && <span className="setting-hint">Nothing matches.</span>}
+            {hits?.map((h) => (
+              <button key={h.path} className="link" onClick={() => void window.api.knowledgeOpenNote(h.path)}>
+                [{h.type}] {h.title}
+                {h.summary && <span className="setting-hint"> {h.summary}</span>}
+              </button>
+            ))}
+          </span>
+        </div>
+      )}
+      {review.length > 0 && (
+        <div className="setting">
+          <span className="setting-text">
+            <span className="setting-label">Needs review ({review.length})</span>
+            <span className="setting-hint">Notes that look like copies of another note, or drafts. Merge folds a copy into the older note (the copy is kept in AgentDeck/.agentdeck/merged).</span>
+            {review.map((r) => (
+              <span key={r.path} className="row">
+                <button className="link" onClick={() => void window.api.knowledgeOpenNote(r.path)}>
+                  {r.title}
+                </button>
+                <span className="setting-hint">{r.duplicateOf ? `looks like “${r.duplicateOf}”` : 'draft'}</span>
+                {r.duplicateOf && <button onClick={() => resolve(r.name, 'merge')}>Merge</button>}
+                <button onClick={() => resolve(r.name, 'keep')}>Keep</button>
+              </span>
+            ))}
+            {note && <span className="setting-hint">{note}</span>}
+          </span>
+        </div>
+      )}
       {settings.knowledgeDir && (
         <label className="setting">
           <span className="setting-text">

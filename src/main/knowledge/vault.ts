@@ -6,6 +6,7 @@ import {
   MAX_BODY,
   MAX_TITLE,
   MANAGED,
+  AGENT_TYPES,
   NOTE_TYPES,
   addSeen,
   cleanTags,
@@ -347,7 +348,7 @@ export class Vault {
     const secret = findSecret(`${title}\n${body}`)
     if (secret) return bad(`This looks like it contains ${secret}. Notes are shared and kept for years: describe where the secret lives instead of writing it down.`)
     const rawType = oneLine(input.type).toLowerCase()
-    if (rawType && !NOTE_TYPES.includes(rawType as NoteType)) return bad(`Unknown type "${rawType}". Use one of: ${NOTE_TYPES.join(', ')}.`)
+    if (rawType && !(ctx.origin === 'import' ? NOTE_TYPES : AGENT_TYPES).includes(rawType as never)) return bad(`Unknown type "${rawType}". Use one of: ${AGENT_TYPES.join(', ')}.`)
     const type = (rawType || 'lesson') as NoteType
     const project = input.project === undefined ? ctx.project : /^(general|none)?$/i.test(oneLine(input.project)) ? '' : oneLine(input.project).toLowerCase()
     const tags = cleanTags(input.tags)
@@ -438,6 +439,43 @@ export class Vault {
         message: `Saved as [[${name}]]${related.length ? `, linked to ${related.map((r) => `[[${r}]]`).join(', ')}` : ''}.${possible ? ` It looks like [[${possible}]]: listed in Review.md for a person to merge.` : ''}${old ? ` Marked [[${nameOf(old)}]] as replaced.` : ''}`
       }
     })
+  }
+
+  /** Notes waiting for a person: possible duplicates and drafts. */
+  review(): Note[] {
+    return this.notes().filter((n) => n.possibleDuplicate || n.status === 'draft')
+  }
+
+  /**
+   * Settles a note from Review. `keep`: it stays, the "possible duplicate" mark goes. `merge`: its note of origin gets a
+   * "seen again" line and the copy moves to .agentdeck/merged/ (nothing is deleted; move it back to undo).
+   */
+  async resolve(ref: string, action: 'merge' | 'keep'): Promise<string> {
+    return this.locked(async () => {
+      const notes = this.notes()
+      const n = this.find(ref, notes)
+      if (!n) throw new Error(`No note named "${oneLine(ref)}".`)
+      const target = n.possibleDuplicate ? this.find(n.possibleDuplicate, notes) : null
+      const file = this.inside(n.path!)
+      if (action === 'merge' && target) {
+        const day = this.today()
+        this.atomic(this.inside(target.path!), addSeen(this.text(target), `Merged ${day} from a copy: ${summary(n) || n.title}`, day))
+        const dest = this.inside(`.agentdeck/merged/${basename(file)}`)
+        mkdirSync(dirname(dest), { recursive: true })
+        renameSync(file, dest)
+      } else {
+        this.atomic(file, this.text(n).replace(/^possible-duplicate:.*\n/m, '').replace(/^status: draft$/m, 'status: active'))
+      }
+      this.writeIndexes(this.notes())
+      return action === 'merge' && target ? `Merged into [[${nameOf(target)}]].` : `Kept [[${nameOf(n)}]].`
+    })
+  }
+
+  /** Tags already in use, most used first: the vocabulary imported lessons are matched against. */
+  tagsInUse(notes = this.notes()): string[] {
+    const count = new Map<string, number>()
+    for (const n of notes) for (const t of n.tags) count.set(t, (count.get(t) ?? 0) + 1)
+    return [...count].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([t]) => t)
   }
 
   /** Writes `.agentdeck/KNOWLEDGE.md`-style text for a project into each target folder that exists. */

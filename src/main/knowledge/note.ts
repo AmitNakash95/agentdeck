@@ -3,7 +3,9 @@
  * functions only (no Electron, no filesystem), so the MCP server, the app and the tests share them.
  */
 
-export const NOTE_TYPES = ['lesson', 'fix', 'gotcha', 'howto', 'idea', 'decision'] as const
+/** What agents may write. `tool` and `skill` are reference notes AgentDeck writes about the team's tools and skills. */
+export const AGENT_TYPES = ['lesson', 'fix', 'gotcha', 'howto', 'idea', 'decision'] as const
+export const NOTE_TYPES = [...AGENT_TYPES, 'tool', 'skill'] as const
 export type NoteType = (typeof NOTE_TYPES)[number]
 export const STATUSES = ['active', 'superseded', 'draft'] as const
 export type NoteStatus = (typeof STATUSES)[number]

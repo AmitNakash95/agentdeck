@@ -1,4 +1,4 @@
-import { NOTE_TYPES, oneLine } from './note'
+import { AGENT_TYPES, oneLine } from './note'
 import type { Context, Vault } from './vault'
 
 /**
@@ -45,7 +45,7 @@ export const TOOLS = [
       {
         title: { type: 'string', maxLength: 140, description: 'The symptom or the rule in one line, as someone would search for it.' },
         body: { type: 'string', maxLength: 6000, description: 'Markdown. **When:** … **Do:** … **Why:** … **Check:** …' },
-        type: { type: 'string', enum: [...NOTE_TYPES], default: 'lesson' },
+        type: { type: 'string', enum: [...AGENT_TYPES], default: 'lesson' },
         tags: { type: 'array', items: { type: 'string' }, maxItems: 8, description: 'Topics, lowercase: postgres, ci, auth.' },
         related: { type: 'array', items: { type: 'string' }, description: 'Names of notes this builds on (related notes are also found automatically).' },
         supersedes: { type: 'string', description: 'The name of a note this one replaces.' },

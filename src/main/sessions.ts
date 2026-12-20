@@ -127,8 +127,11 @@ export class SessionManager extends EventEmitter {
     }
   }
 
-  /** Rewrites every project's KNOWLEDGE.md (agents may have saved notes since). */
-  refreshDigests(): void {
+  /**
+   * Housekeeping for the vault, every two minutes: files what agents left in inbox folders, sends notes marked
+   * `share: team` to their team, and rewrites every project's KNOWLEDGE.md (agents may have saved notes since).
+   */
+  async refreshDigests(): Promise<void> {
     if (!this.knowledge?.enabled) return
     const dirs = new Map<string, Set<string>>()
     for (const s of this.sessions) {
@@ -137,10 +140,28 @@ export class SessionManager extends EventEmitter {
     }
     for (const [repo, set] of dirs) {
       try {
+        await this.knowledge.inbox(repo, [...set])
         this.knowledge.writeDigest(repo, [...set])
       } catch {
         /* see above */
       }
+    }
+    await this.shareKnowledge().catch(() => undefined)
+  }
+
+  /** Notes you marked `share: team` become team lessons (once each), if the project's team accepts the repository. */
+  private async shareKnowledge(): Promise<void> {
+    for (const n of this.knowledge?.pendingShares() ?? []) {
+      const s = this.sessions.find((x) => x.repoKey === n.project)
+      if (!s) continue
+      const team = this.teams.get(s.teamId)
+      if (team.id === PERSONAL) continue
+      await team.refreshRules()
+      if (team.lockReason(s.repoKey, s.repo)) continue
+      const text = `${n.title}\n${n.body}`.slice(0, 4000)
+      await team.addLearning({ repo: s.repoKey, text, session: 'Knowledge vault', agent: 'shell' })
+      this.knowledge!.markShared(n.id)
+      await this.refreshLearnings(team.id, s.repoKey).catch(() => '')
     }
   }
 
@@ -404,7 +425,7 @@ export class SessionManager extends EventEmitter {
       session.agent === 'shell'
         ? undefined
         : await this.knowledge
-            ?.extras({ sessionId: session.id, title: session.title, agent: session.agent, repoKey: session.repoKey, author: this.nameIn(this.teamOf(session)), team: this.teams.get(session.teamId).name })
+            ?.extras({ sessionId: session.id, title: session.title, agent: session.agent, repoKey: session.repoKey, worktree: session.worktree, author: this.nameIn(this.teamOf(session)), team: this.teams.get(session.teamId).name })
             .catch(() => null)
     const cmd =
       session.agent === 'shell' ? undefined : agentCommand(session.agent, bin, resume && !!session.ran, session.worktree, prompt, session.model, extras ?? undefined)

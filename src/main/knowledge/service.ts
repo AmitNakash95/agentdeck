@@ -3,8 +3,13 @@ import { dirname, join } from 'node:path'
 import type { AgentId, KnowledgeStatus, Settings } from '../../shared/types'
 import { ollamaUrl, type Extras } from '../commands'
 import { quoteArg, which } from '../platform'
+import { excludeInRepo } from '../git'
 import { ollamaEmbedder } from './embed'
-import { importLessons, type LessonLike } from './lessons'
+import { ingestInbox } from './inbox'
+import { importItems, lessonItems, referenceItems, type LessonLike, type Reference } from './lessons'
+import type { Hit } from './vault'
+import { nameOf } from './indexes'
+import type { Note } from './note'
 import { Vault } from './vault'
 
 /** Who a session is, as its notes server needs to know. */
@@ -13,6 +18,7 @@ export interface Who {
   title: string
   agent: AgentId
   repoKey: string
+  worktree: string
   author: string
   team: string
 }
@@ -24,6 +30,8 @@ export interface Who {
  */
 export class KnowledgeService {
   private seen: Set<string>
+  /** Notes already shared with a team (by id). */
+  private shared: Set<string>
   private readonly stateFile: string
   private readonly mcpDir: string
 
@@ -36,11 +44,14 @@ export class KnowledgeService {
   ) {
     this.stateFile = join(home, 'knowledge-state.json')
     this.mcpDir = join(home, 'mcp')
+    let st: { seen?: string[]; shared?: string[] } = {}
     try {
-      this.seen = new Set((JSON.parse(readFileSync(this.stateFile, 'utf8')) as { seen?: string[] }).seen ?? [])
+      st = JSON.parse(readFileSync(this.stateFile, 'utf8')) as typeof st
     } catch {
-      this.seen = new Set()
+      /* first run */
     }
+    this.seen = new Set(st.seen ?? [])
+    this.shared = new Set(st.shared ?? [])
   }
 
   get enabled(): boolean {
@@ -74,7 +85,7 @@ export class KnowledgeService {
    */
   async extras(w: Who): Promise<Extras | null> {
     const s = this.settings()
-    if (!s.knowledgeDir || (w.agent !== 'claude' && w.agent !== 'ollama' && w.agent !== 'codex')) return null
+    if (!s.knowledgeDir || (w.agent !== 'claude' && w.agent !== 'ollama' && w.agent !== 'codex' && w.agent !== 'gemini')) return null
     const script = this.installScript()
     const node = await this.findNode()
     if (!script || !node) return null
@@ -90,6 +101,11 @@ export class KnowledgeService {
     ]
     const hint =
       'The team’s handbook of fixes, gotchas and decisions is searchable with the knowledge_search tool (and .agentdeck/KNOWLEDGE.md lists the notes for this project): search it before debugging something odd or choosing an approach, and save what cost you time to discover with knowledge_save (one fact per note, never secrets).'
+    if (w.agent === 'gemini') {
+      // Gemini CLI has no flag for it: its project settings file lists the server. Merged, never replaced, and kept out of git.
+      if (!(await this.writeGeminiSettings(w.worktree, node, args))) return null
+      return { flags: '', hint: '' }
+    }
     if (w.agent === 'codex') {
       const toml = (v: unknown) => JSON.stringify(v)
       return {
@@ -103,15 +119,83 @@ export class KnowledgeService {
     return { flags: `--mcp-config ${quoteArg(file)}`, hint }
   }
 
+  private async writeGeminiSettings(worktree: string, node: string, args: string[]): Promise<boolean> {
+    const file = join(worktree, '.gemini', 'settings.json')
+    let cfg: { mcpServers?: Record<string, unknown> } = {}
+    try {
+      cfg = JSON.parse(readFileSync(file, 'utf8')) as typeof cfg
+      if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) return false
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return false // hand-written and not JSON: leave it alone
+    }
+    cfg.mcpServers = { ...(cfg.mcpServers ?? {}), 'agentdeck-knowledge': { command: node, args } }
+    mkdirSync(dirname(file), { recursive: true })
+    writeFileSync(file, JSON.stringify(cfg, null, 2))
+    await excludeInRepo(worktree, '/.gemini/settings.json').catch(() => undefined)
+    return true
+  }
+
+  private persist(): void {
+    mkdirSync(dirname(this.stateFile), { recursive: true })
+    writeFileSync(this.stateFile, JSON.stringify({ seen: [...this.seen].slice(-50_000), shared: [...this.shared].slice(-50_000) }))
+  }
+
   /** Team lessons for a project become notes (once each); returns how many were added. */
   async importLessons(team: string, lessons: LessonLike[]): Promise<number> {
     const v = this.vault()
     if (!v || v.check()) return 0
-    const r = await importLessons(v, team, lessons, this.seen)
+    const r = await importItems(v, lessonItems(team, lessons), this.seen)
     this.seen = r.seen
-    mkdirSync(dirname(this.stateFile), { recursive: true })
-    writeFileSync(this.stateFile, JSON.stringify({ seen: [...this.seen].slice(-50_000) }))
+    this.persist()
     return r.added
+  }
+
+  /** Team tools and skills become reference notes (once each). */
+  async importReferences(refs: Reference[]): Promise<number> {
+    const v = this.vault()
+    if (!v || v.check() || !refs.length) return 0
+    const r = await importItems(v, referenceItems(refs), this.seen)
+    this.seen = r.seen
+    this.persist()
+    return r.added
+  }
+
+  /** Notes a person marked `share: team` that have not gone to the team yet. */
+  pendingShares(): Note[] {
+    const v = this.vault()
+    if (!v || v.check()) return []
+    return v.notes().filter((n) => n.share === 'team' && n.project && n.status === 'active' && !this.shared.has(n.id))
+  }
+
+  markShared(id: string): void {
+    this.shared.add(id)
+    this.persist()
+  }
+
+  /** Files whatever agents without the tools left in each inbox folder; returns how many files were looked at. */
+  async inbox(project: string, dirs: string[]): Promise<number> {
+    const v = this.vault()
+    if (!v || v.check()) return 0
+    let n = 0
+    for (const d of dirs) n += await ingestInbox(v, join(d, 'inbox'), project)
+    return n
+  }
+
+  async search(query: string, project?: string): Promise<Hit[]> {
+    const v = this.vault()
+    return v && !v.check() ? v.search(query, { project, limit: 12 }) : []
+  }
+
+  review(): { name: string; title: string; path: string; project: string; duplicateOf: string; draft: boolean }[] {
+    const v = this.vault()
+    if (!v || v.check()) return []
+    return v.review().map((n) => ({ name: nameOf(n), title: n.title, path: n.path!, project: n.project, duplicateOf: n.possibleDuplicate, draft: n.status === 'draft' }))
+  }
+
+  async resolve(name: string, action: 'merge' | 'keep'): Promise<string> {
+    const v = this.vault()
+    if (!v || v.check()) throw new Error('The vault is not available.')
+    return v.resolve(name, action)
   }
 
   /** `.agentdeck/KNOWLEDGE.md` for a project, in each of its context folders. */

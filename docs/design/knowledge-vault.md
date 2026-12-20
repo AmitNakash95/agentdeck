@@ -1,6 +1,6 @@
 # Design: a knowledge vault (lessons, fixes and ideas → an Obsidian vault)
 
-Status: approved 2026-12-20; slice 1 built on `feature/obsidian-knowledge` (everything below is shipped unless it says "later")
+Status: approved 2026-12-20; all three slices built on `feature/obsidian-knowledge`
 
 ## Problem
 
@@ -114,7 +114,7 @@ vault folder directly, so AgentDeck need not be running, and validation, de-dupl
 |---|---|
 | Claude Code, and local models through it | `--mcp-config ~/.agentdeck/mcp/sessions/<id>.json` (a file, so no JSON quoting in any shell) and one more sentence in `--append-system-prompt` |
 | Codex | `-c mcp_servers.agentdeck-knowledge.command=…` and `.args=[…]` on its command line; its own config is never edited |
-| Gemini CLI | no flag exists; it reads `.agentdeck/KNOWLEDGE.md` only (read-only for now) |
+| Gemini CLI | no flag exists: the server is merged into the worktree's `.gemini/settings.json` (other settings kept, kept out of git; a hand-written file that is not JSON is left alone). It also reads `KNOWLEDGE.md`. Not tested against a real Gemini CLI |
 
 The server is copied out of the app bundle to `~/.agentdeck/mcp/knowledge-mcp.js` (`node` cannot read an asar) and started
 with the system `node`. If `node` is not on the PATH the sessions start without it and Settings says so.
@@ -129,7 +129,9 @@ refresh: the notes of that project as `[kind] title: when it applies`, with the 
 one fact per note; search first; never secrets; write it as a runbook (**When / Do / Why / Check**; a fix: symptom, cause,
 fix, check; a gotcha: trap, why, how to avoid; a decision: chosen, rejected, why).
 
-*Later:* an inbox folder as a fallback for agents with no MCP support (Gemini).
+**Inbox fallback.** Any agent without the tools (or without `node`) can write a Markdown file to `.agentdeck/inbox/` (frontmatter
+`title`, `type`, `tags`). Every two minutes AgentDeck files each one through the same `Vault.save`, deletes it, and writes the
+outcome to `inbox/_result.md`; a file that cannot be filed is renamed `.rejected` with the reason. `KNOWLEDGE.md` says how.
 
 ## 5. De-duplication and linking
 
@@ -167,9 +169,14 @@ and are rewritten when a note changes.
   `team: <name>`, `source: agentdeck-lesson:<id>` (what makes the import idempotent), author, agent and date kept, title = its
   first line, body = the lesson. Runs whenever lessons refresh (the moment `LEARNINGS.md` is rewritten), on a setting change
   and from **Sync now**. A note deleted in the vault is not re-created. No tags are invented.
-- **Vault → team (explicit, per note, later).** Only a note whose properties say `share: team` is ever posted, through the existing
-  `addLearning` (so the repository lock and team rules apply). Default: private. *Not built in slice 1.*
-- Team tools and approved skills can appear later as read-only reference notes.
+- **Vault → team (explicit, per note).** Only a note whose properties say `share: team` is ever posted (agents cannot set it; the tools
+  have no such field), through the existing `addLearning`, so the repository lock and team rules apply. Title and body go as one
+  lesson (cut at 4000 characters), once per note, to the team of a session on that project; Personal is skipped. The lesson that
+  comes back is recognised as the same note, not imported again.
+- **Tools and skills** (accepted team tools, approved skills) appear as `type: tool` / `type: skill` notes, written by AgentDeck
+  only (agents cannot write those kinds): what it is for, how to run it, and its script if short. They land in the project's
+  folder (tools) or `General/` (skills) and are imported once each.
+- **Tags for imported items** are chosen from tags the vault already uses whose words appear in the text (at most three); none are invented.
 - Syncing the vault between people is the user's choice (git, Obsidian Sync, a shared drive); AgentDeck ships no second sync.
 
 ## 8. Safety
@@ -182,13 +189,16 @@ and are rewritten when a note changes.
   "token", "password", "secret") is rejected with a reason, never filed.
 - AgentDeck never calls a model on its own for any of this. Embeddings are local and opt-in.
 
-## 9. Slices
+## 9. Slices (all built)
 
 | Slice | Ships |
 |---|---|
-| **1 (built)** | Settings section; note format; vault writer with exact and near de-duplication, links, supersede, secret check; generated `Start here`, project indexes, `Topics/*`, `Review`; BM25 search; the MCP server (`knowledge_search/get/save`) delivered to Claude Code, Ollama sessions and Codex; `KNOWLEDGE.md` digests; team lessons → notes; optional Ollama/`bge-m3` embeddings with hybrid search. Unit-tested against temp vaults; the built server was exercised from Claude Code |
-| 2 | `share: team` (vault → team); in-app search box; an Obsidian Base (table view) in the vault; Gemini through a settings file; tool and skill notes |
-| 3 | An inbox fallback for agents without MCP; merge helper for `Review.md`; guessing tags for imported lessons |
+| 1 | Settings section; note format; vault writer with exact and near de-duplication, links, supersede, secret check; generated `Start here`, project indexes, `Topics/*`, `Review`; BM25 search; the MCP server (`knowledge_search/get/save`) for Claude Code, Ollama sessions and Codex; `KNOWLEDGE.md` digests; team lessons → notes; optional Ollama/`bge-m3` embeddings with hybrid search |
+| 2 | `share: team` (vault → team); a search box in Settings (opens the note in Obsidian); `Notes.base`, a table view for Obsidian's Bases (written from the Bases format; not opened in Obsidian here); Gemini through its settings file; tool and skill notes |
+| 3 | Inbox fallback; Review in Settings with Merge / Keep (a merged copy is moved to `.agentdeck/merged/`, never deleted); tags guessed for imported lessons |
+
+Tested: unit tests against temp vaults and the real built server over stdio; Claude Code ran `knowledge_save` and `knowledge_search`
+against the built server. Not tested against real Codex or Gemini CLIs (not installed here), or inside a packaged app.
 
 ## Decisions (approved 2026-12-20)
 

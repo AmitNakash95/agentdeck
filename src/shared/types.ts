@@ -409,6 +409,26 @@ export interface Settings {
   knowledgeModel: string
 }
 
+export interface KnowledgeHit {
+  name: string
+  title: string
+  type: string
+  project: string
+  tags: string[]
+  summary: string
+  path: string
+}
+
+/** A note waiting for a person: a possible duplicate (of another note) or a draft. */
+export interface KnowledgeReviewItem {
+  name: string
+  title: string
+  path: string
+  project: string
+  duplicateOf: string
+  draft: boolean
+}
+
 /** The knowledge vault as Settings shows it. */
 export interface KnowledgeStatus {
   enabled: boolean
@@ -523,6 +543,10 @@ export interface Api {
   chooseKnowledgeDir(): Promise<string | null>
   knowledgeSync(): Promise<KnowledgeStatus>
   knowledgeOpen(): Promise<void>
+  knowledgeSearch(query: string): Promise<KnowledgeHit[]>
+  knowledgeReview(): Promise<KnowledgeReviewItem[]>
+  knowledgeResolve(name: string, action: 'merge' | 'keep'): Promise<string>
+  knowledgeOpenNote(path: string): Promise<void>
   /** Copies text to the system clipboard (works whether or not the window has focus). */
   copy(text: string): Promise<void>
   settings(): Promise<{ settings: Settings; login: LoginSupport }>
