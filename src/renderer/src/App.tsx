@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AGENTS, type AgentId, type DiffResult, type Presence, type Session, type TeamConfig, type TeamStatus } from '../../shared/types'
 import { disposeTerminal, getTerminal } from './terminals'
 import { TeamDialog } from './TeamDialog'
+import mark from '../../../assets/brand/mark.svg'
 
 const RECENT_KEY = 'agentdeck.recentRepos'
 const recentRepos = (): string[] => JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]')
@@ -76,6 +77,7 @@ export function App() {
     <div className="app">
       <aside className="sidebar">
         <div className="brand">
+          <img src={mark} alt="" />
           AgentDeck
           {waiting > 0 && <span className="badge" title="Sessions waiting for you">{waiting}</span>}
         </div>
@@ -131,9 +133,10 @@ export function App() {
           />
         ) : (
           <div className="empty">
-            <h1>Run many coding agents side by side</h1>
-            <p>Each session gets its own git worktree and branch, so agents never step on each other.</p>
-            <button className="primary" onClick={() => setShowNew(true)}>Start a session</button>
+            <img className="hero" src={mark} alt="" />
+            <h1>Deal your agents in.</h1>
+            <p>Claude, Codex and Gemini side by side, each on its own branch, so nobody steps on anybody. Your team's lessons follow every session.</p>
+            <button className="primary" onClick={() => setShowNew(true)}>Deal a session <kbd>⌘N</kbd></button>
           </div>
         )}
       </main>

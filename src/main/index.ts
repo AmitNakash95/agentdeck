@@ -11,6 +11,8 @@ let win: BrowserWindow | null = null
 const sessions = new SessionManager(new Team(HOME))
 
 function createWindow(): void {
+  // The packaged app gets its icon from build/icon.png; in development, show it in the Dock too.
+  if (!app.isPackaged && process.platform === 'darwin') app.dock?.setIcon(join(app.getAppPath(), 'build', 'icon.png'))
   win = new BrowserWindow({
     width: 1400,
     height: 900,

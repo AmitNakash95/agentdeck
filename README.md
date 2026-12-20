@@ -1,69 +1,77 @@
-# AgentDeck
+<p align="center">
+  <img src="assets/brand/logo.svg" alt="AgentDeck: Deal your agents in." width="720">
+</p>
 
-A free, local-first desktop app for running many coding-agent sessions side by side: Claude Code, Codex, Gemini CLI, or a plain shell. Each session works in its own git worktree and branch, so agents never overwrite each other.
+<p align="center">
+  <b>Run Claude Code, Codex and Gemini side by side, each on its own branch.<br>Share what they learn with your whole team.</b><br>
+  Free · MIT · local-first · macOS
+</p>
 
-Inspired by the idea of an "agentic development environment". Everything stays on your machine: no account, no telemetry, and your code is never uploaded by this app (the agents themselves talk to their own providers, as they do in a terminal).
+<p align="center"><img src="docs/screenshot.png" alt="AgentDeck with two sessions, two teammates and a shared lesson" width="900"></p>
 
-## What it does
+## Why AgentDeck?
 
-- **Sessions in worktrees.** "New session" picks a repo, a base branch, an agent and a task name, then creates `agent/<task>-<id>` in `~/.agentdeck/worktrees/<repo>/…` and starts the agent there in a real terminal.
-- **Status at a glance.** Green: producing output. Amber: quiet, probably waiting for you (a desktop notification fires if the app is in the background). Grey: exited. The sidebar badge counts sessions waiting on you.
-- **Review and commit.** The Changes tab shows everything the session changed since it branched (commits, edits, new files), and commits all of it in one click.
-- **Shared learnings.** "Save learning" stores a note for the repo, on this machine or for the whole team (see below). Every session sees them in `.agentdeck/LEARNINGS.md` in its worktree (kept out of git), and Claude Code is told to read it first.
-- **Resume.** After a restart of the app, "Resume" relaunches the agent in the same worktree (`claude --continue`, `codex resume --last`).
-- **Archive.** Removes the worktree and, if you choose, deletes the branch.
-- Shortcuts: `⌘N` new session, `⌘1`…`⌘9` switch session.
+One agent in one terminal is easy. Five agents across three repos and two teammates gets messy fast: they overwrite each other's files, you forget which one is waiting for you, and the bug one agent figured out on Monday gets figured out again on Tuesday.
 
-## Team storage: local, self-hosted or cloud
+AgentDeck deals each agent its own hand:
 
-Click the status line at the bottom of the sidebar to choose where team data lives. Code, worktrees and agents always stay on each machine and sync through git; what is shared is:
-
-- **Learnings**: every "Save learning" is stored as its own entry (author, repo, session, agent), so people saving at once never conflict. Each session's `.agentdeck/LEARNINGS.md` is rebuilt from the whole team's entries.
-- **Presence**: your running sessions (title, branch, agent, status) appear under "Team" in teammates' sidebars for the same repo, so two people do not send agents after the same bug.
-
-Repos are matched by their `origin` URL, so `git@github.com:acme/app.git` and `https://github.com/acme/app` are the same repo on every machine.
-
-### Set up a team in two minutes
-
-1. One person clicks **Team** (bottom left) → **Create a team** and picks where it lives. The app checks the tools each option needs and says how to install what's missing.
-2. When the server is up, that person is the team's **admin**. In **Team → Invite someone** they type a name and get an invite code (`adk1_…`) to send privately.
-3. The teammate clicks **Team → Join a team** and pastes the code. That's all: no URLs, no tokens to copy.
-
-Each person gets their own code, so the admin can **Remove** one person and their code stops working at once, without touching anyone else.
-
-| Where | How | Cost |
+| | Without | With AgentDeck |
 |---|---|---|
-| This computer | **One click** in the app (needs Docker Desktop), or `server/setup.sh "Team name"`. Teammates on the same network can join. | free |
-| Railway | `deploy/railway/deploy.sh "Team name"` (needs `railway login`). Server + Postgres + HTTPS domain. | ~$5/month, usage-based |
-| Google Cloud | `deploy/gcp/deploy.sh <project-id> [region] ["Team name"]`: Cloud Run + Cloud SQL, secrets in Secret Manager | a few $/month |
-| AWS | `deploy/aws/deploy.sh [region] ["Team name"]`: ECS Fargate (ARM) + RDS behind CloudFront, secrets in Secrets Manager | ~$30/month |
-| Supabase | Follow the 3 steps in the app (free project, run `supabase/schema.sql`, paste URL + key), then share its invite code. Everyone shares one key. | free tier |
+| 🃏 **Parallel agents** | They edit the same checkout and collide | Each session gets its own git worktree and branch, automatically |
+| 👀 **Who needs me?** | Tab through terminals | 🟢 working · 🟠 waiting for you · ⚫ done, plus a desktop ping |
+| 🧠 **Lessons** | Lost when the chat ends | "Save learning" once and every future session, yours or a teammate's, starts with it |
+| 👥 **Team** | "Is anyone on the checkout bug?" | Teammates' live sessions show up next to yours, per repo |
+| ✅ **Review** | `git diff` gymnastics | A Changes tab shows everything since the branch began; commit in one click |
+| 🔒 **Privacy** | n/a | No account, no telemetry; code stays in git. Team data is only titles, statuses and lessons |
 
-Every script checks its tools and sign-in first, then ends by printing your **admin invite code**: paste it in **Team → Join a team**. Running a script again updates the same server and keeps the same code. Local only (`~/.agentdeck`) is the default and needs nothing.
-
-If the backend is unreachable, learnings wait in an outbox and upload when it is back; the status line shows how many are waiting. Settings, including the token, are in `~/.agentdeck/config.json` (readable only by you).
-
-Railway, Google Cloud and AWS run the same team server as the self-hosted option, so the app treats them the same way. The GCP and AWS scripts use Terraform, which shows the plan and asks before creating anything, and the database has deletion protection on by default. Expect small monthly costs: roughly a micro Cloud SQL instance on GCP (Cloud Run scales to zero), and on AWS a micro RDS instance, one small Fargate task and a load balancer.
-
-For Supabase, use a project only for this team: its key works as the team password. Put the team server behind HTTPS (a reverse proxy) if it is reachable outside the office network.
-
-## Requirements
-
-- macOS (Linux and Windows should mostly work but are untested), Node 22+, git, Xcode Command Line Tools (to build `node-pty`).
-- The agent CLIs you want to use, installed and signed in: `claude`, `codex`, `gemini`. Sessions start in a login shell, so they get your normal `PATH`.
-
-## Run it
+## Quick start
 
 ```bash
-npm install      # also rebuilds node-pty for Electron
-npm run dev      # hot reload
-npm run smoke    # end-to-end check of the session engine (worktree, PTY, diff, commit, archive)
-npm run test:team  # team storage: the team server (as self-hosted, GCP and AWS) and Supabase REST in Docker, two machines, offline outbox
-npm run simulate:team  # against a running team server (server/.env): checks each team benefit end to end
-npm run dist     # build an unsigned AgentDeck.app into dist/
+git clone https://github.com/AmitNakash95/agentdeck && cd agentdeck
+npm install
+npm run dev
 ```
 
-## How it is built
+Press **⌘N**, pick a repo, an agent and a task name, and go. You need Node 22+, git, Xcode Command Line Tools, and the agent CLIs you want (`claude`, `codex`, `gemini`) signed in. AgentDeck finds them through your login shell, and it also finds the Claude Code bundled with the Claude desktop app.
+
+## Play as a team (about two minutes)
+
+1. **Create.** Click **Team** (bottom left) → **Create a team** and pick a home for it. The app checks your tools and tells you how to fix anything missing.
+2. **Invite.** As admin, type a teammate's name and send them the `adk1_…` code it makes.
+3. **Join.** They click **Team → Join a team** and paste it. No URLs, no tokens.
+
+Everyone has their own code, so **Remove** locks out one person without touching the rest.
+
+| Home | How | Cost |
+|---|---|---|
+| 💻 This computer | One click in the app (Docker Desktop) or `server/setup.sh` | free |
+| 🚂 Railway | `deploy/railway/deploy.sh "Team name"` | ~$5/mo |
+| ☁️ Google Cloud | `deploy/gcp/deploy.sh <project-id>` (Cloud Run + Cloud SQL) | a few $/mo |
+| 🟧 AWS | `deploy/aws/deploy.sh` (ECS + RDS + CloudFront) | ~$30/mo |
+| ⚡ Supabase | 3 guided steps in the app | free tier |
+
+Each deploy script checks your tools and sign-in, asks before creating anything, and ends by printing your admin invite code. Running it again updates the same server. Offline? Lessons wait in an outbox and upload when you're back.
+
+## Features
+
+- **Sessions in worktrees**: `agent/<task>-<id>` under `~/.agentdeck/worktrees`, in a real terminal (xterm.js + node-pty).
+- **Status and notifications**: the sidebar badge counts sessions waiting on you.
+- **Changes and commit**: commits, edits and new files since the branch began, committed in one click.
+- **Shared learnings**: `.agentdeck/LEARNINGS.md` in every worktree, kept out of git; Claude Code is told to read it first.
+- **Resume** after a restart (`claude --continue`, `codex resume --last`), and **Archive** removes the worktree and, if you want, the branch.
+- **Team presence** by repo, matched on the `origin` URL (SSH and HTTPS count as the same repo).
+- **Shortcuts**: `⌘N` new session, `⌘1`–`⌘9` switch session.
+
+## For hackers
+
+```bash
+npm run smoke          # session engine end to end: worktree, PTY, diff, commit, archive
+npm run test:team      # every team backend in Docker, invites, two machines, offline outbox
+npm run simulate:team  # each team benefit, against a running server
+npm run dist           # unsigned AgentDeck.app in dist/
+```
+
+### Under the hood
 
 | Part | File |
 |---|---|
@@ -71,21 +79,16 @@ npm run dist     # build an unsigned AgentDeck.app into dist/
 | Sessions: worktrees, PTYs, status, resume | `src/main/sessions.ts` |
 | Git helpers: worktree, diff since base, commit | `src/main/git.ts` |
 | State in `~/.agentdeck/state.json` | `src/main/store.ts` |
-| Team storage: local, self-hosted, Supabase; outbox; presence | `src/main/team/` |
+| Team storage, invites, outbox, presence | `src/main/team/` |
 | Self-hosted team server (Node + Postgres, Docker Compose) | `server/` |
 | Supabase schema | `supabase/schema.sql` |
-| Google Cloud and AWS deployments (Terraform) | `deploy/gcp/`, `deploy/aws/` |
+| Cloud deploys (Railway, GCP and AWS via Terraform) | `deploy/` |
 | UI (React + xterm.js) | `src/renderer/src/` |
 
-## Ideas for next steps
+### Next up
 
-- Status from Claude Code hooks (`Notification`, `Stop`) instead of the output-quiet heuristic.
-- Open a PR from a session (`gh pr create`), and merge a branch back from the UI.
-- An MCP server that serves the team's learnings and lets agents add to them themselves.
-- Session summaries and search across the team.
-- Run setup scripts per repo when a worktree is created (install deps, copy `.env`).
-- Split view to watch two sessions at once.
+Status from Claude Code hooks · open a PR from a session · an MCP server for team learnings · search across sessions · per-repo setup scripts · split view.
 
 ## License
 
-MIT
+MIT. Brand assets are in `assets/brand/`.
