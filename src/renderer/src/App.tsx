@@ -664,6 +664,7 @@ function NewSession({
   const [model, setModel] = useState('')
   const [models, setModels] = useState<string[]>([])
   const [from, setFrom] = useState('')
+  const [more, setMore] = useState(false)
 
   useEffect(() => {
     void Promise.all([window.api.agents(), window.api.settings()]).then(([a, { settings }]) => {
@@ -741,9 +742,13 @@ function NewSession({
         }}
       >
         <h2>New session</h2>
-        <label>Repository</label>
-        <div className="row">
-          <select value={repo} onChange={(e) => setRepo(e.target.value)}>
+        <label htmlFor="ns-task">
+          What are you working on? <span className="optional">optional · you can rename it later</span>
+        </label>
+        <input id="ns-task" autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder={ticket ? 'Session name' : 'e.g. Fix login redirect'} />
+        <label htmlFor="ns-repo">Repository</label>
+        <div className="row field-row">
+          <select id="ns-repo" value={repo} onChange={(e) => setRepo(e.target.value)}>
             {!repo && <option value="">Choose…</option>}
             {[...new Set([repo, ...recentRepos()].filter(Boolean))].map((r) => (
               <option key={r} value={r}>{r}</option>
@@ -753,9 +758,9 @@ function NewSession({
         </div>
         {teams && teams.teams.length > 1 && (
           <>
-            <label>Share with</label>
-            <select value={teamId} onChange={(e) => setTeamId(e.target.value)}>
-              <option value="">Last team used on this repo (Personal for a new one)</option>
+            <label htmlFor="ns-team">Share with</label>
+            <select id="ns-team" value={teamId} onChange={(e) => setTeamId(e.target.value)}>
+              <option value="">Same team as last time (Personal for a new repository)</option>
               {teams.teams.map((t) => (
                 <option key={t.id} value={t.id}>{t.id === 'personal' ? 'Nobody (Personal)' : t.name}</option>
               ))}
@@ -763,24 +768,9 @@ function NewSession({
           </>
         )}
         <ContextNote teamId={teamId} repo={repo} />
-        <label htmlFor="ns-from">
-          Work on <span className="optional">optional · an existing branch or pull request (#12 or its link)</span>
-        </label>
-        <input id="ns-from" value={from} onChange={(e) => setFrom(e.target.value)} placeholder="New branch" list="ns-branches" />
-        <datalist id="ns-branches">
-          {branches.map((b) => <option key={b} value={b} />)}
-        </datalist>
-        {!from.trim() && (
-          <>
-            <label htmlFor="ns-base">Branch from</label>
-            <select id="ns-base" value={base} onChange={(e) => setBase(e.target.value)}>
-              {branches.map((b) => <option key={b}>{b}</option>)}
-            </select>
-          </>
-        )}
         <label htmlFor="ns-agent">Agent</label>
-        <div className="row agent-row">
-          <select id="ns-agent" value={agent} onChange={(e) => setAgent(e.target.value as AgentId)}>
+        <div className="row field-row">
+          <select id="ns-agent" value={agent} title={installed?.[agent] ?? undefined} onChange={(e) => setAgent(e.target.value as AgentId)}>
             {(Object.keys(AGENTS) as AgentId[]).map((a) => (
               <option key={a} value={a} disabled={installed !== null && !installed[a]}>
                 {AGENTS[a].label}
@@ -799,57 +789,74 @@ function NewSession({
             {favorite === agent ? '★ Default' : '☆ Make default'}
           </button>
         </div>
-        {installed?.[agent] && agent !== 'shell' && <div className="muted mono">{installed[agent]}</div>}
-        {agent !== 'shell' && (
-          <>
-            <label htmlFor="ns-model">
-              Model <span className="optional">{agent === 'ollama' ? 'a model Ollama has pulled' : `optional · empty is ${AGENTS[agent].label}'s default`}</span>
-            </label>
-            <div className="row agent-row">
-              <input
-                id="ns-model"
-                value={model}
-                onChange={(e) => setModel(e.target.value)}
-                list="ns-models"
-                placeholder={agent === 'ollama' ? 'qwen3-coder' : agent === 'claude' ? 'Default (or opus, sonnet, a model id)' : 'Default (or a model name)'}
-                spellCheck={false}
-              />
-              <datalist id="ns-models">
-                {models.map((m) => <option key={m} value={m} />)}
-              </datalist>
-              <button
-                type="button"
-                className={`fav ${(defaults[agent] ?? '') === model.trim() && model.trim() ? 'on' : ''}`}
-                disabled={!!model.trim() && !/^[\w.:/@-]{1,100}$/.test(model.trim())}
-                title={`Use this model for new ${AGENTS[agent].label} sessions`}
-                onClick={() => void saveDefaults({ agentModels: { ...defaults, [agent]: model.trim() } })}
-              >
-                {(defaults[agent] ?? '') === model.trim() && model.trim() ? '★ Default' : '☆ Make default'}
-              </button>
-            </div>
-            {agent === 'ollama' && installed?.ollama && models.length === 0 && (
-              <div className="muted">Ollama is not running or has no models. Start it, then: <code>ollama pull qwen3-coder</code></div>
-            )}
-          </>
-        )}
-        <label>From a Linear ticket</label>
-        <TicketPicker
-          picked={ticket}
-          onPick={(i) => {
-            setTicket(i)
-            setTitle(i ? `${i.identifier} ${i.title}` : '')
-          }}
-        />
-        {ticket && ticket.stateType !== 'started' && (
-          <label className="check-row">
-            <input type="checkbox" checked={startTicket} onChange={(e) => setStartTicket(e.target.checked)} />
-            Move it to In Progress in Linear
+        <details className="more-options" open={more} onToggle={(e) => setMore(e.currentTarget.open)}>
+          <summary>
+            More options <span className="optional">branch or pull request, model, Linear ticket</span>
+          </summary>
+          <div className="more-body">
+          <label htmlFor="ns-from">
+            Start from a branch or pull request <span className="optional">optional · a name, #12 or a link</span>
           </label>
-        )}
-        <label>
-          Task <span className="optional">optional · you can rename it later</span>
-        </label>
-        <input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder={ticket ? 'Session name' : 'e.g. Fix login redirect'} />
+          <input id="ns-from" value={from} onChange={(e) => setFrom(e.target.value)} placeholder="Leave empty for a new branch" list="ns-branches" />
+          <datalist id="ns-branches">
+            {branches.map((b) => <option key={b} value={b} />)}
+          </datalist>
+          {!from.trim() && branches.length > 0 && (
+            <>
+              <label htmlFor="ns-base">New branch starts from</label>
+              <select id="ns-base" value={base} onChange={(e) => setBase(e.target.value)}>
+                {branches.map((b) => <option key={b}>{b}</option>)}
+              </select>
+            </>
+          )}
+          {agent !== 'shell' && (
+            <>
+              <label htmlFor="ns-model">
+                Model <span className="optional">{agent === 'ollama' ? 'one Ollama has pulled' : `optional · empty is ${AGENTS[agent].label}'s default`}</span>
+              </label>
+              <div className="row field-row">
+                <input
+                  id="ns-model"
+                  value={model}
+                  onChange={(e) => setModel(e.target.value)}
+                  list="ns-models"
+                  placeholder={agent === 'ollama' ? 'qwen3-coder' : agent === 'claude' ? 'Default (or opus, sonnet, a model id)' : 'Default (or a model name)'}
+                  spellCheck={false}
+                />
+                <datalist id="ns-models">
+                  {models.map((m) => <option key={m} value={m} />)}
+                </datalist>
+                <button
+                  type="button"
+                  className={`fav ${(defaults[agent] ?? '') === model.trim() && model.trim() ? 'on' : ''}`}
+                  disabled={!!model.trim() && !/^[\w.:/@-]{1,100}$/.test(model.trim())}
+                  title={`Use this model for new ${AGENTS[agent].label} sessions`}
+                  onClick={() => void saveDefaults({ agentModels: { ...defaults, [agent]: model.trim() } })}
+                >
+                  {(defaults[agent] ?? '') === model.trim() && model.trim() ? '★ Default' : '☆ Make default'}
+                </button>
+              </div>
+              {agent === 'ollama' && installed?.ollama && models.length === 0 && (
+                <div className="muted">Ollama is not running or has no models. Start it, then: <code>ollama pull qwen3-coder</code></div>
+              )}
+            </>
+          )}
+          <label>Linear ticket</label>
+          <TicketPicker
+            picked={ticket}
+            onPick={(i) => {
+              setTicket(i)
+              setTitle(i ? `${i.identifier} ${i.title}` : '')
+            }}
+          />
+          {ticket && ticket.stateType !== 'started' && (
+            <label className="check-row">
+              <input type="checkbox" checked={startTicket} onChange={(e) => setStartTicket(e.target.checked)} />
+              Move it to In Progress in Linear
+            </label>
+          )}
+          </div>
+        </details>
         {error && <div className="error">{error}</div>}
         <div className="row end">
           <button type="button" onClick={onClose}>Cancel</button>

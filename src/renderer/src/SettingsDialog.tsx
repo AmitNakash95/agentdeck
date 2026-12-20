@@ -8,10 +8,20 @@ import { LinearSection } from './Linear'
 const isMac = window.api.platform === 'darwin'
 const MOD = isMac ? '⌘' : 'Ctrl+'
 
+type TabId = 'general' | 'notifications' | 'connections' | 'data' | 'appearance'
+const TABS: { id: TabId; label: string; icon: 'gear' | 'bell' | 'link' | 'archive' | 'appearance' }[] = [
+  { id: 'general', label: 'General', icon: 'gear' },
+  { id: 'notifications', label: 'Notifications', icon: 'bell' },
+  { id: 'connections', label: 'Connections', icon: 'link' },
+  { id: 'data', label: 'Backup', icon: 'archive' },
+  { id: 'appearance', label: 'Appearance', icon: 'appearance' }
+]
+
 /** Settings: General (login, menu bar / tray), Appearance (theme, text size) and Accessibility. Changes apply at once. */
 export function SettingsDialog({ settings, onClose }: { settings: Settings; onClose: () => void }) {
   const [login, setLogin] = useState<LoginSupport | null>(null)
   const [importing, setImporting] = useState<ImportPreview | null>(null)
+  const [tab, setTab] = useState<TabId>('general')
   useEffect(() => void window.api.settings().then((r) => setLogin(r.login)), [])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
@@ -35,136 +45,121 @@ export function SettingsDialog({ settings, onClose }: { settings: Settings; onCl
         ) : (
           <>
             <h2 id="settings-title">Settings</h2>
+            <div className="settings-shell">
+              <nav className="settings-nav" role="tablist" aria-orientation="vertical" aria-label="Settings categories">
+                {TABS.map((t) => (
+                  <button
+                    key={t.id}
+                    role="tab"
+                    id={`tab-${t.id}`}
+                    aria-selected={tab === t.id}
+                    aria-controls="settings-pane"
+                    className={tab === t.id ? 'on' : ''}
+                    onClick={() => setTab(t.id)}
+                  >
+                    <Icon name={t.icon} size={15} />
+                    {t.label}
+                  </button>
+                ))}
+              </nav>
+              <div className="settings-pane" id="settings-pane" role="tabpanel" aria-labelledby={`tab-${tab}`}>
+                {tab === 'general' && (
+                  <>
+                    <section aria-label="General">
+                      <Toggle
+                        label="Open at login"
+                        hint={
+                          login && !login.supported
+                            ? login.reason
+                            : settings.tray
+                              ? `Starts quietly in the ${trayName}.`
+                              : 'Opens the AgentDeck window when you log in.'
+                        }
+                        checked={settings.openAtLogin}
+                        disabled={!login?.supported}
+                        onChange={(v) => set({ openAtLogin: v })}
+                      />
+                      <Toggle
+                        label={`Show in the ${trayName}`}
+                        hint={`Shows how many sessions wait for you. Closing the window keeps sessions running; quit from the ${trayName} or with ${MOD}Q.`}
+                        checked={settings.tray}
+                        onChange={(v) => set({ tray: v })}
+                      />
+                    </section>
+                    <UpdatesSection settings={settings} set={set} />
+                  </>
+                )}
 
-            <section aria-labelledby="s-general">
-              <h3 id="s-general">
-                <Icon name="gear" size={15} />
-                General
-              </h3>
-              <Toggle
-                label="Open at login"
-                hint={
-                  login && !login.supported
-                    ? login.reason
-                    : settings.tray
-                      ? `Starts quietly in the ${trayName}, so agents you start are one click away.`
-                      : 'Opens the AgentDeck window when you log in.'
-                }
-                checked={settings.openAtLogin}
-                disabled={!login?.supported}
-                onChange={(v) => set({ openAtLogin: v })}
-              />
-              <Toggle
-                label={`Show in the ${trayName}`}
-                hint={`How many sessions wait for you, a click to any of them. Closing the window keeps sessions running; quit from the ${trayName} or with ${MOD}Q.`}
-                checked={settings.tray}
-                onChange={(v) => set({ tray: v })}
-              />
-            </section>
+                {tab === 'notifications' && (
+                  <section aria-label="Notifications">
+                    <p className="setting-hint section-hint">Sent while AgentDeck is in the background. Click one to jump to it. Focus and Do Not Disturb still apply.</p>
+                    <Toggle label="A session needs you" hint="An agent asks a question or waits for a permission." checked={settings.notifyWaiting} onChange={(v) => set({ notifyWaiting: v })} />
+                    <Toggle
+                      label="A session finished"
+                      hint="Its changes are ready to review. Pull requests that merge, fail checks or get a review notify here too."
+                      checked={settings.notifyDone}
+                      onChange={(v) => set({ notifyDone: v })}
+                    />
+                    <Toggle
+                      label="Someone starts on your project"
+                      hint="A teammate or remote agent begins where you have a live session, so you can avoid doing the same work twice."
+                      checked={settings.notifyTeam}
+                      onChange={(v) => set({ notifyTeam: v })}
+                    />
+                    <Toggle label="New team lessons" hint="A teammate saves a lesson on one of your projects (silent)." checked={settings.notifyLessons} onChange={(v) => set({ notifyLessons: v })} />
+                    <Toggle label="Tool ideas" hint="AgentDeck spots work your agents keep repeating and suggests a tool (see Tools)." checked={settings.notifyTools} onChange={(v) => set({ notifyTools: v })} />
+                  </section>
+                )}
 
-            <UpdatesSection settings={settings} set={set} />
+                {tab === 'connections' && (
+                  <>
+                    <LinearSection />
+                    <KnowledgeSection settings={settings} set={set} />
+                  </>
+                )}
 
-            <section aria-labelledby="s-notify">
-              <h3 id="s-notify">
-                <Icon name="bell" size={15} />
-                Notifications
-              </h3>
-              <p className="setting-hint section-hint">
-                Sent while AgentDeck is in the background. Click one to jump to it. Focus and Do Not Disturb still apply.
-              </p>
-              <Toggle
-                label="A session needs you"
-                hint="An agent asks you something or waits for a permission."
-                checked={settings.notifyWaiting}
-                onChange={(v) => set({ notifyWaiting: v })}
-              />
-              <Toggle
-                label="A session finished"
-                hint="It finished its turn or its process ended: its changes are ready to review. Pull requests that merge, fail checks or get a review notify here too."
-                checked={settings.notifyDone}
-                onChange={(v) => set({ notifyDone: v })}
-              />
-              <Toggle
-                label="Someone starts on your project"
-                hint="A teammate or remote agent begins work where you have a live session, so you can avoid doing the same work twice."
-                checked={settings.notifyTeam}
-                onChange={(v) => set({ notifyTeam: v })}
-              />
-              <Toggle
-                label="New team lessons"
-                hint="A teammate saves a lesson on one of your projects (silent)."
-                checked={settings.notifyLessons}
-                onChange={(v) => set({ notifyLessons: v })}
-              />
-              <Toggle
-                label="Tool ideas"
-                hint="AgentDeck spots work your agents keep repeating and suggests a tool for it (see Tools)."
-                checked={settings.notifyTools}
-                onChange={(v) => set({ notifyTools: v })}
-              />
-            </section>
+                {tab === 'data' && <LessonsSection settings={settings} set={set} onImport={setImporting} />}
 
-            <LinearSection />
-
-            <LessonsSection settings={settings} set={set} onImport={setImporting} />
-
-            <KnowledgeSection settings={settings} set={set} />
-
-            <section aria-labelledby="s-appearance">
-              <h3 id="s-appearance">
-                <Icon name="appearance" size={15} />
-                Appearance
-              </h3>
-              <Choice
-                label="Theme"
-                value={settings.theme}
-                options={[
-                  ['system', 'System'],
-                  ['light', 'Light'],
-                  ['dark', 'Dark']
-                ]}
-                onChange={(v) => set({ theme: v })}
-              />
-              <Choice
-                label="Text size"
-                hint={`The whole window, terminals included. ${MOD}+ and ${MOD}− change it too.`}
-                value={settings.textSize}
-                options={[
-                  ['small', 'Small'],
-                  ['default', 'Default'],
-                  ['large', 'Large'],
-                  ['larger', 'Larger']
-                ]}
-                onChange={(v) => set({ textSize: v })}
-              />
-            </section>
-
-            <section aria-labelledby="s-a11y">
-              <h3 id="s-a11y">
-                <Icon name="accessibility" size={15} />
-                Accessibility
-              </h3>
-              <Toggle
-                label="Reduce motion"
-                hint="Gentle fades instead of slides and springs. Off follows your system setting."
-                checked={settings.reduceMotion === 'on'}
-                onChange={(v) => set({ reduceMotion: v ? 'on' : 'system' })}
-              />
-              <Toggle
-                label="Increase contrast"
-                hint="Stronger borders and secondary text. Off follows your system setting."
-                checked={settings.contrast === 'more'}
-                onChange={(v) => set({ contrast: v ? 'more' : 'system' })}
-              />
-              <Toggle
-                label="Always show focus rings"
-                hint="Outline whatever has focus, also after a click, not only while using the keyboard."
-                checked={settings.focusRings}
-                onChange={(v) => set({ focusRings: v })}
-              />
-            </section>
-
-            <div className="row end">
+                {tab === 'appearance' && (
+                  <>
+                    <section aria-label="Appearance">
+                      <Choice
+                        label="Theme"
+                        value={settings.theme}
+                        options={[
+                          ['system', 'System'],
+                          ['light', 'Light'],
+                          ['dark', 'Dark']
+                        ]}
+                        onChange={(v) => set({ theme: v })}
+                      />
+                      <Choice
+                        label="Text size"
+                        hint={`The whole window, terminals included. ${MOD}+ and ${MOD}− change it too.`}
+                        value={settings.textSize}
+                        options={[
+                          ['small', 'Small'],
+                          ['default', 'Default'],
+                          ['large', 'Large'],
+                          ['larger', 'Larger']
+                        ]}
+                        onChange={(v) => set({ textSize: v })}
+                      />
+                    </section>
+                    <section aria-labelledby="s-a11y">
+                      <h3 id="s-a11y">
+                        <Icon name="accessibility" size={15} />
+                        Accessibility
+                      </h3>
+                      <Toggle label="Reduce motion" hint="Gentle fades instead of slides and springs. Off follows your system." checked={settings.reduceMotion === 'on'} onChange={(v) => set({ reduceMotion: v ? 'on' : 'system' })} />
+                      <Toggle label="Increase contrast" hint="Stronger borders and secondary text. Off follows your system." checked={settings.contrast === 'more'} onChange={(v) => set({ contrast: v ? 'more' : 'system' })} />
+                      <Toggle label="Always show focus rings" hint="Also after a click, not only while using the keyboard." checked={settings.focusRings} onChange={(v) => set({ focusRings: v })} />
+                    </section>
+                  </>
+                )}
+              </div>
+            </div>
+            <div className="row end settings-foot">
               <button className="primary" onClick={onClose} autoFocus>
                 Done
               </button>

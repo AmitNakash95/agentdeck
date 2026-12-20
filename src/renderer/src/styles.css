@@ -280,7 +280,7 @@ kbd { font: 11px system-ui; opacity: 0.6; margin-inline-start: 6px; letter-spaci
 .modal form.row { flex-direction: row; flex-wrap: nowrap; }
 .modal form.row input { flex: 1; width: auto; }
 .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 8px 0; }
-.card { display: flex; flex-direction: column; gap: 4px; text-align: start; padding: 14px; border-radius: 14px; line-height: 1.45; }
+.card { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 4px; text-align: start; padding: 14px; border-radius: 14px; line-height: 1.45; }
 .card strong { font-size: 13.5px; letter-spacing: -0.005em; }
 .card:hover:not(:disabled) { border-color: color-mix(in srgb, var(--accent) 60%, transparent); background: var(--sheen), color-mix(in srgb, var(--accent) 10%, transparent); }
 .card:active:not(:disabled) { transform: scale(0.985); }
@@ -714,3 +714,30 @@ h2 > .icon, h3 > .icon { color: var(--muted); }
 .ctx-scope, .ctx-mode, .ctx-attach, .ctx-actions { flex-wrap: wrap; align-items: center; gap: 10px; }
 .ctx-preview pre, .ctx-read pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 11.5px ui-monospace, 'SF Mono', Menlo, monospace; max-height: 260px; overflow: auto; margin: 6px 0; }
 .ctx-note { display: flex; align-items: center; gap: 6px; margin: 6px 0 0; }
+
+/* ---- Settings: a category list and one pane at a time, Done always visible ---- */
+.modal.settings { width: 780px; max-width: calc(100vw - 48px); height: min(660px, calc(100vh - 48px)); max-height: none; overflow: hidden; display: flex; flex-direction: column; }
+.settings-shell { display: flex; gap: 20px; flex: 1; min-height: 0; margin-top: 10px; }
+.settings-nav { display: flex; flex-direction: column; gap: 2px; width: 168px; flex: none; }
+.settings-nav button { display: flex; align-items: center; justify-content: flex-start; gap: 9px; width: 100%; text-align: start; background: transparent; border-color: transparent; box-shadow: none; padding: 7px 10px; border-radius: 9px; color: var(--muted); font-weight: 520; }
+.settings-nav button:hover:not(:disabled) { background: rgba(var(--ink), 0.06); border-color: transparent; }
+.settings-nav button.on { background: var(--sheen), var(--glass-strong); color: var(--text); border-color: var(--line-strong); box-shadow: inset 0 1px 0 var(--glass-rim); }
+.settings-pane { flex: 1; min-width: 0; overflow-y: auto; overscroll-behavior: contain; padding-inline-end: 6px; }
+.settings-pane > section:first-child > h3:first-child { margin-top: 2px; }
+.settings-foot { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+@media (max-width: 640px) { .settings-shell { flex-direction: column; } .settings-nav { flex-direction: row; width: auto; overflow-x: auto; } }
+
+/* ---- Forms: a select or input next to a button shares the row instead of wrapping under it ---- */
+.modal .field-row { flex-wrap: nowrap; }
+.modal .field-row > select, .modal .field-row > input { flex: 1; min-width: 0; width: auto; }
+.modal .field-row > button { flex: none; white-space: nowrap; }
+.more-options { margin-top: 8px; border-top: 1px solid var(--line); padding-top: 8px; }
+.more-body { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.more-body > label:not(.check-row) { margin-top: 10px; }
+.more-options > summary { cursor: pointer; list-style: none; font-weight: 560; color: var(--text); padding: 4px 0; border-radius: 6px; }
+.more-options > summary::-webkit-details-marker { display: none; }
+.more-options > summary::before { content: '›'; display: inline-block; width: 14px; line-height: 1; text-align: center; transform-origin: 50% 55%; transition: transform 0.15s ease; color: var(--muted); }
+.more-options[open] > summary::before { transform: rotate(90deg); }
+.more-options > summary .optional { font-weight: 400; color: var(--muted); font-size: 12px; margin-inline-start: 6px; }
+
+.tools-tabs { width: fit-content; margin: 4px 0 14px; }

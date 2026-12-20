@@ -48,6 +48,7 @@ const ago = (t?: number) => {
 export function ToolsPanel() {
   const [view, setView] = useState<ToolsView | null>(null)
   const [busy, setBusy] = useState(false)
+  const [sub, setSub] = useState<'ideas' | 'team' | 'skills' | 'context'>('ideas')
   const [error, setError] = useState('')
   useEffect(() => {
     void window.api.tools().then((v) => (v.scannedAt ? setView(v) : scan()))
@@ -79,11 +80,14 @@ export function ToolsPanel() {
       <header className="dash-head">
         <div>
           <h1>Tools</h1>
-          <p className="muted">
-            Ideas from work your agents keep repeating, found in the sessions AgentDeck started (Claude Code and Codex). Read on this
-            computer; nothing is uploaded.
-          </p>
+          {sub === 'ideas' && (
+            <p className="muted">
+              Ideas from work your agents keep repeating, found in the sessions AgentDeck started (Claude Code and Codex). Read on this
+              computer; nothing is uploaded.
+            </p>
+          )}
         </div>
+        {sub === 'ideas' && (
         <div className="tools-scan">
           <span className="muted">
             {view ? `${view.sessionsRead} session${view.sessionsRead === 1 ? '' : 's'} read · ${ago(view.scannedAt)}` : 'Reading…'}
@@ -93,9 +97,26 @@ export function ToolsPanel() {
             {busy ? 'Looking…' : 'Look again'}
           </button>
         </div>
+        )}
       </header>
-      {error && <div className="error">{error}</div>}
+      <div className="tabs tools-tabs" role="tablist" aria-label="Tools">
+        {(
+          [
+            ['ideas', 'Ideas'],
+            ['team', 'Team tools'],
+            ['skills', 'Skills'],
+            ['context', 'Initial context']
+          ] as const
+        ).map(([id, label]) => (
+          <button key={id} role="tab" aria-selected={sub === id} className={sub === id ? 'on' : ''} onClick={() => setSub(id)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {sub === 'ideas' && error && <div className="error">{error}</div>}
 
+      {sub === 'ideas' && (
+        <>
       <section className="tools-list" aria-label="Suggestions">
         {view && view.suggestions.length === 0 && (
           <div className="panel tools-empty">
@@ -142,12 +163,12 @@ export function ToolsPanel() {
           </div>
         </section>
       )}
-      <TeamTools mine={view?.accepted ?? []} version={view?.accepted.length ?? 0} />
-      <TeamSkills />
-      <InitialContextPanel />
-      <p className="muted tools-foot">
-        A tool you accept is on for your sessions only, until you share it with a team.
-      </p>
+        </>
+      )}
+      {sub === 'team' && <TeamTools mine={view?.accepted ?? []} version={view?.accepted.length ?? 0} />}
+      {sub === 'skills' && <TeamSkills />}
+      {sub === 'context' && <InitialContextPanel />}
+      {sub === 'ideas' && <p className="muted tools-foot">A tool you accept is on for your sessions only, until you share it with a team.</p>}
     </div>
   )
 }
