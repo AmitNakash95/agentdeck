@@ -74,7 +74,7 @@ export class TeamWatch {
       if (this.seenLessons.has(key)) continue
       this.seenLessons.add(key)
       if (!this.primed || l.author === me(l.teamId)) continue
-      notes.push({ kind: 'lesson', title: `New lesson on ${project(l.repo)}`, body: `${l.author}: ${clip(l.text, 160)}`, command: { type: 'overview' } })
+      notes.push({ kind: 'lesson', title: `New lesson on ${project(l.repo)}`, body: `${l.author} saved one. Open the Overview to read it.`, command: { type: 'overview' } })
     }
     this.primed = true
     // Several at once read better as one.

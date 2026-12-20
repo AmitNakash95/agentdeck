@@ -44,6 +44,14 @@
   "build": {
     "appId": "dev.agentdeck.app",
     "productName": "AgentDeck",
+    "electronFuses": {
+      "runAsNode": false,
+      "enableCookieEncryption": true,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true
+    },
     "files": [
       "out/**"
     ],

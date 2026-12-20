@@ -33,9 +33,16 @@ export class CloudBackend implements TeamBackend {
   }
 
   async listLearnings(repo: string): Promise<Learning[]> {
+    // PostgREST caps the rows in one response (Supabase: 1000 by default), silently. Page by id until a page is empty.
     const filter = repo === 'all' ? '' : `repo=eq.${encodeURIComponent(repo)}&`
-    const rows = await this.call<DbLearning[]>(`learnings?${filter}order=created_at.asc`)
-    return rows.map(fromDbLearning)
+    const rows: DbLearning[] = []
+    for (let after = ''; ; ) {
+      const page = await this.call<DbLearning[]>(`learnings?${filter}${after ? `id=gt.${encodeURIComponent(after)}&` : ''}order=id.asc&limit=1000`)
+      if (!page.length) break
+      rows.push(...page)
+      after = page[page.length - 1].id
+    }
+    return rows.map(fromDbLearning).sort((a, b) => a.createdAt.localeCompare(b.createdAt))
   }
 
   async addLearning(l: Learning, replace = false): Promise<void> {

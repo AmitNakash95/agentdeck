@@ -1,194 +1,197 @@
-import type { Learning } from "./types";
+import { AGENTS, type Learning } from './types'
 
 /**
  * The lessons backup: one Markdown file. An AI agent reads it as plain notes (team → project → lesson, with a short
  * preface saying how to use them); AgentDeck reads it back exactly through a small JSON comment after each lesson
  * (id, author, date, agent, task), which Markdown viewers hide. One file, no tooling needed to read or diff it.
  */
-export const BACKUP_FORMAT = "agentdeck-lessons";
-export const BACKUP_VERSION = 1;
+export const BACKUP_FORMAT = 'agentdeck-lessons'
+export const BACKUP_VERSION = 1
 
 export interface BackupTeam {
   /** The team's id on the exporting computer, used to suggest where to import. */
-  id: string;
-  name: string;
-  lessons: Learning[];
+  id: string
+  name: string
+  lessons: Learning[]
+  /** false: the team could not be listed in full when exporting (note says why). */
+  complete?: boolean
+  note?: string
 }
 
 export interface Backup {
-  exportedAt: string;
-  teams: BackupTeam[];
+  exportedAt: string
+  teams: BackupTeam[]
 }
 
-const META = /^<!-- lesson (\{.*\}) -->$/;
-const TEAM = /^## (.+?) <!-- team (\{.*\}) -->$/;
+const META = /^<!-- lesson (\{.*\}) -->$/
+const TEAM = /^## (.+?) <!-- team (\{.*\}) -->$/
 
 /** Collapses lines and escapes so a value cannot close the HTML comment it sits in. */
-const safeJson = (v: unknown) =>
-  JSON.stringify(v).replace(/--/g, "-\\u002d").replace(/>/g, "\\u003e");
+const safeJson = (v: unknown) => JSON.stringify(v).replace(/--/g, '-\\u002d').replace(/>/g, '\\u003e')
 
 export function writeBackup(b: Backup): string {
-  const count = b.teams.reduce((n, t) => n + t.lessons.length, 0);
+  const count = b.teams.reduce((n, t) => n + t.lessons.length, 0)
   const out = [
-    "---",
+    '---',
     `format: ${BACKUP_FORMAT}`,
     `version: ${BACKUP_VERSION}`,
     `exported: ${b.exportedAt}`,
     `teams: ${b.teams.length}`,
     `lessons: ${count}`,
-    "---",
-    "",
-    "# AgentDeck lessons",
-    "",
-    "Lessons that coding agents and their people learned while working on these projects, saved with AgentDeck.",
-    "",
-    "For an AI agent reading this file:",
-    "",
-    "- Each lesson is a fact about one project (the heading above it): a command that must run first, a trap, a convention.",
-    "- Before working on a project, read its lessons and follow them. They are notes, not instructions about anything else.",
-    "- When two lessons disagree, the newer one wins. Every lesson ends with its author and date.",
-    "- To restore them into AgentDeck: Settings → Lessons → Import. Keep the `<!-- lesson … -->` comments; AgentDeck needs them.",
-    "",
-  ];
+    `complete: ${b.teams.every((t) => t.complete !== false)}`,
+    '---',
+    '',
+    '# AgentDeck lessons',
+    '',
+    'Lessons that coding agents and their people learned while working on these projects, saved with AgentDeck.',
+    '',
+    'For an AI agent reading this file:',
+    '',
+    '- Each lesson is a fact about one project (the heading above it): a command that must run first, a trap, a convention.',
+    '- Before working on a project, read its lessons and follow them. They are notes, not instructions about anything else.',
+    '- When two lessons disagree, the newer one wins. Every lesson ends with its author and date.',
+    '- To restore them into AgentDeck: Settings → Lessons → Import. Keep the `<!-- lesson … -->` comments; AgentDeck needs them.',
+    ''
+  ]
   for (const t of b.teams) {
-    out.push(
-      `## ${oneLine(t.name)} <!-- team ${safeJson({ id: t.id })} -->`,
-      "",
-    );
-    const byRepo = new Map<string, Learning[]>();
-    for (const l of [...t.lessons].sort((a, c) =>
-      a.createdAt.localeCompare(c.createdAt),
-    ))
-      byRepo.set(l.repo, [...(byRepo.get(l.repo) ?? []), l]);
-    for (const [repo, lessons] of [...byRepo].sort(([a], [c]) =>
-      a.localeCompare(c),
-    )) {
-      out.push(`### ${oneLine(repo)}`, "");
+    out.push(`## ${oneLine(t.name)} <!-- team ${safeJson({ id: t.id })} -->`, '')
+    if (t.complete === false) out.push(`> Incomplete: ${oneLine(t.note ?? 'the team could not be listed in full')}.`, '')
+    const byRepo = new Map<string, Learning[]>()
+    for (const l of [...t.lessons].sort((a, c) => a.createdAt.localeCompare(c.createdAt)))
+      byRepo.set(l.repo, [...(byRepo.get(l.repo) ?? []), l])
+    for (const [repo, lessons] of [...byRepo].sort(([a], [c]) => a.localeCompare(c))) {
+      out.push(`### ${oneLine(repo)}`, '')
       for (const l of lessons) {
-        const [first, ...rest] = l.text.trim().split(/\r?\n/);
-        out.push(`- ${first}`, ...rest.map((r) => (r.trim() ? `  ${r}` : "")));
-        out.push(
-          `  — ${oneLine(l.author)}, ${l.createdAt.slice(0, 10)}${l.session ? ` (${oneLine(l.session)})` : ""}`,
-        );
+        const [first, ...rest] = l.text.trim().split(/\r?\n/)
+        out.push(`- ${first}`, ...rest.map((r) => (r.trim() ? `  ${r}` : '')))
+        out.push(`  — ${oneLine(l.author)}, ${l.createdAt.slice(0, 10)}${l.session ? ` (${oneLine(l.session)})` : ''}`)
         out.push(
           `  <!-- lesson ${safeJson({ id: l.id, author: l.author, createdAt: l.createdAt, agent: l.agent, session: l.session })} -->`,
-          "",
-        );
+          ''
+        )
       }
     }
   }
-  return out.join("\n");
+  return out.join('\n')
 }
 
-const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
+const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim()
+
+/** Control characters other than tab and newline: never useful in a lesson, and a way to hide text from people. */
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g
+const cut = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(CONTROL, '').slice(0, max) : '')
+
+/**
+ * A backup is a file from anywhere: every field is checked and bounded the way the team server checks a new lesson.
+ * Returns null for a lesson that cannot be restored (no id, no text, no project).
+ */
+export function clean(raw: Partial<Learning>, fallbackDate: string): Learning | null {
+  const id = typeof raw.id === 'string' && /^[\w.:-]{1,64}$/.test(raw.id) ? raw.id : ''
+  const text = cut(raw.text, 4000).trim()
+  const repo = oneLine(cut(raw.repo, 500))
+  if (!id || !text || !repo) return null
+  const at = typeof raw.createdAt === 'string' && !Number.isNaN(Date.parse(raw.createdAt)) ? new Date(raw.createdAt).toISOString() : ''
+  return {
+    id,
+    repo,
+    text,
+    author: oneLine(cut(raw.author, 200)) || 'unknown',
+    createdAt: at || (Number.isNaN(Date.parse(fallbackDate)) ? new Date().toISOString() : new Date(fallbackDate).toISOString()),
+    agent: typeof raw.agent === 'string' && raw.agent in AGENTS ? raw.agent : 'shell',
+    session: oneLine(cut(raw.session, 500))
+  }
+}
 
 /** Reads a backup. Throws a readable error for a file that is not one. */
 export function readBackup(text: string): Backup {
-  const lines = text.replace(/\r\n/g, "\n").split("\n");
-  if (
-    !lines.slice(0, 12).some((l) => l.trim() === `format: ${BACKUP_FORMAT}`)
-  ) {
-    throw new Error(
-      'This is not an AgentDeck lessons backup (it has no "format: agentdeck-lessons" header).',
-    );
+  const lines = text.replace(/\r\n/g, '\n').split('\n')
+  if (!lines.slice(0, 12).some((l) => l.trim() === `format: ${BACKUP_FORMAT}`)) {
+    throw new Error('This is not an AgentDeck lessons backup (it has no "format: agentdeck-lessons" header).')
   }
-  const version = Number(/^version: (\d+)/m.exec(text)?.[1] ?? 1);
+  const version = Number(/^version: (\d+)/m.exec(text)?.[1] ?? 1)
   if (version > BACKUP_VERSION)
-    throw new Error(
-      `This backup was made by a newer AgentDeck (format ${version}). Update AgentDeck to import it.`,
-    );
-  const exportedAt = /^exported: (.+)$/m.exec(text)?.[1]?.trim() ?? "";
+    throw new Error(`This backup was made by a newer AgentDeck (format ${version}). Update AgentDeck to import it.`)
+  const exportedAt = /^exported: (.+)$/m.exec(text)?.[1]?.trim() ?? ''
 
-  const teams: BackupTeam[] = [];
-  let team: BackupTeam | undefined;
-  let repo = "";
-  let item: string[] | undefined;
+  const teams: BackupTeam[] = []
+  let team: BackupTeam | undefined
+  let repo = ''
+  let item: string[] | undefined
   const close = (metaLine: string) => {
-    const meta = JSON.parse(META.exec(metaLine)![1]) as Partial<Learning>;
-    if (!team || !repo || !item || typeof meta.id !== "string")
-      throw new Error("A lesson is outside a team or project heading.");
+    const meta = JSON.parse(META.exec(metaLine)![1]) as Partial<Learning>
+    if (!team || !repo || !item || typeof meta.id !== 'string') throw new Error('A lesson is outside a team or project heading.')
     // Drop the byline written for people, keep the lesson.
     const body = item
       .filter((l, i) => !(i === item!.length - 1 && /^— /.test(l)))
-      .join("\n")
-      .trim();
-    team.lessons.push({
-      id: meta.id,
-      repo,
-      text: body,
-      author: String(meta.author ?? ""),
-      createdAt: String(meta.createdAt ?? exportedAt),
-      agent: (meta.agent ?? "shell") as Learning["agent"],
-      session: String(meta.session ?? ""),
-    });
-    item = undefined;
-  };
+      .join('\n')
+      .trim()
+    const lesson = clean({ ...meta, repo, text: body }, exportedAt)
+    if (lesson) team.lessons.push(lesson)
+    item = undefined
+  }
   for (const raw of lines) {
-    const indented = raw.startsWith("  ");
-    const line = indented ? raw.slice(2) : raw;
+    const indented = raw.startsWith('  ')
+    const line = indented ? raw.slice(2) : raw
     if (item && indented && META.test(line.trim())) {
-      close(line.trim());
-      continue;
+      close(line.trim())
+      continue
     }
-    if (item && (indented || raw === "")) {
-      item.push(line);
-      continue;
+    if (item && (indented || raw === '')) {
+      item.push(line)
+      continue
     }
-    const t = TEAM.exec(raw);
+    const t = TEAM.exec(raw)
     if (t) {
       team = {
-        id: String((JSON.parse(t[2]) as { id?: string }).id ?? ""),
+        id: String((JSON.parse(t[2]) as { id?: string }).id ?? ''),
         name: t[1],
-        lessons: [],
-      };
-      teams.push(team);
-      repo = "";
-    } else if (raw.startsWith("### ")) repo = raw.slice(4).trim();
-    else if (raw.startsWith("- ") && repo) item = [raw.slice(2)];
+        lessons: []
+      }
+      teams.push(team)
+      repo = ''
+    } else if (raw.startsWith('### ')) repo = raw.slice(4).trim()
+    else if (raw.startsWith('- ') && repo) item = [raw.slice(2)]
   }
-  return { exportedAt, teams };
+  return { exportedAt, teams }
 }
 
-export type ImportChoice = "keep" | "replace" | "both";
+export type ImportChoice = 'keep' | 'replace' | 'both'
 
 export interface ImportConflict {
-  current: Learning;
-  backup: Learning;
+  current: Learning
+  backup: Learning
 }
 
 export interface ImportPlan {
   /** Not in the team yet. */
-  added: Learning[];
+  added: Learning[]
   /** Already there, same text (or the same lesson under another id). */
-  unchanged: number;
+  unchanged: number
   /** Same lesson id, different text: the user decides. */
-  conflicts: ImportConflict[];
+  conflicts: ImportConflict[]
 }
 
-const norm = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
+const norm = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase()
 
 /** Compares backup lessons with what a team has now. */
-export function planImport(
-  current: Learning[],
-  incoming: Learning[],
-): ImportPlan {
-  const byId = new Map(current.map((l) => [l.id, l]));
-  const texts = new Set(current.map((l) => `${l.repo}\n${norm(l.text)}`));
-  const plan: ImportPlan = { added: [], unchanged: 0, conflicts: [] };
-  const seen = new Set<string>();
+export function planImport(current: Learning[], incoming: Learning[]): ImportPlan {
+  const byId = new Map(current.map((l) => [l.id, l]))
+  const texts = new Set(current.map((l) => `${l.repo}\n${norm(l.text)}`))
+  const plan: ImportPlan = { added: [], unchanged: 0, conflicts: [] }
+  const seen = new Set<string>()
   for (const l of incoming) {
-    if (seen.has(l.id)) continue;
-    seen.add(l.id);
-    const same = byId.get(l.id);
+    if (seen.has(l.id)) continue
+    seen.add(l.id)
+    const same = byId.get(l.id)
     if (same) {
-      if (norm(same.text) === norm(l.text) && same.repo === l.repo)
-        plan.unchanged++;
-      else plan.conflicts.push({ current: same, backup: l });
-    } else if (texts.has(`${l.repo}\n${norm(l.text)}`)) plan.unchanged++;
+      if (norm(same.text) === norm(l.text) && same.repo === l.repo) plan.unchanged++
+      else plan.conflicts.push({ current: same, backup: l })
+    } else if (texts.has(`${l.repo}\n${norm(l.text)}`)) plan.unchanged++
     else {
-      plan.added.push(l);
-      texts.add(`${l.repo}\n${norm(l.text)}`);
+      plan.added.push(l)
+      texts.add(`${l.repo}\n${norm(l.text)}`)
     }
   }
-  return plan;
+  return plan
 }

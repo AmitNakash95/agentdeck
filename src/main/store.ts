@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { Session } from '../shared/types'
@@ -9,6 +9,15 @@ export const WORKTREES = join(HOME, 'worktrees')
 export const CONTEXT = join(HOME, 'context')
 const STATE = join(HOME, 'state.json')
 
+// Private to you: worktrees, team tokens, cached lessons and snapshots live here. An existing folder is tightened too.
+mkdirSync(HOME, { recursive: true, mode: 0o700 })
+if (process.platform !== 'win32') {
+  try {
+    chmodSync(HOME, 0o700)
+  } catch {
+    /* not ours to change (e.g. a shared AGENTDECK_HOME): leave it */
+  }
+}
 mkdirSync(WORKTREES, { recursive: true })
 mkdirSync(CONTEXT, { recursive: true })
 

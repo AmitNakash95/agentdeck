@@ -176,13 +176,14 @@ function Check({ ok, label, fix }: { ok: boolean | undefined; label: string; fix
 function CreateLocal({ user, pre, onDone }: { user: string; pre: Prerequisites | null; onDone: () => void }) {
   const [team, setTeam] = useState('My team')
   const [name, setName] = useState(user)
+  const [lan, setLan] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const start = async () => {
     setBusy(true)
     setError('')
     try {
-      await window.api.setupLocalServer(team, name)
+      await window.api.setupLocalServer(team, name, lan)
       onDone()
     } catch (e) {
       setError(cleanError(e))
@@ -197,6 +198,13 @@ function CreateLocal({ user, pre, onDone }: { user: string; pre: Prerequisites |
       <input value={team} onChange={(e) => setTeam(e.target.value)} />
       <label>Your name</label>
       <input value={name} onChange={(e) => setName(e.target.value)} />
+      <label className="check-row">
+        <input type="checkbox" checked={lan} onChange={(e) => setLan(e.target.checked)} />
+        <span>
+          Let teammates on this network join
+          <span className="muted"> · Unencrypted, so only on a network you trust (office, home). Off: only this computer.</span>
+        </span>
+      </label>
       {error && <div className="error">{error}</div>}
       <div className="row end">
         <button type="button" onClick={() => void window.api.prerequisites()}>Check again</button>
@@ -229,6 +237,17 @@ function AskAssistant({ prompt }: { prompt: string }) {
       </button>
     </div>
   )
+}
+
+/** True for an invite to a server over plain HTTP on another machine (tokens would cross the network unencrypted). */
+function plainHttp(code: string): boolean {
+  try {
+    const j = JSON.parse(atob(code.slice(5).replace(/-/g, '+').replace(/_/g, '/'))) as { u?: string }
+    const u = new URL(j.u ?? '')
+    return u.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(u.hostname)
+  } catch {
+    return false
+  }
 }
 
 function Copy({ text }: { text: string }) {
@@ -413,6 +432,12 @@ function Connected({ team, onLeave }: { team: TeamSummary; onLeave: () => void }
             <div className="invite">
               <p>Send this code to them privately (it works as their password). In AgentDeck they choose Team → Add a team → Join a team.</p>
               <Copy text={code} />
+              {plainHttp(code) && (
+                <p className="warn">
+                  This team server uses plain HTTP, so the code and everything your team shares cross the network unencrypted. Share it
+                  only on a network you trust; for anything else, use a cloud option (HTTPS).
+                </p>
+              )}
             </div>
           )}
           {error && <div className="error">{error}</div>}

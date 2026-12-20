@@ -25,6 +25,8 @@ services:
       TEAM_NAME: ${TEAM_NAME:-AgentDeck team}
       PORT: 8787
     ports:
-      - "${PORT:-8787}:8787"
+      # BIND=127.0.0.1 (default): this computer only. BIND=0.0.0.0: teammates on the network too, over plain HTTP,
+      # so only on a network you trust (setup.sh --lan, or the checkbox in AgentDeck).
+      - "${BIND:-127.0.0.1}:${PORT:-8787}:8787"
 volumes:
   db:

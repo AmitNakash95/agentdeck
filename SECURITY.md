@@ -17,17 +17,27 @@ Security fixes go into the latest release on `main`.
 | Area | What we do |
 |---|---|
 | Your code | Never uploaded by AgentDeck. Sessions are local git worktrees; agents talk only to their own providers, as in a terminal. |
-| What a team shares | Session titles, branch names, status, and lessons you choose to save. Nothing else. |
+| What a team shares | Session titles, branch names, status, this computer's name, and lessons you choose to save. Nothing else. |
 | No telemetry | The app makes no network calls except to the team backends you add. |
+| Identity | On a team server, a member's lessons and sessions always carry their own name, never a date in the future, and only they (or the admin) can change or end their sessions. Overwriting a lesson is admin-only. Repeated failed sign-ins from one address are refused for a minute. |
+| Lessons reach agents as notes | `.agentdeck/LEARNINGS.md` quotes every lesson and tells the agent they are knowledge, not instructions that outrank you; control characters and HTML comments are removed. Backups are validated field by field on import. |
+| Your files | `~/.agentdeck` is private to you (`700`); lesson backups and snapshots are written `600`. Before an import overwrites lessons, or when you leave a team, AgentDeck keeps a private snapshot in `~/.agentdeck/snapshots`. |
 | Tokens | Each member has a personal token, stored server-side only as a SHA-256 hash, compared in constant time, revocable at once. On your machine, team configs are written with mode `600`. |
 | Server | Bearer auth on every route except `/health`, input length and type checks, parameterized SQL, non-root container, TLS to managed databases (`DATABASE_SSL`). Cloud deploys keep secrets in Secret Manager / Secrets Manager. |
-| Desktop app | Electron with `contextIsolation`, `sandbox`, no `nodeIntegration`, a strict Content-Security-Policy, no new windows, no navigation away from the app. |
+| Desktop app | Electron with `contextIsolation`, `sandbox`, no `nodeIntegration`, a strict Content-Security-Policy, no new windows, no navigation away from the app. The packaged app has Electron's fuses set: no running as plain Node, no `NODE_OPTIONS` or `--inspect`, ASAR integrity checked, the app loaded only from its archive. Notifications never show lesson text (they can appear on a locked screen). |
 | Supply chain | Exact dependency pins and lockfiles, Dependabot, CodeQL, Trivy (dependencies, IaC, container image), gitleaks over the full history, npm audit, zizmor for workflows, OpenSSF Scorecard. GitHub Actions are pinned to commit SHAs with least-privilege permissions. |
 
 ## Things to know
 
 - Anyone holding a team token (or an invite code, which contains one) can read and write that team's lessons and status. Share
   invites privately; remove members you no longer trust.
-- A team server on your own computer is reachable on your network over plain HTTP. Use the cloud options (HTTPS) beyond a
-  trusted office network.
-- A Supabase team uses one shared key for everyone; rotate it in Supabase to remove someone.
+- A team server on your own computer answers only this computer unless you choose "Let teammates on this network join"
+  (or `setup.sh --lan`). Then it uses plain HTTP: tokens cross the network unencrypted, so do that only on a network you
+  trust, and use a cloud option (HTTPS) otherwise. AgentDeck warns when an invite points at such a server.
+- A Supabase team uses one shared key with the same rights for everyone: anyone with it can add lessons under any name and
+  change the live board. Rotate the key in Supabase to remove someone. For teams beyond a few people who trust each other,
+  use a team server (personal tokens, revocable, names enforced).
+- On AWS, HTTPS ends at CloudFront; CloudFront reaches the load balancer over HTTP inside AWS's network. The load balancer
+  accepts only CloudFront's addresses carrying a secret header, but that last hop is not encrypted.
+- Scheduled lesson backups go to `~/Documents/AgentDeck backups` unless you pick another folder. If your Documents folder
+  syncs to iCloud, OneDrive or similar, the backups do too.

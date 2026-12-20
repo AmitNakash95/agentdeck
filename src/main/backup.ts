@@ -1,87 +1,70 @@
-import { randomUUID } from "node:crypto";
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  statSync,
-  unlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { join } from "node:path";
-import {
-  planImport,
-  readBackup,
-  writeBackup,
-  type Backup,
-} from "../shared/lessons";
-import type {
-  BackupStatus,
-  ImportPreview,
-  ImportReview,
-  Learning,
-  Settings,
-} from "../shared/types";
-import type { Teams } from "./team/registry";
+import { randomUUID } from 'node:crypto'
+import { closeSync, fchmodSync, fstatSync, mkdirSync, openSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { planImport, readBackup, writeBackup, type Backup } from '../shared/lessons'
+import type { BackupStatus, ImportPreview, ImportReview, Learning, Settings } from '../shared/types'
+import type { Teams } from './team/registry'
 
-const MAX_FILE = 50 * 1024 * 1024;
-const PREFIX = "agentdeck-lessons-";
-const DAY = 24 * 60 * 60 * 1000;
+const MAX_FILE = 50 * 1024 * 1024
+const PREFIX = 'agentdeck-lessons-'
+const SNAPSHOT = 'agentdeck-snapshot-'
+const DAY = 24 * 60 * 60 * 1000
 
 /** Every lesson of every team you are in, newest file format. Teams that cannot be reached use their last copy. */
 export async function collect(teams: Teams): Promise<Backup> {
   const all = await Promise.all(
-    teams
-      .all()
-      .map(async (t) => ({
-        id: t.id,
-        name: t.name,
-        lessons: await t.allLearnings().catch(() => []),
-      })),
-  );
-  return { exportedAt: new Date().toISOString(), teams: all };
+    teams.all().map(async (t) => ({
+      id: t.id,
+      name: t.name,
+      ...(await t.snapshot().then(
+        (s) => ({ lessons: s.lessons, complete: s.complete, note: s.reason }),
+        (e: Error) => ({ lessons: [], complete: false, note: e.message })
+      ))
+    }))
+  )
+  return { exportedAt: new Date().toISOString(), teams: all }
 }
 
-export const count = (b: Backup) =>
-  b.teams.reduce((n, t) => n + t.lessons.length, 0);
+export const count = (b: Backup) => b.teams.reduce((n, t) => n + t.lessons.length, 0)
 
 export function stamp(d = new Date()): string {
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`;
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`
 }
 
+/** Reads size and content through one open handle, so the file checked is the file read. */
 export function readBackupFile(file: string): Backup {
-  if (statSync(file).size > MAX_FILE)
-    throw new Error("This file is too large to be a lessons backup.");
-  return readBackup(readFileSync(file, "utf8"));
+  const fd = openSync(file, 'r')
+  try {
+    if (fstatSync(fd).size > MAX_FILE) throw new Error('This file is too large to be a lessons backup.')
+    return readBackup(readFileSync(fd, 'utf8'))
+  } finally {
+    closeSync(fd)
+  }
 }
 
 export function preview(file: string): ImportPreview {
-  const b = readBackupFile(file);
+  const b = readBackupFile(file)
   return {
     file,
     exportedAt: b.exportedAt,
     teams: b.teams.map((t) => ({
       id: t.id,
       name: t.name,
-      count: t.lessons.length,
-    })),
-  };
+      count: t.lessons.length
+    }))
+  }
 }
 
 /** mapping: backup team id → your team id ('' or missing: skip that team). */
-export async function review(
-  teams: Teams,
-  file: string,
-  mapping: Record<string, string>,
-): Promise<ImportReview[]> {
-  const b = readBackupFile(file);
-  const out: ImportReview[] = [];
+export async function review(teams: Teams, file: string, mapping: Record<string, string>): Promise<ImportReview[]> {
+  const b = readBackupFile(file)
+  const out: ImportReview[] = []
   for (const src of b.teams) {
-    const to = mapping[src.id];
-    if (!to || !teams.has(to)) continue;
-    const team = teams.get(to);
-    const plan = planImport(await team.allLearnings(), src.lessons);
+    const to = mapping[src.id]
+    if (!to || !teams.has(to)) continue
+    const team = teams.get(to)
+    const plan = planImport(await team.allLearnings(), src.lessons)
     out.push({
       from: src.id,
       to,
@@ -92,42 +75,42 @@ export async function review(
         id: c.backup.id,
         repo: c.backup.repo,
         current: c.current,
-        backup: c.backup,
+        backup: c.backup
       })),
-      canReplace: await team.canReplace(),
-    });
+      canReplace: await team.canReplace()
+    })
   }
-  return out;
+  return out
 }
 
 export async function apply(
   teams: Teams,
   file: string,
   mapping: Record<string, string>,
-  choices: Record<string, "keep" | "replace" | "both">,
+  choices: Record<string, 'keep' | 'replace' | 'both'>
 ): Promise<{ added: number; replaced: number; kept: number }> {
-  const b = readBackupFile(file);
-  const result = { added: 0, replaced: 0, kept: 0 };
+  const b = readBackupFile(file)
+  const result = { added: 0, replaced: 0, kept: 0 }
   for (const src of b.teams) {
-    const to = mapping[src.id];
-    if (!to || !teams.has(to)) continue;
-    const team = teams.get(to);
-    const plan = planImport(await team.allLearnings(), src.lessons);
-    const replaceOk = await team.canReplace();
-    const fresh: Learning[] = [...plan.added];
-    const replace: Learning[] = [];
+    const to = mapping[src.id]
+    if (!to || !teams.has(to)) continue
+    const team = teams.get(to)
+    const plan = planImport(await team.allLearnings(), src.lessons)
+    const replaceOk = await team.canReplace()
+    const fresh: Learning[] = [...plan.added]
+    const replace: Learning[] = []
     for (const c of plan.conflicts) {
-      const choice = choices[c.backup.id] ?? "keep";
-      if (choice === "replace" && replaceOk) replace.push(c.backup);
-      else if (choice === "both") fresh.push({ ...c.backup, id: randomUUID() });
-      else result.kept++;
+      const choice = choices[c.backup.id] ?? 'keep'
+      if (choice === 'replace' && replaceOk) replace.push(c.backup)
+      else if (choice === 'both') fresh.push({ ...c.backup, id: randomUUID() })
+      else result.kept++
     }
-    await team.restore(fresh, false);
-    await team.restore(replace, true);
-    result.added += fresh.length;
-    result.replaced += replace.length;
+    await team.restore(fresh, false)
+    await team.restore(replace, true)
+    result.added += fresh.length
+    result.replaced += replace.length
   }
-  return result;
+  return result
 }
 
 /**
@@ -135,19 +118,17 @@ export async function apply(
  * only when the last backup is older than the schedule.
  */
 export class BackupScheduler {
-  private status: BackupStatus;
-  private running = false;
+  private status: BackupStatus
+  private running = false
 
   constructor(
     private teams: Teams,
     private stateFile: string,
-    private defaultDir: string,
+    private defaultDir: string
   ) {
-    let saved: Partial<BackupStatus> = {};
+    let saved: Partial<BackupStatus> = {}
     try {
-      saved = JSON.parse(
-        readFileSync(stateFile, "utf8"),
-      ) as Partial<BackupStatus>;
+      saved = JSON.parse(readFileSync(stateFile, 'utf8')) as Partial<BackupStatus>
     } catch {
       /* first run */
     }
@@ -155,63 +136,102 @@ export class BackupScheduler {
       dir: defaultDir,
       lastAt: saved.lastAt ?? null,
       lastFile: saved.lastFile ?? null,
-      lastError: saved.lastError ?? null,
-    };
+      lastError: saved.lastError ?? null
+    }
   }
 
   current(settings: Settings): BackupStatus {
-    return { ...this.status, dir: settings.backupDir || this.defaultDir };
+    return { ...this.status, dir: settings.backupDir || this.defaultDir }
   }
 
   due(settings: Settings, now = Date.now()): boolean {
-    if (settings.backupSchedule === "off") return false;
-    const every = settings.backupSchedule === "daily" ? DAY : 7 * DAY;
-    return (
-      !this.status.lastAt ||
-      now - Date.parse(this.status.lastAt) >= every - 5 * 60 * 1000
-    );
+    if (settings.backupSchedule === 'off') return false
+    const every = settings.backupSchedule === 'daily' ? DAY : 7 * DAY
+    if (this.status.lastAttemptAt && now - Date.parse(this.status.lastAttemptAt) < 6 * 60 * 60 * 1000 && this.status.lastAt !== this.status.lastAttemptAt) {
+      return false // the last try failed or was partial: wait a while before trying again
+    }
+    return !this.status.lastAt || now - Date.parse(this.status.lastAt) >= every - 5 * 60 * 1000
   }
 
   async tick(settings: Settings): Promise<void> {
-    if (this.due(settings)) await this.run(settings);
+    if (this.due(settings)) await this.run(settings)
   }
 
   async run(settings: Settings): Promise<BackupStatus> {
-    if (this.running) return this.current(settings);
-    this.running = true;
-    const dir = settings.backupDir || this.defaultDir;
+    if (this.running) return this.current(settings)
+    this.running = true
+    const dir = settings.backupDir || this.defaultDir
     try {
-      mkdirSync(dir, { recursive: true });
-      const b = await collect(this.teams);
-      const file = join(dir, `${PREFIX}${stamp()}.md`);
-      writeFileSync(file, writeBackup(b));
-      prune(dir, settings.backupKeep);
-      this.status = {
-        dir,
-        lastAt: new Date().toISOString(),
-        lastFile: file,
-        lastError: null,
-      };
+      const b = await collect(this.teams)
+      const partial = incomplete(b)
+      const file = join(dir, `${PREFIX}${stamp()}${partial.length ? '-partial' : ''}.md`)
+      writePrivate(file, writeBackup(b))
+      prune(dir, settings.backupKeep)
+      const now = new Date().toISOString()
+      // A partial backup does not count as the scheduled one: it is tried again (at most every 6 hours) until complete.
+      this.status = partial.length
+        ? { ...this.status, dir, lastAttemptAt: now, lastFile: file, lastError: null, incomplete: partial }
+        : { dir, lastAt: now, lastAttemptAt: now, lastFile: file, lastError: null, incomplete: [] }
     } catch (e) {
       this.status = {
         ...this.status,
         dir,
-        lastError: e instanceof Error ? e.message : String(e),
-      };
+        lastAttemptAt: new Date().toISOString(),
+        lastError: e instanceof Error ? e.message : String(e)
+      }
     } finally {
-      this.running = false;
-      writeFileSync(this.stateFile, JSON.stringify(this.status, null, 2));
+      this.running = false
+      writeFileSync(this.stateFile, JSON.stringify(this.status, null, 2))
     }
-    return this.current(settings);
+    return this.current(settings)
   }
 }
 
 /** Deletes the oldest scheduled backups beyond `keep`. Only files this app named; anything else in the folder stays. */
 export function prune(dir: string, keep: number): void {
-  if (!existsSync(dir)) return;
-  const ours = readdirSync(dir)
-    .filter((f) => f.startsWith(PREFIX) && f.endsWith(".md"))
-    .sort();
-  for (const f of ours.slice(0, Math.max(0, ours.length - keep)))
-    unlinkSync(join(dir, f));
+  let names: string[]
+  try {
+    names = readdirSync(dir)
+  } catch {
+    return
+  }
+  const ours = names
+    .filter((f) => f.startsWith(PREFIX) && f.endsWith('.md'))
+    .sort()
+  // The newest complete backup is never deleted, however many partial ones came after it.
+  const newestComplete = [...ours].reverse().find((f) => !f.endsWith('-partial.md'))
+  for (const f of ours.slice(0, Math.max(0, ours.length - keep))) if (f !== newestComplete) unlinkSync(join(dir, f))
+}
+
+/** Teams that could not be listed in full, with the reason. */
+export const incomplete = (b: Backup) => b.teams.filter((t) => t.complete === false).map((t) => `${t.name}: ${t.note ?? 'not listed in full'}`)
+
+/** Backups hold the team's knowledge: readable by you only (on Windows the folder's own permissions apply). */
+export function writePrivate(file: string, text: string): void {
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
+  const fd = openSync(file, 'w', 0o600)
+  try {
+    try {
+      fchmodSync(fd, 0o600) // an existing file keeps its old mode otherwise
+    } catch {
+      /* not supported here */
+    }
+    writeFileSync(fd, text)
+  } finally {
+    closeSync(fd)
+  }
+}
+
+/**
+ * Safety copies AgentDeck makes on its own, before something that loses history: an import that overwrites lessons,
+ * or leaving a team (its lessons then disappear from this computer). Private, in AgentDeck's home; the newest 50 kept.
+ */
+export async function snapshot(teams: Teams, dir: string, why: string, onlyTeam?: string): Promise<string> {
+  const b = await collect(teams)
+  if (onlyTeam) b.teams = b.teams.filter((t) => t.id === onlyTeam)
+  const file = join(dir, `${SNAPSHOT}${stamp()}-${why}.md`)
+  writePrivate(file, writeBackup(b))
+  const ours = readdirSync(dir).filter((f) => f.startsWith(SNAPSHOT)).sort()
+  for (const f of ours.slice(0, Math.max(0, ours.length - 50))) unlinkSync(join(dir, f))
+  return file
 }

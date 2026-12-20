@@ -1,31 +1,22 @@
-import { useEffect, useState } from "react";
-import type { ImportPreview, LoginSupport, Settings } from "../../shared/types";
-import { ImportFlow, LessonsSection } from "./Lessons";
+import { useEffect, useState } from 'react'
+import type { ImportPreview, LoginSupport, Settings } from '../../shared/types'
+import { ImportFlow, LessonsSection } from './Lessons'
 
-const isMac = window.api.platform === "darwin";
-const MOD = isMac ? "⌘" : "Ctrl+";
+const isMac = window.api.platform === 'darwin'
+const MOD = isMac ? '⌘' : 'Ctrl+'
 
 /** Settings: General (login, menu bar / tray), Appearance (theme, text size) and Accessibility. Changes apply at once. */
-export function SettingsDialog({
-  settings,
-  onClose,
-}: {
-  settings: Settings;
-  onClose: () => void;
-}) {
-  const [login, setLogin] = useState<LoginSupport | null>(null);
-  const [importing, setImporting] = useState<ImportPreview | null>(null);
-  useEffect(
-    () => void window.api.settings().then((r) => setLogin(r.login)),
-    [],
-  );
+export function SettingsDialog({ settings, onClose }: { settings: Settings; onClose: () => void }) {
+  const [login, setLogin] = useState<LoginSupport | null>(null)
+  const [importing, setImporting] = useState<ImportPreview | null>(null)
+  useEffect(() => void window.api.settings().then((r) => setLogin(r.login)), [])
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-  const set = (patch: Partial<Settings>) => void window.api.setSettings(patch);
-  const trayName = isMac ? "menu bar" : "tray";
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+  const set = (patch: Partial<Settings>) => void window.api.setSettings(patch)
+  const trayName = isMac ? 'menu bar' : 'tray'
 
   return (
     <div className="modal-bg" onClick={onClose}>
@@ -51,7 +42,7 @@ export function SettingsDialog({
                     ? login.reason
                     : settings.tray
                       ? `Starts quietly in the ${trayName}, so agents you start are one click away.`
-                      : "Opens the AgentDeck window when you log in."
+                      : 'Opens the AgentDeck window when you log in.'
                 }
                 checked={settings.openAtLogin}
                 disabled={!login?.supported}
@@ -68,8 +59,7 @@ export function SettingsDialog({
             <section aria-labelledby="s-notify">
               <h3 id="s-notify">Notifications</h3>
               <p className="setting-hint section-hint">
-                Sent while AgentDeck is in the background. Click one to jump to
-                it. Focus and Do Not Disturb still apply.
+                Sent while AgentDeck is in the background. Click one to jump to it. Focus and Do Not Disturb still apply.
               </p>
               <Toggle
                 label="A session needs you"
@@ -97,11 +87,7 @@ export function SettingsDialog({
               />
             </section>
 
-            <LessonsSection
-              settings={settings}
-              set={set}
-              onImport={setImporting}
-            />
+            <LessonsSection settings={settings} set={set} onImport={setImporting} />
 
             <section aria-labelledby="s-appearance">
               <h3 id="s-appearance">Appearance</h3>
@@ -109,9 +95,9 @@ export function SettingsDialog({
                 label="Theme"
                 value={settings.theme}
                 options={[
-                  ["system", "System"],
-                  ["light", "Light"],
-                  ["dark", "Dark"],
+                  ['system', 'System'],
+                  ['light', 'Light'],
+                  ['dark', 'Dark']
                 ]}
                 onChange={(v) => set({ theme: v })}
               />
@@ -120,10 +106,10 @@ export function SettingsDialog({
                 hint={`The whole window, terminals included. ${MOD}+ and ${MOD}− change it too.`}
                 value={settings.textSize}
                 options={[
-                  ["small", "Small"],
-                  ["default", "Default"],
-                  ["large", "Large"],
-                  ["larger", "Larger"],
+                  ['small', 'Small'],
+                  ['default', 'Default'],
+                  ['large', 'Large'],
+                  ['larger', 'Larger']
                 ]}
                 onChange={(v) => set({ textSize: v })}
               />
@@ -134,14 +120,14 @@ export function SettingsDialog({
               <Toggle
                 label="Reduce motion"
                 hint="Gentle fades instead of slides and springs. Off follows your system setting."
-                checked={settings.reduceMotion === "on"}
-                onChange={(v) => set({ reduceMotion: v ? "on" : "system" })}
+                checked={settings.reduceMotion === 'on'}
+                onChange={(v) => set({ reduceMotion: v ? 'on' : 'system' })}
               />
               <Toggle
                 label="Increase contrast"
                 hint="Stronger borders and secondary text. Off follows your system setting."
-                checked={settings.contrast === "more"}
-                onChange={(v) => set({ contrast: v ? "more" : "system" })}
+                checked={settings.contrast === 'more'}
+                onChange={(v) => set({ contrast: v ? 'more' : 'system' })}
               />
               <Toggle
                 label="Always show focus rings"
@@ -160,18 +146,12 @@ export function SettingsDialog({
         )}
       </div>
     </div>
-  );
+  )
 }
 
-function Toggle(props: {
-  label: string;
-  hint?: string;
-  checked: boolean;
-  disabled?: boolean;
-  onChange: (v: boolean) => void;
-}) {
+function Toggle(props: { label: string; hint?: string; checked: boolean; disabled?: boolean; onChange: (v: boolean) => void }) {
   return (
-    <label className={`setting ${props.disabled ? "disabled" : ""}`}>
+    <label className={`setting ${props.disabled ? 'disabled' : ''}`}>
       <span className="setting-text">
         <span className="setting-label">{props.label}</span>
         {props.hint && <span className="setting-hint">{props.hint}</span>}
@@ -185,16 +165,10 @@ function Toggle(props: {
         onChange={(e) => props.onChange(e.target.checked)}
       />
     </label>
-  );
+  )
 }
 
-function Choice<T extends string>(props: {
-  label: string;
-  hint?: string;
-  value: T;
-  options: [T, string][];
-  onChange: (v: T) => void;
-}) {
+function Choice<T extends string>(props: { label: string; hint?: string; value: T; options: [T, string][]; onChange: (v: T) => void }) {
   return (
     <div className="setting">
       <span className="setting-text">
@@ -207,7 +181,7 @@ function Choice<T extends string>(props: {
             key={v}
             role="radio"
             aria-checked={props.value === v}
-            className={props.value === v ? "on" : ""}
+            className={props.value === v ? 'on' : ''}
             onClick={() => props.onChange(v)}
           >
             {text}
@@ -215,5 +189,5 @@ function Choice<T extends string>(props: {
         ))}
       </div>
     </div>
-  );
+  )
 }

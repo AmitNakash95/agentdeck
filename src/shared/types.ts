@@ -146,11 +146,14 @@ export interface BackupStatus {
   lastAt: string | null
   lastFile: string | null
   lastError: string | null
+  lastAttemptAt?: string | null
+  /** Teams the last scheduled backup could not list in full, with the reason. */
+  incomplete?: string[]
 }
 
 export interface Api {
   /** Saves every lesson in every team to a Markdown backup chosen in a save dialog. null when cancelled. */
-  exportLessons(): Promise<{ file: string; lessons: number } | null>
+  exportLessons(): Promise<{ file: string; lessons: number; incomplete: string[] } | null>
   /** Picks a backup file and lists the teams in it. null when cancelled. */
   openBackup(): Promise<ImportPreview | null>
   /** Compares each mapped backup team (backup team id → your team id) with what that team has now. */
@@ -205,7 +208,8 @@ export interface Api {
   shareCode(teamId: string): Promise<string>
   prerequisites(): Promise<Prerequisites>
   /** Starts the team server on this computer with Docker and adds it as a team you admin. */
-  setupLocalServer(teamName: string, user: string): Promise<TeamsView>
+  /** lan: teammates on this network can reach the server (plain HTTP); otherwise only this computer. */
+  setupLocalServer(teamName: string, user: string, lan: boolean): Promise<TeamsView>
   /** Absolute path of the project, for showing copyable deploy commands. */
   projectDir(): Promise<string>
   /** Teammates' running sessions (not this machine's), freshest first. */

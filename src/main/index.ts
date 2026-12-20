@@ -1,11 +1,10 @@
 import { join } from 'node:path'
-import { writeFileSync } from 'node:fs'
 import { BrowserWindow, Notification, app, clipboard, dialog, ipcMain, shell, nativeTheme } from 'electron'
 import type { AppCommand, LoginSupport, Session, Settings } from '../shared/types'
 import { ZOOM, linuxAutostart, loadSettings, sanitize, saveSettings } from './settings'
 import { AppTray } from './tray'
 import { installMenu } from './menu'
-import { BackupScheduler, apply as applyImport, collect, count, preview, review, stamp } from './backup'
+import { BackupScheduler, apply as applyImport, collect, count, incomplete, preview, review, snapshot, stamp, writePrivate } from './backup'
 import { writeBackup } from '../shared/lessons'
 import { NOTE_SETTING, TeamWatch, sessionNote, type Note } from './notify'
 import { agentAvailability } from './agents'
@@ -188,19 +187,32 @@ ipcMain.handle('lessons:export', async () => {
   const res = await (parent() ? dialog.showSaveDialog(parent()!, opts) : dialog.showSaveDialog(opts))
   if (res.canceled || !res.filePath) return null
   const b = await collect(teams)
-  writeFileSync(res.filePath, writeBackup(b))
-  return { file: res.filePath, lessons: count(b) }
+  writePrivate(res.filePath, writeBackup(b))
+  return { file: res.filePath, lessons: count(b), incomplete: incomplete(b) }
 })
+// The renderer names a backup only by the file the person picked here: it cannot make the app read other files.
+let openedBackup = ''
+const pickedBackup = (file: unknown) => {
+  if (!openedBackup || file !== openedBackup) throw new Error('Choose the backup file again.')
+  return openedBackup
+}
+const SNAPSHOTS = join(HOME, 'snapshots')
 ipcMain.handle('lessons:open', async () => {
   // Tests and demos (their own AGENTDECK_HOME) can name the file instead of clicking through a dialog.
-  if (process.env.AGENTDECK_HOME && process.env.AGENTDECK_IMPORT_FILE) return preview(process.env.AGENTDECK_IMPORT_FILE)
+  if (process.env.AGENTDECK_HOME && process.env.AGENTDECK_IMPORT_FILE) return preview((openedBackup = process.env.AGENTDECK_IMPORT_FILE))
   const opts = { title: 'Import lessons', properties: ['openFile' as const], filters: [{ name: 'AgentDeck lessons backup', extensions: ['md', 'markdown', 'txt'] }] }
   const res = await (parent() ? dialog.showOpenDialog(parent()!, opts) : dialog.showOpenDialog(opts))
-  return res.canceled || !res.filePaths[0] ? null : preview(res.filePaths[0])
+  if (res.canceled || !res.filePaths[0]) return null
+  openedBackup = res.filePaths[0]
+  return preview(openedBackup)
 })
-ipcMain.handle('lessons:review', (_e, file: string, mapping: Record<string, string>) => review(teams, String(file), mapping ?? {}))
+ipcMain.handle('lessons:review', (_e, file: string, mapping: Record<string, string>) => review(teams, pickedBackup(file), mapping ?? {}))
 ipcMain.handle('lessons:apply', async (_e, file: string, mapping: Record<string, string>, choices: Record<string, 'keep' | 'replace' | 'both'>) => {
-  const r = await applyImport(teams, String(file), mapping ?? {}, choices ?? {})
+  const path = pickedBackup(file)
+  const picked = Object.fromEntries(Object.entries(choices ?? {}).filter(([, c]) => c === 'keep' || c === 'replace' || c === 'both'))
+  // Overwriting loses the current text: keep a private copy of everything first.
+  if (Object.values(picked).includes('replace')) await snapshot(teams, SNAPSHOTS, 'before-import')
+  const r = await applyImport(teams, path, mapping ?? {}, picked)
   await sessions.refreshAllLearnings().catch(() => undefined)
   return r
 })
@@ -240,7 +252,12 @@ ipcMain.handle('sessions:insights', () => sessions.insights())
 ipcMain.handle('team:list', () => teams.view())
 ipcMain.handle('team:add', async (_e, config) => (await teams.add(config), teamsChanged()))
 ipcMain.handle('team:join', async (_e, code: string, user: string) => (await teams.join(code, user), teamsChanged()))
-ipcMain.handle('team:leave', (_e, id: string) => (teams.leave(id), teamsChanged()))
+ipcMain.handle('team:leave', async (_e, id: string) => {
+  // The team's lessons disappear from this computer: keep a private copy first (Settings → Lessons → Import restores it).
+  if (teams.has(id) && id !== 'personal') await snapshot(teams, SNAPSHOTS, `left-${id}`, id).catch(() => undefined)
+  teams.leave(id)
+  return teamsChanged()
+})
 ipcMain.handle('team:info', (_e, id: string) => teams.get(id).info().catch(() => null))
 ipcMain.handle('team:members', (_e, id: string) => teams.get(id).members())
 ipcMain.handle('team:invite', (_e, id: string, name: string) => teams.get(id).invite(name))
@@ -249,8 +266,8 @@ ipcMain.handle('team:mcp', (_e, id: string) => teams.get(id).mcpEndpoint())
 ipcMain.handle('team:shareCode', (_e, id: string) => teams.get(id).shareCode())
 ipcMain.handle('team:prereqs', () => prerequisites())
 ipcMain.handle('app:projectDir', () => kitDir())
-ipcMain.handle('team:setupLocal', async (_e, teamName: string, user: string) => {
-  const { url, token } = await startLocalServer(kitDir(), teamName)
+ipcMain.handle('team:setupLocal', async (_e, teamName: string, user: string, lan: boolean) => {
+  const { url, token } = await startLocalServer(kitDir(), teamName, lan === true)
   await teams.add({ backend: 'selfhosted', url, token, user, team: teamName })
   return teamsChanged()
 })

@@ -42,8 +42,20 @@ export class SelfHostedBackend implements TeamBackend {
     await this.call('/v1/members/revoke', 'POST', { id })
   }
 
-  listLearnings(repo: string): Promise<Learning[]> {
-    return this.call(repo === 'all' ? '/v1/learnings?all=1' : `/v1/learnings?repo=${encodeURIComponent(repo)}`)
+  async listLearnings(repo: string): Promise<Learning[]> {
+    if (repo !== 'all') return this.call(`/v1/learnings?repo=${encodeURIComponent(repo)}`)
+    // Every lesson, page by page (the server pages by id). Stops on an empty page, or if a page repeats.
+    const all: Learning[] = []
+    const seen = new Set<string>()
+    for (let after = ''; ; ) {
+      const page = await this.call<Learning[]>(`/v1/learnings?all=1${after ? `&after=${encodeURIComponent(after)}` : ''}`)
+      const fresh = page.filter((l) => !seen.has(l.id))
+      if (!fresh.length) break
+      for (const l of fresh) seen.add(l.id)
+      all.push(...fresh)
+      after = page.reduce((m, l) => (l.id > m ? l.id : m), after)
+    }
+    return all.sort((a, b) => a.createdAt.localeCompare(b.createdAt))
   }
 
   async addLearning(learning: Learning, replace = false): Promise<void> {

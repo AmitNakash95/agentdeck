@@ -40,13 +40,38 @@ class HttpError extends Error {
 
 const sha256 = (t) => createHash('sha256').update(t).digest('hex')
 
+/**
+ * Failed sign-ins per client address: after 30 in a minute, further requests from it are refused for the rest of
+ * that minute without touching the database. (Behind a proxy every client shares the proxy's address; the limit
+ * is generous enough for a team.)
+ */
+const failures = new Map()
+const FAIL_LIMIT = 30
+function limited(req) {
+  const f = failures.get(req.socket.remoteAddress)
+  return !!f && f.until > Date.now() && f.count >= FAIL_LIMIT
+}
+function failed(req) {
+  const ip = req.socket.remoteAddress
+  const now = Date.now()
+  const f = failures.get(ip)
+  if (!f || f.until < now) failures.set(ip, { count: 1, until: now + 60_000 })
+  else f.count++
+  if (failures.size > 10_000) failures.clear()
+}
+
+/** Who owns a presence row: the member's id, or 'admin'. */
+export const ownerOf = (who) => who.id ?? 'admin'
+
 /** Admin tokens come from TEAM_TOKEN; members get their own tokens from an admin (stored hashed). */
 async function identify(req) {
+  if (limited(req)) throw new HttpError(429, 'too many failed sign-ins; try again in a minute')
   const raw = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '').trim()
   const given = Buffer.from(raw)
   if (tokens.some((t) => t.length === given.length && timingSafeEqual(t, given))) return { role: 'admin', name: 'admin' }
-  if (!raw) return null
+  if (!raw) return failed(req), null
   const { rows } = await pool.query('select id, name from members where token_hash = $1 and revoked_at is null', [sha256(raw)])
+  if (!rows[0]) failed(req)
   return rows[0] ? { role: 'member', name: rows[0].name, id: rows[0].id } : null
 }
 
@@ -69,6 +94,8 @@ const str = (v, name, max = 500) => {
   if (typeof v !== 'string' || !v.trim() || v.length > max) throw new HttpError(400, `invalid ${name}`)
   return v
 }
+/** Lessons per page when listing a whole team (backups). */
+const LESSON_PAGE = 2000
 const oneOf = (v, set, name) => {
   if (!set.has(v)) throw new HttpError(400, `invalid ${name}`)
   return v
@@ -129,8 +156,10 @@ const routes = {
 
   'GET /v1/learnings': async (_req, url) => {
     // all=1: every lesson in the team, for backups.
+    // Pages by id (after = the last id of the previous page) so a backup is complete however many lessons there are.
     if (url.searchParams.get('all') === '1') {
-      const { rows } = await pool.query('select * from learnings order by created_at limit 100000')
+      const after = url.searchParams.get('after') ?? ''
+      const { rows } = await pool.query('select * from learnings where id > $1 order by id limit $2', [after.length > 64 ? '' : after, LESSON_PAGE])
       return rows.map(learningRow)
     }
     const repo = str(url.searchParams.get('repo'), 'repo')
@@ -142,15 +171,18 @@ const routes = {
     const l = await body(req)
     // Overwriting a lesson (restoring a backup over a changed one) is the admin's call; adding is everyone's.
     if (l.replace === true) admin(who, 'overwrite lessons')
+    // A member's lessons carry their own name; only the admin restoring a backup keeps the names in it. No dates
+    // in the future (they would outrank newer lessons).
+    const author = who.role === 'admin' ? str(l.author, 'author', 200) : who.name
     await pool.query(
       `insert into learnings (id, repo, text, author, session, agent, created_at)
-       values ($1, $2, $3, $4, $5, $6, $7)
+       values ($1, $2, $3, $4, $5, $6, least($7::timestamptz, now()))
        on conflict (id) do ${l.replace === true ? 'update set repo = excluded.repo, text = excluded.text, author = excluded.author, session = excluded.session, agent = excluded.agent, created_at = excluded.created_at' : 'nothing'}`,
       [
         str(l.id, 'id', 64),
         str(l.repo, 'repo'),
         str(l.text, 'text', 4000),
-        str(l.author, 'author', 200),
+        author,
         str(l.session, 'session'),
         oneOf(l.agent, AGENTS, 'agent'),
         time(l.createdAt, 'createdAt')
@@ -159,34 +191,39 @@ const routes = {
     return { ok: true }
   },
 
-  'PUT /v1/presence': async (req) => {
+  'PUT /v1/presence': async (req, _url, who) => {
     const rows = await body(req)
     if (!Array.isArray(rows) || rows.length > 500) throw new HttpError(400, 'expected an array of sessions')
     for (const p of rows) {
       await pool.query(
-        `insert into presence (id, repo, user_name, machine, title, branch, agent, status, updated_at)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, now())
+        // A row belongs to whoever created it; others (except the admin) cannot change it. Members appear under
+        // their own name.
+        `insert into presence (id, repo, user_name, machine, title, branch, agent, status, updated_at, owner)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, now(), $9)
          on conflict (id) do update set repo = $2, user_name = $3, machine = $4, title = $5, branch = $6,
-           agent = $7, status = $8, updated_at = now()`,
+           agent = $7, status = $8, updated_at = now()
+         where presence.owner = $9 or presence.owner is null or $10`,
         [
           str(p.id, 'id', 64),
           str(p.repo, 'repo'),
-          str(p.user, 'user', 200),
+          who.role === 'admin' ? str(p.user, 'user', 200) : who.name,
           str(p.machine, 'machine', 200),
           str(p.title, 'title'),
           str(p.branch, 'branch'),
           oneOf(p.agent, AGENTS, 'agent'),
-          oneOf(p.status, STATUSES, 'status')
+          oneOf(p.status, STATUSES, 'status'),
+          ownerOf(who),
+          who.role === 'admin'
         ]
       )
     }
     return { ok: true }
   },
 
-  'DELETE /v1/presence': async (req) => {
+  'DELETE /v1/presence': async (req, _url, who) => {
     const ids = await body(req)
-    if (!Array.isArray(ids) || ids.some((i) => typeof i !== 'string')) throw new HttpError(400, 'expected an array of ids')
-    await pool.query('delete from presence where id = any($1)', [ids])
+    if (!Array.isArray(ids) || ids.length > 500 || ids.some((i) => typeof i !== 'string')) throw new HttpError(400, 'expected an array of ids')
+    await pool.query('delete from presence where id = any($1) and (owner = $2 or owner is null or $3)', [ids, ownerOf(who), who.role === 'admin'])
     return { ok: true }
   },
 

@@ -22,6 +22,8 @@ create table if not exists presence (
   updated_at  timestamptz not null
 );
 create index if not exists presence_repo on presence (repo, updated_at);
+-- Who may change a row: the member id that created it, or 'admin'. Rows from before this column have none.
+alter table presence add column if not exists owner text;
 
 create table if not exists members (
   id          uuid primary key,

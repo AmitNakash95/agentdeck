@@ -61,7 +61,7 @@ async function sharedBehaviour(label: string, config: TeamConfig, badConfig: Tea
   const l = await a.addLearning({ repo, text: 'Run migrations before tests', session: 'fix login', agent: 'claude' })
   const seen = await b.learnings(repo)
   check(seen.some((x) => x.id === l.id && x.author === 'dana'), `${label}: a learning from A is visible on B`)
-  check(Team.render(repo, seen).includes('dana (fix login, Claude Code): Run migrations before tests'), `${label}: rendered into LEARNINGS.md`)
+  check(/· dana · fix login · Claude Code\n  > Run migrations before tests/.test(Team.render(repo, seen)), `${label}: rendered into LEARNINGS.md`)
   await a.backend.addLearning(l) // re-upload from an outbox must not duplicate
   check((await b.learnings(repo)).filter((x) => x.id === l.id).length === 1, `${label}: re-uploading does not duplicate`)
 
@@ -131,6 +131,27 @@ if (process.env.SKIP_DOCKER) {
       check((await admin.learnings(repo)).find((l) => l.id === danas.id)?.text === 'Restored from a backup' && (await admin.canReplace()), 'backup: the admin can')
       await dana.restore([{ ...danas, text: 'ignored' }], false)
       check((await admin.learnings(repo)).find((l) => l.id === danas.id)?.text === 'Restored from a backup', 'backup: adding never overwrites')
+
+      // Security: a member cannot pose as someone else, date lessons in the future, or touch others' presence rows.
+      {
+        const danaToken = decodeInvite(code).token
+        const as = (tok: string, method: string, path: string, body: unknown) =>
+          fetch(`${server}${path}`, { method, headers: { authorization: `Bearer ${tok}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+        const fake = { id: crypto.randomUUID(), repo, text: 'Posing as the admin', author: 'Amit', session: 's', agent: 'claude', createdAt: '2099-01-01T00:00:00.000Z' }
+        await as(danaToken, 'POST', '/v1/learnings', fake)
+        const stored = (await admin.learnings(repo)).find((l) => l.id === fake.id)
+        check(stored?.author === 'Dana' && Date.parse(stored.createdAt) <= Date.now() + 1000, 'security: a member posts lessons as themselves, never future-dated')
+        const row = { id: `own-${Date.now()}`, repo, user: 'Amit', machine: 'm', title: 'Admin task', branch: 'b', agent: 'claude', status: 'running' }
+        const since = new Date(Date.now() - 60_000).toISOString()
+        const live = async () => (await (await as('test-team-token-0123456789', 'GET', `/v1/presence?all=1&since=${since}`, undefined)).json()) as { id: string; title: string; user: string }[]
+        await as('test-team-token-0123456789', 'PUT', '/v1/presence', [row])
+        await as(danaToken, 'PUT', '/v1/presence', [{ ...row, title: 'Hijacked' }])
+        await as(danaToken, 'DELETE', '/v1/presence', [row.id])
+        check((await live()).find((p) => p.id === row.id)?.title === 'Admin task', "security: a member cannot change or remove someone else's session")
+        const danaRow = { ...row, id: `dana-${Date.now()}` }
+        await as(danaToken, 'PUT', '/v1/presence', [danaRow])
+        check((await live()).find((p) => p.id === danaRow.id)?.user === 'Dana', 'security: a member appears under their own name')
+      }
       const denied = await dana.invite('Eve').then(() => '', (e: Error) => e.message)
       check(/403|admin/.test(denied), 'invites: a member cannot invite others')
       const m = (await admin.members()).find((x) => x.name === 'Dana')!

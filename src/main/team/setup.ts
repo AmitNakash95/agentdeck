@@ -19,7 +19,11 @@ const PORT = 8787
  * Starts the team server on this computer with Docker Compose (server/ in the project) and returns its URL and
  * admin token. Reuses server/.env when it exists, so running it again never changes the token.
  */
-export async function startLocalServer(projectDir: string, teamName: string): Promise<{ url: string; token: string }> {
+/**
+ * Starts the team server in Docker on this computer. lan: teammates on the network can reach it (plain HTTP); otherwise
+ * only this computer can. Safe to run again: it keeps the token and the data, and applies the lan choice.
+ */
+export async function startLocalServer(projectDir: string, teamName: string, lan = false): Promise<{ url: string; token: string }> {
   const dir = join(projectDir, 'server')
   if (!existsSync(join(dir, 'docker-compose.yml'))) throw new Error(`Server files not found in ${dir}`)
   const pre = await prerequisites()
@@ -30,14 +34,19 @@ export async function startLocalServer(projectDir: string, teamName: string): Pr
   try {
     writeFileSync(
       envFile,
-      `TEAM_TOKEN=${randomBytes(24).toString('hex')}\nPOSTGRES_PASSWORD=${randomBytes(16).toString('hex')}\nPORT=${PORT}\nTEAM_NAME=${teamName.replace(/\n/g, ' ')}\n`,
+      `TEAM_TOKEN=${randomBytes(24).toString('hex')}\nPOSTGRES_PASSWORD=${randomBytes(16).toString('hex')}\nPORT=${PORT}\nTEAM_NAME=${teamName.replace(/\n/g, ' ')}\nBIND=${lan ? '0.0.0.0' : '127.0.0.1'}\n`,
       { flag: 'wx', mode: 0o600 }
     )
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e // keep the existing secrets
   }
 
-  const env = readFileSync(envFile, 'utf8')
+  let env = readFileSync(envFile, 'utf8')
+  const bind = `BIND=${lan ? '0.0.0.0' : '127.0.0.1'}`
+  if (!new RegExp(`^${bind}$`, 'm').test(env)) {
+    env = /^BIND=.*$/m.test(env) ? env.replace(/^BIND=.*$/m, bind) : `${env.replace(/\n?$/, '\n')}${bind}\n`
+    writeFileSync(envFile, env, { mode: 0o600 })
+  }
   const token = /^TEAM_TOKEN=([^,\n]+)/m.exec(env)?.[1]
   const port = /^PORT=(\d+)/m.exec(env)?.[1] ?? String(PORT)
   if (!token) throw new Error(`No TEAM_TOKEN in ${envFile}`)

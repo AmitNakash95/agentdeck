@@ -167,7 +167,7 @@ export function mcp({ pool, teamName, version, kind = 'selfhosted', publicUrl })
   async function owned(id, who) {
     const { rows } = await pool.query('select * from presence where id = $1', [need(id, 'session_id', 64)])
     if (!rows[0]) throw new ToolError('No such session (it may have ended or expired). Start a new one with start_session.')
-    if (rows[0].user_name !== who.name && !isAdmin(who)) throw new ToolError('That session belongs to someone else.')
+    if (rows[0].owner !== (who.id ?? 'admin') && !isAdmin(who)) throw new ToolError('That session belongs to someone else.')
     return rows[0]
   }
 
@@ -216,9 +216,9 @@ export function mcp({ pool, teamName, version, kind = 'selfhosted', publicUrl })
       const id = `mcp-${randomUUID()}`
       const mins = minutes(a.ttl_minutes)
       await pool.query(
-        `insert into presence (id, repo, user_name, machine, title, branch, agent, status, updated_at)
-         values ($2, $3, $4, $5, $6, $7, $8, $9, ${stamp})`,
-        [mins, id, key, who.name, `remote · ${client}`, need(a.title, 'title'), optional(a.branch, 'branch') ?? '', AGENT_IDS.has(a.agent) ? a.agent : 'mcp', status]
+        `insert into presence (id, repo, user_name, machine, title, branch, agent, status, updated_at, owner)
+         values ($2, $3, $4, $5, $6, $7, $8, $9, ${stamp}, $10)`,
+        [mins, id, key, who.name, `remote · ${client}`, need(a.title, 'title'), optional(a.branch, 'branch') ?? '', AGENT_IDS.has(a.agent) ? a.agent : 'mcp', status, who.id ?? 'admin']
       )
       return ok(
         `Registered "${a.title.trim()}" on ${key} (session_id ${id}). Teammates see it now. Call update_session within ${mins} minutes to keep it listed, and end_session when done.`,
@@ -272,7 +272,9 @@ export function mcp({ pool, teamName, version, kind = 'selfhosted', publicUrl })
       const token = `adm_${randomBytes(24).toString('base64url')}`
       const id = randomUUID()
       await pool.query('insert into members (id, name, token_hash) values ($1, $2, $3)', [id, name, sha256(token)])
-      const url = publicUrl || `${headers['x-forwarded-proto'] ?? 'http'}://${headers['x-forwarded-host'] ?? headers.host}`
+      // Without PUBLIC_URL, the Host header (set by the platform's proxy) names the server; X-Forwarded-Host is not
+      // trusted, since any client can send it.
+      const url = publicUrl || `${headers['x-forwarded-proto'] === 'https' ? 'https' : 'http'}://${headers.host}`
       const code = 'adk1_' + Buffer.from(JSON.stringify({ u: url, t: token, k: kind, n: teamName })).toString('base64url')
       return ok(
         `Invited ${name} (member_id ${id}). Send privately; it works as their password.\nAgentDeck: Team → Add a team → Join a team → ${code}\nMCP token: ${token}`,
@@ -312,7 +314,7 @@ export function mcp({ pool, teamName, version, kind = 'selfhosted', publicUrl })
       case 'tools/list':
         return reply({ tools: TOOLS })
       case 'tools/call': {
-        const tool = tools[params.name]
+        const tool = typeof params?.name === 'string' && Object.hasOwn(tools, params.name) ? tools[params.name] : undefined
         if (!tool) return fail(-32602, `Unknown tool: ${params.name}`)
         try {
           return reply(await tool(params.arguments ?? {}, who, state.client, headers))
@@ -329,6 +331,7 @@ export function mcp({ pool, teamName, version, kind = 'selfhosted', publicUrl })
   return async function handleRequest(body, who, headers) {
     const state = { client: String(headers['user-agent'] ?? 'MCP client').split(/[\s/]/)[0].slice(0, 80) || 'MCP client' }
     const batch = Array.isArray(body)
+    if (batch && body.length > 20) return [400, { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'at most 20 messages per batch' } }]
     const out = (await Promise.all((batch ? body : [body]).map((m) => handle(m, who, state, headers)))).filter(Boolean)
     if (!out.length) return [202, undefined]
     return [200, batch ? out : out[0]]
