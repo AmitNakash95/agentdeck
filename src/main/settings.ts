@@ -1,0 +1,58 @@
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { DEFAULT_SETTINGS, type Settings } from '../shared/types'
+import { HOME } from './store'
+
+const FILE = join(HOME, 'settings.json')
+
+/** Reads settings, falling back to defaults for anything missing or invalid (an older or hand-edited file). */
+export function loadSettings(file = FILE): Settings {
+  try {
+    return sanitize(JSON.parse(readFileSync(file, 'utf8')))
+  } catch {
+    return { ...DEFAULT_SETTINGS }
+  }
+}
+
+export function saveSettings(s: Settings, file = FILE): void {
+  mkdirSync(dirname(file), { recursive: true })
+  writeFileSync(file, JSON.stringify(s, null, 2))
+}
+
+export function sanitize(raw: unknown): Settings {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const pick = <T extends string>(v: unknown, allowed: readonly T[], fallback: T): T => (allowed.includes(v as T) ? (v as T) : fallback)
+  const bool = (v: unknown, fallback: boolean) => (typeof v === 'boolean' ? v : fallback)
+  const d = DEFAULT_SETTINGS
+  return {
+    openAtLogin: bool(r.openAtLogin, d.openAtLogin),
+    tray: bool(r.tray, d.tray),
+    theme: pick(r.theme, ['system', 'light', 'dark'] as const, d.theme),
+    textSize: pick(r.textSize, ['small', 'default', 'large', 'larger'] as const, d.textSize),
+    reduceMotion: pick(r.reduceMotion, ['system', 'on'] as const, d.reduceMotion),
+    contrast: pick(r.contrast, ['system', 'more'] as const, d.contrast),
+    focusRings: bool(r.focusRings, d.focusRings)
+  }
+}
+
+export const ZOOM: Record<Settings['textSize'], number> = { small: 0.9, default: 1, large: 1.15, larger: 1.3 }
+
+/**
+ * Linux has no system call for "open at login": desktops start whatever has an entry in ~/.config/autostart. The
+ * entry runs this exact app (the AppImage if that is how it was started) with --hidden.
+ */
+export function linuxAutostart(enabled: boolean, exec: string, dir = join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'autostart')): string {
+  const file = join(dir, 'agentdeck.desktop')
+  if (!enabled) {
+    rmSync(file, { force: true })
+    return file
+  }
+  mkdirSync(dir, { recursive: true })
+  const quoted = /[\s"'\\]/.test(exec) ? `"${exec.replace(/(["\\`$])/g, '\\$1')}"` : exec
+  writeFileSync(
+    file,
+    ['[Desktop Entry]', 'Type=Application', 'Name=AgentDeck', 'Comment=Agent sessions, each on its own branch', `Exec=${quoted} --hidden`, 'Terminal=false', 'X-GNOME-Autostart-enabled=true', ''].join('\n')
+  )
+  return file
+}

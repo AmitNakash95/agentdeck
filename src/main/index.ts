@@ -1,5 +1,9 @@
 import { join } from 'node:path'
-import { BrowserWindow, Notification, app, dialog, ipcMain, shell, nativeTheme } from 'electron'
+import { BrowserWindow, Notification, app, clipboard, dialog, ipcMain, shell, nativeTheme } from 'electron'
+import type { AppCommand, LoginSupport, Settings } from '../shared/types'
+import { ZOOM, linuxAutostart, loadSettings, sanitize, saveSettings } from './settings'
+import { AppTray } from './tray'
+import { installMenu } from './menu'
 import { agentAvailability } from './agents'
 import { listBranches } from './git'
 import { SessionManager } from './sessions'
@@ -16,13 +20,64 @@ app.setPath('userData', userData)
 if (process.platform === 'win32') app.setAppUserModelId('dev.agentdeck.app')
 app.setAboutPanelOptions({ applicationName: 'AgentDeck', copyright: 'MIT License', website: 'https://github.com/AmitNakash95/agentdeck' })
 
+// One AgentDeck per data folder: opening it again (or from login) brings the running one forward. A separate
+// AGENTDECK_HOME (tests, demos) is a separate instance.
+if (!process.env.AGENTDECK_HOME && !app.requestSingleInstanceLock()) app.exit(0)
+
 let win: BrowserWindow | null = null
+let quitting = false
+let settings: Settings = loadSettings()
 const teams = new Teams(HOME)
 const sessions = new SessionManager(teams)
+const tray = new AppTray(showWindow, command)
+/** Commands that arrive before the page has loaded run once it has. */
+let loaded = false
+const pending: AppCommand[] = []
 
-function createWindow(): void {
-  // AgentDeck is a dark app: keep native controls (scrollbars, menus, dialogs) dark even in light mode.
-  nativeTheme.themeSource = 'dark'
+const mac = process.platform === 'darwin'
+/** Started by "open at login" with the tray on: stay in the menu bar until asked. */
+const startHidden = () =>
+  settings.tray && (process.argv.includes('--hidden') || (mac && app.isPackaged && app.getLoginItemSettings().wasOpenedAtLogin))
+
+function showWindow(): void {
+  if (!win) createWindow(true)
+  if (win!.isMinimized()) win!.restore()
+  win!.show()
+  win!.focus()
+}
+
+function command(c: AppCommand): void {
+  showWindow()
+  if (loaded) win!.webContents.send('command', c)
+  else pending.push(c)
+}
+
+function loginSupport(): LoginSupport {
+  if (!app.isPackaged) return { supported: false, reason: 'Works in the installed app. A development build would start Electron without AgentDeck.' }
+  return { supported: true }
+}
+
+function applyLogin(enabled: boolean): void {
+  if (!loginSupport().supported) return
+  if (process.platform === 'linux') linuxAutostart(enabled, process.env.APPIMAGE || process.execPath)
+  else app.setLoginItemSettings({ openAtLogin: enabled, args: ['--hidden'] })
+}
+
+/** Applies what changed: theme, text size, tray and login item. */
+function apply(prev: Settings | null, next: Settings): void {
+  nativeTheme.themeSource = next.theme
+  if (win && (!prev || prev.textSize !== next.textSize)) win.webContents.setZoomFactor(ZOOM[next.textSize])
+  if (next.tray) {
+    tray.enable()
+    tray.update(sessions.list())
+  } else tray.disable()
+  if (prev && prev.openAtLogin !== next.openAtLogin) applyLogin(next.openAtLogin)
+}
+
+function createWindow(visible = !startHidden()): void {
+  // Native controls (scrollbars, menus, dialogs) follow the chosen theme.
+  nativeTheme.themeSource = settings.theme
+  loaded = false
   // The packaged app gets its icon from build/icon.png; in development, show it in the Dock too.
   if (!app.isPackaged && process.platform === 'darwin') app.dock?.setIcon(iconPath())
   win = new BrowserWindow({
@@ -33,7 +88,8 @@ function createWindow(): void {
     title: 'AgentDeck',
     // macOS: content under the traffic lights. Windows and Linux: the system's own title bar.
     ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset' as const } : { icon: iconPath(), autoHideMenuBar: true }),
-    backgroundColor: '#0f1115',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0f1115' : '#f6f7f9',
+    show: visible,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
@@ -45,6 +101,18 @@ function createWindow(): void {
   if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(process.env.ELECTRON_RENDERER_URL)
   else void win.loadFile(join(__dirname, '../renderer/index.html'))
   win.on('closed', () => (win = null))
+  // With the menu bar / tray icon on, closing the window only hides it: agents keep running.
+  win.on('close', (e) => {
+    if (settings.tray && !quitting) {
+      e.preventDefault()
+      win?.hide()
+    }
+  })
+  win.webContents.on('did-finish-load', () => {
+    win?.webContents.setZoomFactor(ZOOM[settings.textSize])
+    loaded = true
+    for (const c of pending.splice(0)) win?.webContents.send('command', c)
+  })
   // The UI never opens other windows or leaves its own page: links go to the system browser.
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https:\/\//.test(url)) void shell.openExternal(url)
@@ -74,7 +142,10 @@ function createWindow(): void {
 
 const send = (channel: string, ...args: unknown[]) => win?.webContents.send(channel, ...args)
 sessions.on('data', (id: string, data: string) => send('session:data', id, data))
-sessions.on('sessions', (list) => send('sessions', list))
+sessions.on('sessions', (list) => {
+  send('sessions', list)
+  tray.update(list)
+})
 sessions.on('attention', (s: { title: string }, why: 'waiting' | 'exited') => {
   if (win?.isFocused() || !Notification.isSupported()) return
   new Notification({
@@ -83,6 +154,18 @@ sessions.on('attention', (s: { title: string }, why: 'waiting' | 'exited') => {
   }).show()
 })
 
+ipcMain.handle('clipboard:write', (_e, text: string) => clipboard.writeText(String(text).slice(0, 100_000)))
+ipcMain.handle('settings:get', () => ({ settings, login: loginSupport() }))
+function updateSettings(patch: Partial<Settings>): Settings {
+  const next = sanitize({ ...settings, ...patch })
+  const prev = settings
+  settings = next
+  apply(prev, next)
+  saveSettings(next)
+  send('settings', next)
+  return next
+}
+ipcMain.handle('settings:set', (_e, patch: Partial<Settings>) => updateSettings(patch))
 ipcMain.handle('sessions:list', () => sessions.list())
 ipcMain.handle('agents', () => agentAvailability())
 /** After any change to the set of teams: sync, and rebuild every session's LEARNINGS.md. */
@@ -129,11 +212,17 @@ ipcMain.handle('repo:pick', async () => {
 })
 
 app.whenReady().then(() => {
+  // The OS is the source of truth for the login item (the user may have changed it in System Settings).
+  if (loginSupport().supported && process.platform !== 'linux') settings.openAtLogin = app.getLoginItemSettings().openAtLogin
+  apply(null, settings)
+  installMenu(command, (next) => updateSettings({ textSize: next(settings.textSize) }))
   createWindow()
-  app.on('activate', () => BrowserWindow.getAllWindows().length === 0 && createWindow())
+  app.on('activate', () => showWindow())
 })
-app.on('window-all-closed', () => process.platform !== 'darwin' && app.quit())
+app.on('second-instance', () => showWindow())
+app.on('window-all-closed', () => !mac && !settings.tray && app.quit())
 app.on('before-quit', () => {
+  quitting = true
   // Withdraw this machine's sessions from the team view right away instead of waiting for them to go stale.
   for (const s of sessions.list()) s.status = 'exited'
   void teams.publish(sessions.list())

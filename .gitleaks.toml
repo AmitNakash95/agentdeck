@@ -1,0 +1,9 @@
+# gitleaks: the default rules, plus one allowance that survives history rewrites (unlike commit fingerprints).
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Test-only JWT secret for the local PostgREST container in the team integration test (not a real credential)"
+paths = ['''(^|/)scripts/team-test/docker-compose\.yml$''']
+regexes = ['''test-jwt-secret-at-least-32-characters-long''']
+condition = "AND"

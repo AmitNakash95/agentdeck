@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { AGENTS, type AgentId, type DiffResult, type Presence, type Session, type TeamsView } from '../../shared/types'
-import { disposeTerminal, getTerminal } from './terminals'
+import { AGENTS, type AgentId, type DiffResult, type Presence, type Session, type Settings, type TeamsView } from '../../shared/types'
+import { disposeTerminal, getTerminal, setTerminalTheme } from './terminals'
 import { Dashboard } from './Dashboard'
 import { TeamDialog } from './TeamDialog'
+import { SettingsDialog } from './SettingsDialog'
 import mark from '../../../assets/brand/mark.svg'
 
 const RECENT_KEY = 'agentdeck.recentRepos'
@@ -57,6 +58,25 @@ export function App() {
   const [teams, setTeams] = useState<TeamsView | null>(null)
   const [teammates, setTeammates] = useState<Presence[]>([])
   const [collapsed, setCollapsed] = useState(loadCollapsed)
+  const [settings, setSettings] = useState<Settings | null>(null)
+  const [showSettings, setShowSettings] = useState(false)
+  useEffect(() => {
+    void window.api.settings().then((r) => setSettings(r.settings))
+    return window.api.onSettings(setSettings)
+  }, [])
+  useAppearance(settings)
+  // The app menu and the menu bar / tray icon.
+  useEffect(
+    () =>
+      window.api.onCommand((c) => {
+        if (c.type === 'open-session') openSession(c.id)
+        else if (c.type === 'new-session') setShowNew(true)
+        else if (c.type === 'overview') setView('overview')
+        else if (c.type === 'sessions') setView('sessions')
+        else if (c.type === 'settings') setShowSettings(true)
+      }),
+    []
+  )
   const [view, setViewState] = useState<'sessions' | 'overview'>(() => (localStorage.getItem('agentdeck.view') === 'overview' ? 'overview' : 'sessions'))
   const setView = (v: 'sessions' | 'overview') => {
     localStorage.setItem('agentdeck.view', v)
@@ -97,13 +117,8 @@ export function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(isMac ? e.metaKey : e.ctrlKey)) return
-      if (e.key === 'n') {
-        e.preventDefault()
-        setShowNew(true)
-      } else if (e.key === '0') {
-        e.preventDefault()
-        setView(view === 'overview' ? 'sessions' : 'overview')
-      } else if (/^[1-9]$/.test(e.key)) {
+      // ⌘N, ⌘0, ⌘, and text size come from the app menu (commands below).
+      if (/^[1-9]$/.test(e.key)) {
         const s = ordered[Number(e.key) - 1]
         if (s) openSession(s.id)
       }
@@ -222,12 +237,22 @@ export function App() {
         </nav>
         {sessions.length === 0 && !multiTeam && <p className="muted tree-empty">No sessions yet.</p>}
         <div className="spacer" />
+        <div className="footer">
         <button className="team-status" onClick={() => setShowTeam(true)} title={offline.map((t) => `${t.name}: ${t.error}`).join('\n') || 'Your teams'}>
           <span className={`dot ${offline.length ? 'waiting' : 'running static'}`} />
           {multiTeam ? `${teams!.teams.length - 1} team${teams!.teams.length > 2 ? 's' : ''}` : 'Local only · add a team'}
           {offline.length > 0 && <span className="warn"> · {offline.length} offline</span>}
           {pending > 0 && <span className="muted"> · {pending} to upload</span>}
         </button>
+        <button className="icon-button" onClick={() => setShowSettings(true)} title={`Settings (${MOD},)`} aria-label="Settings">
+          <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true">
+            <path
+              fill="currentColor"
+              d="M11.3 1.6a1 1 0 0 0-2.6 0l-.2 1.3a7 7 0 0 0-1.7.7l-1.1-.8a1 1 0 0 0-1.8 1.8l.8 1.1a7 7 0 0 0-.7 1.7l-1.3.2a1 1 0 0 0 0 2.6l1.3.2c.2.6.4 1.2.7 1.7l-.8 1.1a1 1 0 0 0 1.8 1.8l1.1-.8c.5.3 1.1.5 1.7.7l.2 1.3a1 1 0 0 0 2.6 0l.2-1.3c.6-.2 1.2-.4 1.7-.7l1.1.8a1 1 0 0 0 1.8-1.8l-.8-1.1c.3-.5.5-1.1.7-1.7l1.3-.2a1 1 0 0 0 0-2.6l-1.3-.2a7 7 0 0 0-.7-1.7l.8-1.1a1 1 0 0 0-1.8-1.8l-1.1.8a7 7 0 0 0-1.7-.7zM10 13a3 3 0 1 1 0-6 3 3 0 0 1 0 6z"
+            />
+          </svg>
+        </button>
+        </div>
       </aside>
       <main className="main">
         {view === 'overview' ? (
@@ -251,6 +276,7 @@ export function App() {
         )}
       </main>
       {showTeam && <TeamDialog onClose={() => setShowTeam(false)} />}
+      {showSettings && settings && <SettingsDialog settings={settings} onClose={() => setShowSettings(false)} />}
       {showNew && (
         <NewSession
           teams={teams}
@@ -513,3 +539,26 @@ function NewSession({
   )
 }
 
+
+/**
+ * Puts the settings on <html> for the CSS (theme, reduced motion, contrast, focus rings) and on the terminals. "System"
+ * theme follows the OS live: the main process sets nativeTheme, which drives prefers-color-scheme here.
+ */
+function useAppearance(settings: Settings | null): void {
+  useEffect(() => {
+    if (!settings) return
+    const root = document.documentElement
+    const media = window.matchMedia('(prefers-color-scheme: dark)')
+    const paint = () => {
+      const light = settings.theme === 'light' || (settings.theme === 'system' && !media.matches)
+      root.dataset.theme = light ? 'light' : 'dark'
+      setTerminalTheme(light)
+    }
+    paint()
+    root.dataset.motion = settings.reduceMotion === 'on' ? 'reduce' : ''
+    root.dataset.contrast = settings.contrast
+    root.dataset.focus = settings.focusRings ? 'always' : ''
+    media.addEventListener('change', paint)
+    return () => media.removeEventListener('change', paint)
+  }, [settings])
+}

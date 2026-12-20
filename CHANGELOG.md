@@ -13,4 +13,7 @@ First public release.
 - Overview: what waits for you, changes to review, who is on which project (people and remote agents), recent lessons.
 - MCP endpoint: remote agents register and update sessions that show in every teammate's AgentDeck, read and save
   lessons, list projects and sessions, and (admins) manage members.
+- Settings: open at login, menu bar / tray icon with waiting sessions, light / dark / system theme, text size,
+  reduced motion, increased contrast, always-visible focus rings.
+- Copy-ready prompts that let an AI coding assistant install AgentDeck or set up a team server.
 - macOS, Linux and Windows.

@@ -53,6 +53,39 @@ Press **⌘N**, pick a repo, an agent and a task name, and go. Runs on **macOS, 
 
 Prefer an installer? `npm run dist:mac`, `dist:linux` (AppImage, .deb) or `dist:win` (setup .exe).
 
+### 🤖 Or let your AI assistant set it up
+
+Copy this into Claude Code, Codex, Cursor or any assistant that can run commands on your computer (the copy button is at the top right of the box):
+
+```text
+Set up AgentDeck (https://github.com/AmitNakash95/agentdeck) for me: a desktop app that runs coding agents
+(Claude Code, Codex, Gemini CLI) side by side, each in its own git worktree, and shares live sessions and lessons
+with a team.
+
+1. Check my system and tell me what is missing, then help me install it (ask before installing anything):
+   - Node.js 22 or newer and git
+   - A C++ toolchain for the terminal module: macOS `xcode-select --install`; Debian/Ubuntu
+     `sudo apt install build-essential python3`; Windows "Visual Studio Build Tools" with "Desktop development with C++"
+   - At least one agent CLI, signed in: `claude`, `codex` or `gemini` (check with `<name> --version`)
+2. Clone the repo into a folder I pick (default ~/agentdeck), run `npm install`, then `npm run dev`.
+   If `npm install` fails while building node-pty, the toolchain from step 1 is missing: fix that and retry.
+3. Tell me how to start: ⌘N / Ctrl+N, pick a repo, an agent and a task name. ⌘0 / Ctrl+0 opens the Overview,
+   ⌘, / Ctrl+, opens Settings (open at login, menu bar icon, light theme, text size, accessibility).
+4. Ask if I want to work with a team:
+   - Joining: I paste my adk1_… invite code into Team → Add a team → Join a team. Never print the code anywhere else.
+   - Creating: ask where it should live and explain the trade-off: this computer (Docker, free), Railway (~$5/mo),
+     Google Cloud (a few $/mo), AWS (~$30/mo) or Supabase (free tier). Run the matching script from the README
+     (server/setup.sh, deploy/railway, deploy/gcp, deploy/aws). Before anything that creates paid cloud resources,
+     show me what it will create and wait for my yes. The script ends by printing my admin invite code.
+5. Optional: connect this assistant to the team over MCP so it shares lessons and shows its work in my teammates'
+   sidebars: in AgentDeck open Team → my team → Connect a remote agent and run the command shown there.
+
+Keep secrets (invite codes, tokens, server/.env) out of chats, commits and logs. If a step fails, read the error,
+fix the cause and retry; every script is safe to run again.
+```
+
+Already have the app? **Team → Add a team → Create a team** has a one-click *Copy prompt* that does the team server part.
+
 ## Play as a team (about two minutes)
 
 1. **Create.** Click **Team** (bottom left) → **Create a team** and pick a home for it. The app checks your tools and tells you how to fix anything missing.
@@ -100,7 +133,11 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 - **Team presence** by repo, matched on the `origin` URL (SSH and HTTPS count as the same repo).
 - **Overview** (`⌘0` / `Ctrl+0`): sessions waiting for you, longest first; changes to review per session, sized in lines; who is on which project across your teams, people and remote agents, with overlaps flagged; the latest lessons.
 - **MCP endpoint** on every team server: remote agents do what a person in AgentDeck does.
-- **Shortcuts**: `⌘N` / `Ctrl+N` new session, `⌘1`–`⌘9` / `Ctrl+1`–`9` switch session, `⌘0` / `Ctrl+0` Overview.
+- **Menu bar / tray icon**: how many sessions wait for you, one click to any of them; closing the window keeps agents running.
+- **Open at login**, quietly into the menu bar or tray (macOS and Windows login items, a Linux autostart entry).
+- **Light, dark or system theme**, terminals included.
+- **Accessibility**: text size for the whole window (terminals too), reduced motion, increased contrast and always-visible focus rings. Each follows your OS setting unless you turn it on; real switches and radio groups for screen readers.
+- **Shortcuts**: `⌘N` / `Ctrl+N` new session, `⌘1`–`⌘9` / `Ctrl+1`–`9` switch session, `⌘0` / `Ctrl+0` Overview, `⌘,` / `Ctrl+,` Settings, `⌘+` / `⌘−` text size.
 
 ## Trust and security
 
@@ -127,6 +164,7 @@ npm run dist           # unsigned, unpacked app for this OS in dist/
 | Part | File |
 |---|---|
 | Electron main: window, IPC, notifications | `src/main/index.ts` |
+| Settings, login item, menu bar / tray, app menu | `src/main/settings.ts`, `src/main/tray.ts`, `src/main/menu.ts` |
 | Sessions: worktrees, PTYs, status, resume | `src/main/sessions.ts` |
 | Git helpers: worktree, diff since base, commit | `src/main/git.ts` |
 | State in `~/.agentdeck/state.json` | `src/main/store.ts` |

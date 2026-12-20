@@ -62,7 +62,48 @@ export interface DiffResult {
   patch: string
 }
 
+export interface Settings {
+  /** Start AgentDeck when you log in (hidden in the menu bar / tray when that is on). */
+  openAtLogin: boolean
+  /** An icon in the macOS menu bar or the Windows / Linux tray; closing the window keeps sessions running. */
+  tray: boolean
+  theme: 'system' | 'light' | 'dark'
+  /** Scales the whole window, terminals included. */
+  textSize: 'small' | 'default' | 'large' | 'larger'
+  /** 'system' follows the OS setting; 'on' always uses gentle cross-fades instead of motion. */
+  reduceMotion: 'system' | 'on'
+  /** 'system' follows the OS setting; 'more' always uses stronger borders and text. */
+  contrast: 'system' | 'more'
+  /** Show the focus ring on every focused control, not only during keyboard navigation. */
+  focusRings: boolean
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  openAtLogin: false,
+  tray: true,
+  theme: 'system',
+  textSize: 'default',
+  reduceMotion: 'system',
+  contrast: 'system',
+  focusRings: false
+}
+
+/** What the platform allows for "open at login" (not from a development build on macOS or Linux). */
+export interface LoginSupport {
+  supported: boolean
+  reason?: string
+}
+
+/** Things the menu bar / tray (or the app menu) asks the window to do. */
+export type AppCommand = { type: 'open-session'; id: string } | { type: 'new-session' } | { type: 'overview' } | { type: 'sessions' } | { type: 'settings' }
+
 export interface Api {
+  /** Copies text to the system clipboard (works whether or not the window has focus). */
+  copy(text: string): Promise<void>
+  settings(): Promise<{ settings: Settings; login: LoginSupport }>
+  setSettings(patch: Partial<Settings>): Promise<Settings>
+  onSettings(cb: (s: Settings) => void): () => void
+  onCommand(cb: (c: AppCommand) => void): () => void
   listSessions(): Promise<Session[]>
   /** Absolute path of each agent's CLI, or null when it is not installed. */
   agents(): Promise<Record<AgentId, string | null>>

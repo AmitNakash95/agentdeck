@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { teamSetupPrompt } from './prompts'
 import type { Member, Prerequisites, TeamConfig, TeamInfo, TeamSummary, TeamsView } from '../../shared/types'
 
 type Where = 'local' | 'gcp' | 'aws' | 'railway' | 'cloud'
@@ -148,6 +149,7 @@ function Create({ user, where, onPick, onDone }: { user: string; where?: Where; 
             </button>
           ))}
         </div>
+        <AskAssistant prompt={teamSetupPrompt(dir, user, window.api.platform)} />
       </>
     )
   }
@@ -206,6 +208,29 @@ function CreateLocal({ user, pre, onDone }: { user: string; pre: Prerequisites |
   )
 }
 
+/** One click copies a prompt that lets an AI coding assistant do the whole setup with you. */
+function AskAssistant({ prompt }: { prompt: string }) {
+  const [copied, setCopied] = useState(false)
+  return (
+    <div className="ask-ai">
+      <div>
+        <strong>Rather have your AI assistant do it?</strong>
+        <span className="muted">Copy a prompt for Claude Code, Codex or Cursor. It checks your tools, asks where to host, and asks before anything costs money.</span>
+      </div>
+      <button
+        type="button"
+        onClick={() => {
+          void window.api.copy(prompt)
+          setCopied(true)
+          setTimeout(() => setCopied(false), 1800)
+        }}
+      >
+        {copied ? 'Copied ✓' : 'Copy prompt'}
+      </button>
+    </div>
+  )
+}
+
 function Copy({ text }: { text: string }) {
   const [copied, setCopied] = useState(false)
   return (
@@ -214,7 +239,7 @@ function Copy({ text }: { text: string }) {
       <button
         type="button"
         onClick={() => {
-          void navigator.clipboard.writeText(text)
+          void window.api.copy(text)
           setCopied(true)
           setTimeout(() => setCopied(false), 1500)
         }}

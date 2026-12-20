@@ -11,6 +11,39 @@ interface Entry {
 
 const entries = new Map<string, Entry>()
 
+const DARK = { background: '#0f1115', foreground: '#d8dee9', cursor: '#d8dee9', selectionBackground: '#3b4252' }
+/** ANSI colors chosen to stay readable on white (the defaults make yellow and white text vanish). */
+const LIGHT = {
+  background: '#fbfcfd',
+  foreground: '#1f2633',
+  cursor: '#1f2633',
+  cursorAccent: '#fbfcfd',
+  selectionBackground: '#c9d8f5',
+  black: '#1f2633',
+  red: '#c4302b',
+  green: '#1a7f37',
+  yellow: '#9a6700',
+  blue: '#0b5cd5',
+  magenta: '#8250df',
+  cyan: '#1b7c83',
+  white: '#6e7781',
+  brightBlack: '#57606a',
+  brightRed: '#a40e26',
+  brightGreen: '#116329',
+  brightYellow: '#7d4e00',
+  brightBlue: '#0550ae',
+  brightMagenta: '#6639ba',
+  brightCyan: '#136061',
+  brightWhite: '#8c959f'
+}
+let theme = DARK
+
+/** Switches every terminal, open or not yet created, to the light or dark palette. */
+export function setTerminalTheme(light: boolean): void {
+  theme = light ? LIGHT : DARK
+  for (const e of entries.values()) e.term.options.theme = theme
+}
+
 window.api.onData((id, data) => {
   const e = entries.get(id)
   if (e?.ready) e.term.write(data)
@@ -27,7 +60,7 @@ export function getTerminal(id: string): Entry {
     cursorBlink: true,
     scrollback: 20_000,
     allowProposedApi: true,
-    theme: { background: '#0f1115', foreground: '#d8dee9', selectionBackground: '#3b4252' }
+    theme
   })
   const fit = new FitAddon()
   term.loadAddon(fit)

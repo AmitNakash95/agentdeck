@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { Api, Session } from '../shared/types'
+import type { Api, AppCommand, Session, Settings } from '../shared/types'
 
 const api: Api = {
   platform: process.platform,
@@ -37,6 +37,19 @@ const api: Api = {
     const fn = (_e: unknown, id: string, data: string) => cb(id, data)
     ipcRenderer.on('session:data', fn)
     return () => ipcRenderer.removeListener('session:data', fn)
+  },
+  copy: (text) => ipcRenderer.invoke('clipboard:write', text),
+  settings: () => ipcRenderer.invoke('settings:get'),
+  setSettings: (patch) => ipcRenderer.invoke('settings:set', patch),
+  onSettings: (cb) => {
+    const fn = (_e: unknown, s: Settings) => cb(s)
+    ipcRenderer.on('settings', fn)
+    return () => ipcRenderer.removeListener('settings', fn)
+  },
+  onCommand: (cb) => {
+    const fn = (_e: unknown, c: AppCommand) => cb(c)
+    ipcRenderer.on('command', fn)
+    return () => ipcRenderer.removeListener('command', fn)
   },
   onSessions: (cb) => {
     const fn = (_e: unknown, list: Session[]) => cb(list)
