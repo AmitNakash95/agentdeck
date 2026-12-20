@@ -221,6 +221,36 @@ export interface ToolDraft {
   content: string
 }
 
+/** A tool on a team server: proposed by a member, approved by the admin. */
+export interface SharedTool extends ToolDraft {
+  id: string
+  repoKey: string
+  repoName: string
+  sha256: string
+  author: string
+  status: 'proposed' | 'approved'
+  createdAt: string
+  decidedBy?: string
+  /** You shared it. */
+  mine?: boolean
+}
+
+/** One team's shared tools, as you see them. */
+export interface TeamToolsView {
+  teamId: string
+  teamName: string
+  admin: boolean
+  tools: (SharedTool & {
+    /** For a command: you trusted this exact content (it runs in your sessions). */
+    trusted: boolean
+    /** For a command: you trusted an earlier version; trust again to use this one. */
+    changed: boolean
+    /** The content does not match its sha256: refused. */
+    tampered: boolean
+  })[]
+  error?: string
+}
+
 /** A tool you accepted: on for your sessions on that project. */
 export interface TeamTool extends ToolDraft {
   id: string
@@ -425,6 +455,15 @@ export interface Api {
   /** Turns, tool calls and tokens from the agent's transcript; null for agents without one. */
   sessionMetrics(id: string): Promise<SessionMetrics | null>
   skills(): Promise<SkillsView>
+  /** Shared tools of each team on a team server, with your trust. */
+  teamTools(): Promise<TeamToolsView[]>
+  /** Shares one of your tools with a team (the admin approves it). */
+  shareTool(teamId: string, toolId: string): Promise<{ id: string; status: SharedTool['status'] }>
+  decideTool(teamId: string, id: string, approve: boolean): Promise<void>
+  /** Admin: retires a tool on every teammate's computer; author: withdraws a proposal. */
+  retireTool(teamId: string, id: string): Promise<void>
+  /** Runs (or stops running) a team command in your sessions, pinned to the content you read. */
+  trustTool(id: string, sha256: string, on: boolean): Promise<void>
   /** Shares skills from a backup with your teams (the admin approves them as usual). */
   importSkills(file: string, picks: { key: number; teamId: string }[]): Promise<{ approved: number; proposed: number }>
   /** Shares one of your skills with a team: approved at once for the admin, otherwise it waits for the admin. */

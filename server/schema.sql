@@ -48,3 +48,24 @@ create table if not exists skills (
   decided_at  timestamptz
 );
 create index if not exists skills_name on skills (name, status);
+
+-- Team tools: a command (a script in .agentdeck/bin) or a note (a line in .agentdeck/TOOLS.md) for one project.
+-- A member's share waits as 'proposed' until an admin approves it. A command runs on each teammate's computer only
+-- after that person trusts its exact content (sha256), in AgentDeck.
+create table if not exists team_tools (
+  id          uuid primary key,
+  repo_key    text not null,
+  repo_name   text not null,
+  type        text not null check (type in ('command', 'note')),
+  name        text not null,
+  description text not null,
+  content     text not null,
+  sha256      text not null,
+  author      text not null,
+  author_id   text not null,
+  status      text not null check (status in ('proposed', 'approved')),
+  created_at  timestamptz not null default now(),
+  decided_by  text,
+  decided_at  timestamptz
+);
+create index if not exists team_tools_name on team_tools (repo_key, name, status);

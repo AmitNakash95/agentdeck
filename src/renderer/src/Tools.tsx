@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Icon, type IconName } from './Icon'
 import { TeamSkills } from './Skills'
+import { TeamTools } from './TeamTools'
 import { AGENTS, type ToolDraft, type ToolsView, type ToolSuggestion } from '../../shared/types'
 
 /** `code` spans in suggestion text. */
@@ -140,9 +141,10 @@ export function ToolsPanel() {
           </div>
         </section>
       )}
+      <TeamTools mine={view?.accepted ?? []} version={view?.accepted.length ?? 0} />
       <TeamSkills />
       <p className="muted tools-foot">
-        A tool you accept is on for your sessions only. Sharing tools with the team, with an admin's approval, is next.
+        A tool you accept is on for your sessions only, until you share it with a team.
       </p>
     </div>
   )

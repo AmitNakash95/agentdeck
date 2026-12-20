@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { randomBytes } from 'node:crypto'
-import { usesClaude, type Session, type TeamTool, type ToolDraft, type ToolImportChoice, type ToolImportReview, type ToolsView, type ToolSuggestion } from '../../shared/types'
+import { createHash, randomBytes } from 'node:crypto'
+import { usesClaude, type Session, type SharedTool, type TeamTool, type TeamToolsView, type ToolDraft, type ToolImportChoice, type ToolImportReview, type ToolsView, type ToolSuggestion } from '../../shared/types'
 import { TOOL_NAME } from '../../shared/lessons'
 import { CONTEXT, HOME, contextSlug } from '../store'
 import { detect, type SessionLog } from './detect'
@@ -26,7 +26,11 @@ interface State {
   /** Suggestions already shown once (for "new suggestion" notifications). */
   seen: string[]
   known: Record<string, Known>
+  /** Team commands you trusted: tool id → the sha256 of the exact content you read. */
+  trusted?: Record<string, string>
 }
+
+export const sha256 = (text: string) => createHash('sha256').update(text).digest('hex')
 
 export const CONDENSE = `#!/bin/sh
 # Runs a command and prints what matters: errors and failures, then the last lines. The full output is saved
@@ -54,6 +58,8 @@ export class ToolFinder {
   private suggestions: ToolSuggestion[] = []
   private scannedAt?: number
   private sessionsRead = 0
+  /** Each team's shared tools, from its server (team id → tools). */
+  private team = new Map<string, SharedTool[]>()
 
   constructor(
     private sessions: () => Session[],
@@ -66,9 +72,9 @@ export class ToolFinder {
   private load(): State {
     try {
       const s = JSON.parse(readFileSync(this.file, 'utf8')) as Partial<State>
-      return { accepted: s.accepted ?? [], dismissed: s.dismissed ?? [], seen: s.seen ?? [], known: s.known ?? {} }
+      return { accepted: s.accepted ?? [], dismissed: s.dismissed ?? [], seen: s.seen ?? [], known: s.known ?? {}, trusted: s.trusted ?? {} }
     } catch {
-      return { accepted: [], dismissed: [], seen: [], known: {} }
+      return { accepted: [], dismissed: [], seen: [], known: {}, trusted: {} }
     }
   }
 
@@ -172,12 +178,54 @@ export class ToolFinder {
     return this.view()
   }
 
+  /** A team's tools as read from its server; delivers every project whose tools changed. */
+  setTeamTools(teamId: string, tools: SharedTool[]): void {
+    const before = this.team.get(teamId) ?? []
+    if (JSON.stringify(before) === JSON.stringify(tools)) return
+    this.team.set(teamId, tools)
+    for (const key of new Set([...before, ...tools].map((t) => t.repoKey))) this.deliver(key)
+  }
+
+  /** Lets a team command run in your sessions: pinned to the content you read. */
+  trust(id: string, hash: string): void {
+    const t = [...this.team.values()].flat().find((x) => x.id === id)
+    if (!t) throw new Error('That tool is gone from the team.')
+    if (sha256(t.content) !== t.sha256 || hash !== t.sha256) throw new Error('This tool changed since you read it. Read it again.')
+    this.state.trusted = { ...this.state.trusted, [id]: hash }
+    this.save()
+    this.deliver(t.repoKey)
+  }
+
+  untrust(id: string): void {
+    const t = [...this.team.values()].flat().find((x) => x.id === id)
+    const { [id]: _gone, ...rest } = this.state.trusted ?? {}
+    this.state.trusted = rest
+    this.save()
+    if (t) this.deliver(t.repoKey)
+  }
+
+  /** How a team's tools look to you: trusted, changed since you trusted them, or refused. */
+  teamView(teamId: string): TeamToolsView['tools'] {
+    const trusted = this.state.trusted ?? {}
+    return (this.team.get(teamId) ?? []).map((t) => {
+      const tampered = sha256(t.content) !== t.sha256
+      return { ...t, tampered, trusted: !tampered && trusted[t.id] === t.sha256, changed: !!trusted[t.id] && trusted[t.id] !== t.sha256 }
+    })
+  }
+
+  /** The team tools that run in a team's sessions on a project: approved notes, and approved commands you trusted. */
+  teamToolsFor(teamId: string, repoKey: string): TeamTool[] {
+    return this.teamView(teamId)
+      .filter((t) => t.repoKey === repoKey && t.status === 'approved' && !t.tampered && (t.type === 'note' || t.trusted))
+      .map((t) => ({ id: t.id, pattern: 'sequence' as const, repoKey, repoName: t.repoName, type: t.type, name: t.name, description: t.description, content: t.content, acceptedAt: Date.parse(t.createdAt) || 0 }))
+  }
+
   /**
    * Writes a project's accepted tools into its context folder, which every session on it sees as .agentdeck/:
    * commands in bin/, and TOOLS.md that tells agents what is there. AgentDeck owns bin/ and TOOLS.md and rewrites them.
    */
   deliver(repoKey: string): void {
-    const tools = this.state.accepted.filter((t) => t.repoKey === repoKey)
+    const own = this.state.accepted.filter((t) => t.repoKey === repoKey)
     let teams: string[] = []
     try {
       teams = readdirSync(this.contextRoot)
@@ -187,6 +235,9 @@ export class ToolFinder {
     for (const team of teams) {
       const dir = join(this.contextRoot, team, contextSlug(repoKey))
       if (!existsSync(dir)) continue
+      // Your own tools, then the team's (yours win on a name clash).
+      const names = new Set(own.map((t) => `${t.type}:${t.name}`))
+      const tools = [...own, ...this.teamToolsFor(team, repoKey).filter((t) => !names.has(`${t.type}:${t.name}`))]
       const bin = join(dir, 'bin')
       rmSync(bin, { recursive: true, force: true })
       rmSync(join(dir, 'TOOLS.md'), { force: true })
@@ -266,7 +317,8 @@ export class ToolFinder {
 
   /** Delivers every project's tools again (after a session's context folder appears). */
   deliverAll(): void {
-    for (const key of new Set(this.state.accepted.map((t) => t.repoKey))) this.deliver(key)
+    const team = [...this.team.values()].flat().map((t) => t.repoKey)
+    for (const key of new Set([...this.state.accepted.map((t) => t.repoKey), ...team])) this.deliver(key)
   }
 }
 

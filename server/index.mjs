@@ -163,6 +163,60 @@ const skillRow = (r) => ({
   mine: undefined
 })
 
+const TOOL_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/
+// The same deny list the tool drafts use: no fetch-and-run, no piping downloads into a shell.
+const TOOL_DENY = /(curl|wget)[^\n|]*\|\s*(sudo\s+)?(ba|z)?sh\b|\beval\s+"?\$\((curl|wget)/
+
+function toolInput(t) {
+  const type = t?.type === 'command' ? 'command' : t?.type === 'note' ? 'note' : null
+  if (!type) throw new HttpError(400, 'type: command or note')
+  const name = str(t?.name, 'name', 64)
+  if (!TOOL_NAME.test(name)) throw new HttpError(400, 'name: lowercase letters, digits, dots, dashes and underscores')
+  const content = str(t?.content, 'content', 100_000)
+  if (type === 'command' && TOOL_DENY.test(content)) throw new HttpError(400, 'a command may not download and run code')
+  return {
+    type,
+    name,
+    content,
+    description: str(t?.description ?? '', 'description', 500),
+    repoKey: str(t?.repoKey, 'repoKey', 300),
+    repoName: str(t?.repoName ?? '', 'repoName', 200)
+  }
+}
+
+const toolRow = (r, who) => ({
+  id: r.id,
+  repoKey: r.repo_key,
+  repoName: r.repo_name,
+  type: r.type,
+  name: r.name,
+  description: r.description,
+  content: r.content,
+  sha256: r.sha256,
+  author: r.author,
+  status: r.status,
+  createdAt: r.created_at.toISOString(),
+  decidedBy: r.decided_by ?? undefined,
+  mine: r.author_id === ownerOf(who)
+})
+
+/** Approving a tool replaces the approved one of the same name on that project, in one transaction. */
+async function approveTool(id, by) {
+  const c = await pool.connect()
+  try {
+    await c.query('begin')
+    const { rows } = await c.query("update team_tools set status = 'approved', decided_by = $2, decided_at = now() where id = $1 returning repo_key, name", [id, by])
+    if (!rows[0]) throw new HttpError(404, 'no such tool')
+    await c.query("delete from team_tools where repo_key = $1 and name = $2 and status = 'approved' and id <> $3", [rows[0].repo_key, rows[0].name, id])
+    await c.query('commit')
+  } catch (e) {
+    await c.query('rollback')
+    throw e
+  } finally {
+    c.release()
+  }
+}
+
 /** Approving a skill replaces the approved one of the same name, in one transaction. */
 async function approveSkill(id, by) {
   const c = await pool.connect()
@@ -217,6 +271,44 @@ const routes = {
     const sid = str(id, 'id', 64)
     if (who.role === 'admin') await pool.query('delete from skills where id = $1', [sid])
     else await pool.query("delete from skills where id = $1 and status = 'proposed' and author_id = $2", [sid, ownerOf(who)])
+    return { ok: true }
+  },
+
+  // Team tools, like skills: members see approved tools and their own proposals; the admin sees every proposal.
+  'GET /v1/tools': async (_req, _url, who) => {
+    const { rows } =
+      who.role === 'admin'
+        ? await pool.query('select * from team_tools order by repo_key, name, created_at limit 2000')
+        : await pool.query("select * from team_tools where status = 'approved' or author_id = $1 order by repo_key, name, created_at limit 2000", [ownerOf(who)])
+    return rows.map((r) => toolRow(r, who))
+  },
+
+  'POST /v1/tools': async (req, _url, who) => {
+    const t = toolInput(await body(req))
+    const id = randomUUID()
+    await pool.query(
+      "insert into team_tools (id, repo_key, repo_name, type, name, description, content, sha256, author, author_id, status) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'proposed')",
+      [id, t.repoKey, t.repoName, t.type, t.name, t.description, t.content, sha256(t.content), who.name, ownerOf(who)]
+    )
+    if (who.role === 'admin') await approveTool(id, who.name)
+    return { id, status: who.role === 'admin' ? 'approved' : 'proposed' }
+  },
+
+  'POST /v1/tools/decide': async (req, _url, who) => {
+    admin(who, 'approve tools')
+    const { id, approve } = await body(req)
+    const tid = str(id, 'id', 64)
+    if (approve === true) await approveTool(tid, who.name)
+    else await pool.query("delete from team_tools where id = $1 and status = 'proposed'", [tid])
+    return { ok: true }
+  },
+
+  // The admin retires any tool (it stops on every machine at the next sync); a member can withdraw their proposal.
+  'POST /v1/tools/remove': async (req, _url, who) => {
+    const { id } = await body(req)
+    const tid = str(id, 'id', 64)
+    if (who.role === 'admin') await pool.query('delete from team_tools where id = $1', [tid])
+    else await pool.query("delete from team_tools where id = $1 and status = 'proposed' and author_id = $2", [tid, ownerOf(who)])
     return { ok: true }
   },
 

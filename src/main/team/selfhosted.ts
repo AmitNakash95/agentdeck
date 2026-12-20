@@ -1,4 +1,4 @@
-import type { Learning, Member, Presence, SkillFile, TeamInfo, TeamSkill } from '../../shared/types'
+import type { Learning, Member, Presence, SharedTool, SkillFile, TeamInfo, TeamSkill, ToolDraft } from '../../shared/types'
 import { http, type TeamBackend } from './backend'
 
 /**
@@ -64,6 +64,22 @@ export class SelfHostedBackend implements TeamBackend {
 
   async removeSkill(id: string): Promise<void> {
     await this.call('/v1/skills/remove', 'POST', { id })
+  }
+
+  listTools(): Promise<SharedTool[]> {
+    return this.call('/v1/tools')
+  }
+
+  shareTool(tool: ToolDraft & { repoKey: string; repoName: string }): Promise<{ id: string; status: SharedTool['status'] }> {
+    return this.call('/v1/tools', 'POST', tool)
+  }
+
+  async decideTool(id: string, approve: boolean): Promise<void> {
+    await this.call('/v1/tools/decide', 'POST', { id, approve })
+  }
+
+  async removeTool(id: string): Promise<void> {
+    await this.call('/v1/tools/remove', 'POST', { id })
   }
 
   async listLearnings(repo: string): Promise<Learning[]> {

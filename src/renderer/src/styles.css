@@ -599,3 +599,6 @@ h2 > .icon, h3 > .icon { color: var(--muted); }
 .agent-row select, .agent-row input { flex: 1; min-width: 0; }
 .agent-row .fav { flex: none; white-space: nowrap; }
 .agent-row .fav.on { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.skill-head { justify-content: space-between; align-items: center; gap: 10px; }
+.skill-main { min-width: 0; flex: 1; }
+.skill details summary { cursor: pointer; font-size: 12px; color: var(--muted, inherit); margin-top: 4px; }

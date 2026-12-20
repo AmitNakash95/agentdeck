@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { BrowserWindow, Menu, Notification, app, clipboard, dialog, ipcMain, safeStorage, shell, nativeTheme } from 'electron'
-import type { AgentId, AppCommand, BranchState, LoginSupport, NewSessionInput, SkillsView, TeamSkill, TeamSkillsView, Session, Settings, ToolDraft, ToolImportChoice } from '../shared/types'
+import type { AgentId, AppCommand, BranchState, TeamToolsView, LoginSupport, NewSessionInput, SkillsView, TeamSkill, TeamSkillsView, Session, Settings, ToolDraft, ToolImportChoice } from '../shared/types'
 import { sessionMetrics } from './metrics'
 import { CLAUDE_MODELS, ollamaModels } from './commands'
 import { openPr } from './pr'
@@ -224,6 +224,55 @@ async function syncSkills(): Promise<void> {
   }
 }
 setInterval(() => void syncSkills(), 10 * 60_000)
+
+/** Each team server's shared tools: approved notes reach sessions; approved commands once you trust them. */
+async function syncTeamTools(): Promise<void> {
+  for (const team of teams.all()) {
+    const server = team.serverBackend()
+    if (!server) continue
+    const list = await server.listTools().catch(() => null)
+    if (list) finder.setTeamTools(team.id, list) // offline: keep what is there
+  }
+}
+// A retired tool stops everywhere at the next sync.
+setInterval(() => void syncTeamTools(), 60_000)
+setTimeout(() => void syncTeamTools(), 10_000)
+
+async function teamToolsView(): Promise<TeamToolsView[]> {
+  return Promise.all(
+    teams
+      .all()
+      .filter((t) => t.id !== 'personal' && t.serverBackend())
+      .map(async (t): Promise<TeamToolsView> => {
+        const base = { teamId: t.id, teamName: t.name, admin: false, tools: [] as TeamToolsView['tools'] }
+        try {
+          const [info, list] = await Promise.all([t.info(), t.serverBackend()!.listTools()])
+          finder.setTeamTools(t.id, list)
+          return { ...base, admin: info?.role === 'admin', tools: finder.teamView(t.id) }
+        } catch (e) {
+          const m = (e as Error).message
+          return { ...base, tools: finder.teamView(t.id), error: / 404/.test(m) ? 'this team server is older than shared tools. Run its setup again to update it (lessons and members are kept).' : m }
+        }
+      })
+  )
+}
+ipcMain.handle('tools:team', () => teamToolsView())
+ipcMain.handle('tools:share', async (_e, teamId: string, toolId: string) => {
+  const t = finder.exportState().accepted.find((x) => x.id === toolId)
+  if (!t) throw new Error('No such tool')
+  const r = await serverOf(String(teamId)).shareTool({ type: t.type, name: t.name, description: t.description, content: t.content, repoKey: t.repoKey, repoName: t.repoName })
+  await syncTeamTools()
+  return r
+})
+ipcMain.handle('tools:decide', async (_e, teamId: string, id: string, approve: boolean) => {
+  await serverOf(String(teamId)).decideTool(String(id), approve === true)
+  await syncTeamTools()
+})
+ipcMain.handle('tools:retire', async (_e, teamId: string, id: string) => {
+  await serverOf(String(teamId)).removeTool(String(id))
+  await syncTeamTools()
+})
+ipcMain.handle('tools:trust', (_e, id: string, hash: string, on: boolean) => (on ? finder.trust(String(id), String(hash)) : finder.untrust(String(id))))
 
 async function skillsView(): Promise<SkillsView> {
   const views = await Promise.all(
