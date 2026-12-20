@@ -16,6 +16,22 @@
 
 Without them, the apps are built unsigned. The checksums and provenance attestation are made either way.
 
+## Auto-update
+
+AgentDeck checks the newest **published** release (drafts are never offered) every 6 hours and tells the user; it
+downloads only when they click Update, or by itself if they turned that on in Settings (off by default). It reads the
+`latest*.yml` files the workflow attaches (`latest-mac.yml`, `latest-linux.yml`, `latest.yml`), so keep them in the
+release. The download is checked against the sha512 in those files, and a version that is not newer is ignored.
+
+| Build | Updates |
+|---|---|
+| Windows setup .exe | Update downloads it; installs on restart |
+| Linux AppImage | Update downloads it; installs on restart |
+| macOS, signed with a Developer ID | Update downloads it; installs on restart (macOS refuses to swap an unsigned app) |
+| macOS unsigned, Linux .deb | AgentDeck says a version is out and links the release |
+
+The repository must be public for the app to read its releases.
+
 ## Verifying a download
 
 ```bash

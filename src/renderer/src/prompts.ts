@@ -28,6 +28,9 @@ Please:
    Join a team. Do not paste the code or any token into chats, issues or files.
 5. Show me how to invite teammates (Team → my team → Invite someone) and how to connect remote agents over MCP
    (Team → my team → Connect a remote agent).
+6. Ask which repositories the team should accept, and offer to list them in Team → my team → Repositories
+   (host/owner/name, or host/owner/* for all of an owner). Then the server refuses every other repository, so a
+   private one never lands in the team by a wrong click.
 
 If anything fails, read the error, fix the cause, and run the same script again: it is safe to re-run.`
 }

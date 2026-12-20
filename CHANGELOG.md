@@ -23,8 +23,12 @@ First public release.
 - Agent dropdown with a default agent and a model per session; Ollama runs local models through Claude Code.
 - Safe handoff: the agent is asked to stop and exits by itself before the fresh conversation starts (or stop it right away).
 - Team tools: share with a team, admin approval, per-member Trust pinned to sha256, retire everywhere.
-- Auto-update from GitHub releases (checksum-verified, never a downgrade).
+- Update notices from GitHub releases: AgentDeck says when a new version is out and updates when you click (or by
+  itself, if you allow it in Settings). Checksum-verified, never a downgrade.
 - Team activity feed in the Overview.
+- Lock repositories to teams: the admin's list is enforced by the team server (HTTP and MCP); `.agentdeck.json` pins a
+  repository to its teams; a repository never seen before starts Personal.
+- Team backups list the whole team again (the server's first page failed, and backups fell back to cached projects).
 - Hand off: one click ends a long conversation and starts a fresh one in the same worktree, briefed on the work so far.
 - Open a pull request from a session (`gh`, or GitHub's compare page); search across sessions (`⌘K`); split view; a
   right-click menu on every session.

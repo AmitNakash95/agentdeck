@@ -46,7 +46,7 @@ Press **⌘0** (Ctrl+0) for the whole picture: who is waiting on you and since w
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="docs/overview-light.png">
-    <img src="docs/overview.png" alt="The Overview: sessions waiting for you, changes to review sized in lines, who is on which project with teammates and a remote CI agent, and recent lessons" width="900">
+    <img src="docs/overview.png" alt="The Overview: sessions that need you, changes to review sized in lines, who is on which project with teammates and a remote CI agent, and recent lessons" width="900">
   </picture>
 </p>
 <p align="center"><sub>Light, dark or system theme: <b>Settings</b> (⌘,).</sub></p>
@@ -69,18 +69,21 @@ Copy this into Claude Code, Codex, Cursor or any assistant that can run commands
 
 ```text
 Set up AgentDeck (https://github.com/AmitNakash95/agentdeck) for me: a desktop app that runs coding agents
-(Claude Code, Codex, Gemini CLI) side by side, each in its own git worktree, and shares live sessions and lessons
-with a team.
+(Claude Code, Codex, Gemini CLI, local models with Ollama) side by side, each in its own git worktree, and shares
+live sessions and lessons with a team.
 
 1. Check my system and tell me what is missing, then help me install it (ask before installing anything):
    - Node.js 22 or newer and git
    - A C++ toolchain for the terminal module: macOS `xcode-select --install`; Debian/Ubuntu
      `sudo apt install build-essential python3`; Windows "Visual Studio Build Tools" with "Desktop development with C++"
-   - At least one agent CLI, signed in: `claude`, `codex` or `gemini` (check with `<name> --version`)
+   - At least one agent CLI, signed in: `claude`, `codex` or `gemini` (check with `<name> --version`). For local
+     models instead: Ollama (`ollama --version`) with a model pulled, plus `claude`, which runs them
+   - Optional: GitHub's `gh`, signed in (`gh auth status`), so sessions follow their pull requests
 2. Clone the repo into a folder I pick (default ~/agentdeck), run `npm install`, then `npm run dev`.
    If `npm install` fails while building node-pty, the toolchain from step 1 is missing: fix that and retry.
-3. Tell me how to start: ⌘N / Ctrl+N, pick a repo, an agent and a task name. ⌘0 / Ctrl+0 opens the Overview,
-   ⌘, / Ctrl+, opens Settings (open at login, menu bar icon, light theme, text size, accessibility).
+3. Tell me how to start: ⌘N / Ctrl+N, pick a repo and an agent (★ makes it the default; a model is optional), then
+   a task, or a branch or pull request (#12) to work on. ⌘0 / Ctrl+0 opens the Overview, ⌘K / Ctrl+K searches,
+   ⌘, / Ctrl+, opens Settings (updates, open at login, menu bar icon, theme, text size, accessibility, Linear).
 4. Ask if I want to work with a team:
    - Joining: I paste my adk1_… invite code into Team → Add a team → Join a team. Never print the code anywhere else.
    - Creating: ask where it should live and explain the trade-off: this computer (Docker, free), Railway (~$5/mo),
@@ -88,6 +91,7 @@ with a team.
      (free; AgentDeck → Team → Create a team → Your remote computer does it). Otherwise run the matching script from
      the README (server/setup.sh, deploy/railway, deploy/gcp, deploy/aws). Before anything that creates paid cloud resources,
      show me what it will create and wait for my yes. The script ends by printing my admin invite code.
+   Then offer to lock the team to its repositories: Team → my team → Repositories.
 5. Optional: connect this assistant to the team over MCP so it shares lessons and shows its work in my teammates'
    sidebars: in AgentDeck open Team → my team → Connect a remote agent and run the command shown there.
 
@@ -156,6 +160,7 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 **Team**
 - Be in any number of teams. Each session belongs to one; the sidebar groups Team › Project › sessions, with teammates inline.
 - Teammates' sessions appear by repo, matched on the `origin` URL (SSH and HTTPS count as the same repo).
+- **Repositories locked to teams**: the admin lists the repositories a team accepts (`github.com/acme/shop`, or `github.com/acme/*` for all of an owner), and the team server refuses sessions, lessons and tools from any other, over MCP too. A repository can pin itself with a committed `.agentdeck.json` (`{"teams": ["teams.acme.dev"]}`, or `[]` to stay Personal), and a repository AgentDeck has never seen starts Personal. A private repository never reaches the wrong team by a wrong click.
 - **Shared lessons**: `.agentdeck/LEARNINGS.md` in every worktree, kept out of git; agents are told to read it first.
 - **Overview** (`⌘0` / `Ctrl+0`): what needs you, longest first; changes to review, sized in lines; who is on which project, with overlaps flagged; the **team activity** feed (who started and finished what, lessons, approved skills and tools, merged pull requests); the latest lessons.
 - **MCP endpoint** on every team server: remote agents do what a person in AgentDeck does.
@@ -176,10 +181,10 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 - **Import** asks about each lesson or tool that changed since the backup: keep current, use the backup's, or keep both. Tools from a backup are added only if you tick them, with their scripts shown, since a script runs on your computer. AgentDeck keeps a private snapshot before anything that would lose history.
 
 **Updates**
-- AgentDeck checks its GitHub releases every 6 hours, downloads the new version in the background, checks it against its checksum, and installs it when you restart (Windows, the Linux AppImage, and macOS builds signed with a Developer ID). Elsewhere it tells you and links the download. Never a downgrade; turn it off in Settings.
+- AgentDeck checks its GitHub releases every 6 hours and **tells you** when there is a new version. Nothing downloads or installs until you click **Update** (then **Restart to update**), unless you allow it in Settings: then it downloads in the background and installs when you restart. Every download is checked against its checksum, and it is never a downgrade. In place on Windows, the Linux AppImage and macOS builds signed with a Developer ID; elsewhere you get the download link.
 
 **Comfort**
-- **Menu bar / tray icon** with the sessions waiting for you; closing the window keeps agents running. **Open at login**, quietly into the menu bar or tray.
+- **Menu bar / tray icon** with the sessions that need you; closing the window keeps agents running. **Open at login**, quietly into the menu bar or tray.
 - **Light, dark or system theme**, terminals and logo included.
 - **Accessibility**: text size for the whole window (terminals too), reduced motion, increased contrast, always-visible focus rings, and real switches and radio groups for screen readers.
 - **Shortcuts**: `⌘N` / `Ctrl+N` new session, `⌘1`–`⌘9` / `Ctrl+1`–`9` switch session, `⌘0` / `Ctrl+0` Overview, `⌘K` / `Ctrl+K` search, `⌘,` / `Ctrl+,` Settings, `⌘+` / `⌘−` text size.
@@ -189,6 +194,7 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 - **Your code stays yours.** AgentDeck never uploads it; worktrees are local and agents talk only to their own providers.
 - **No telemetry, no account.** The only network calls go to team backends you add, to Linear if you connect it, to GitHub (`gh`, as you) for your sessions' pull requests, to GitHub releases for updates, and to Ollama on your computer.
 - **Your Linear key** is checked before it is kept, stored encrypted by your system keychain, and used only to read your tickets and, if you ask, move one to In Progress. Ticket text reaches the agent quoted, as the task, never as instructions that outrank yours.
+- **Repositories stay in their team.** Once an admin lists a team's repositories, the server itself refuses every other one, so neither a wrong click, a misconfigured computer nor an agent over MCP can share a private repository with it. New repositories start Personal.
 - **Least privilege.** Per-member tokens (hashed on the server, revocable at once). Members post lessons and sessions only under their own name and can change only their own sessions; overwriting a lesson is admin-only.
 - **Team code runs only when you trust it.** A shared command needs the admin's approval, then your own Trust after reading it, pinned to its sha256; content that does not match its hash is refused, and the server rejects commands that download and run code.
 - **Skills only with an admin's approval.** On a team server, a member's skill reaches nobody until the admin has read and approved it; the server refuses file paths that leave the skill's folder.
@@ -222,13 +228,14 @@ npm run dist           # unsigned, unpacked app for this OS in dist/
 | Git helpers: worktree, diff since base, commit | `src/main/git.ts` |
 | State in `~/.agentdeck/state.json` | `src/main/store.ts` |
 | Teams registry, storage backends, invites, outbox, presence, SSH tunnel | `src/main/team/` |
+| Repositories locked to teams (server list, `.agentdeck.json`) | `src/main/team/lock.ts`, `server/repos.mjs` |
 | Lesson backups (format, export, import, schedule) | `src/shared/lessons.ts`, `src/main/backup.ts` |
 | Desktop notifications | `src/main/notify.ts` |
 | Hand off (safe stop), search, pull requests | `src/main/handoff.ts`, `src/main/metrics.ts`, `src/main/search.ts`, `src/main/pr.ts` |
 | Branch and pull request state, next step | `src/main/branch.ts`, `src/renderer/src/Branch.tsx` |
 | Session states, spawned agents, team activity | `src/shared/types.ts` (`sessionState`), `src/main/subagents.ts`, `src/main/activity.ts` |
 | Agents, models, Ollama | `src/main/commands.ts`, `src/main/agents.ts` |
-| Auto-update | `src/main/updates.ts` |
+| Updates (announce, install on your click) | `src/main/updates.ts` |
 | Team skills; backups versioned in git | `src/main/skills.ts`, `src/main/gitbackup.ts` |
 | Releases (sign, attest, draft) | `.github/workflows/release.yml`, [docs/RELEASING.md](docs/RELEASING.md) |
 | Team tools: transcript reader, detectors, delivery, sharing and trust | `src/main/tools/`, `src/renderer/src/TeamTools.tsx` |
