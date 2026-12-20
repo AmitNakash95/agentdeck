@@ -1,8 +1,9 @@
 import { join } from 'node:path'
-import { BrowserWindow, Notification, app, clipboard, dialog, ipcMain, safeStorage, shell, nativeTheme } from 'electron'
+import { BrowserWindow, Menu, Notification, app, clipboard, dialog, ipcMain, safeStorage, shell, nativeTheme } from 'electron'
 import type { AppCommand, LoginSupport, NewSessionInput, Session, Settings, ToolDraft, ToolImportChoice } from '../shared/types'
 import { sessionMetrics } from './metrics'
 import { openPr } from './pr'
+import { searchSessions } from './search'
 import { LinearClient, LinearKeys, status as linearStatus, ticketPrompt } from './linear'
 import { ZOOM, linuxAutostart, loadSettings, sanitize, saveSettings } from './settings'
 import { AppTray } from './tray'
@@ -367,6 +368,63 @@ ipcMain.handle('sessions:metrics', (_e, id: string) => {
   const s = sessions.list().find((x) => x.id === id)
   return s ? sessionMetrics(s) : null
 })
+/** Archive with a real choice: keep the branch, delete it, or cancel. */
+async function askArchive(id: string): Promise<boolean> {
+  const s = sessions.list().find((x) => x.id === id)
+  if (!s) return false
+  const r = await dialog.showMessageBox(win!, {
+    type: 'question',
+    message: `Archive "${s.title}"?`,
+    detail: `The agent stops and its worktree is removed. Branch ${s.branch} can stay for later.`,
+    buttons: ['Archive, keep the branch', 'Archive and delete the branch', 'Cancel'],
+    defaultId: 0,
+    cancelId: 2
+  })
+  if (r.response === 2) return false
+  await sessions.archive(id, r.response === 1)
+  return true
+}
+ipcMain.handle('sessions:askArchive', (_e, id: string) => askArchive(id))
+
+// Right-click on a session in the sidebar: the session's actions, in a native menu.
+ipcMain.on('sessions:menu', (e, id: string) => {
+  const s = sessions.list().find((x) => x.id === id)
+  if (!s) return
+  const fail = (err: unknown) => void dialog.showMessageBox(win!, { type: 'warning', message: (err as Error).message })
+  const act = (action: 'rename' | 'learning') => () => command({ type: 'session-action', id, action })
+  const live = sessions.isLive(id)
+  const menu = Menu.buildFromTemplate([
+    { label: 'Open', click: () => command({ type: 'open-session', id }) },
+    { label: 'Rename…', click: act('rename') },
+    { type: 'separator' },
+    live
+      ? { label: 'Stop', toolTip: 'Stop the agent; Resume continues it', click: () => void sessions.pause(id).catch(fail) }
+      : { label: s.ran ? 'Resume' : 'Start', click: () => void sessions.restart(id).catch(fail) },
+    ...(s.agent !== 'shell' ? [{ label: 'Hand off to a fresh conversation', click: () => void sessions.handoff(id).catch(fail) }] : []),
+    { type: 'separator' },
+    { label: 'Open folder', click: () => void shell.openPath(s.worktree) },
+    {
+      label: s.pr ? 'View pull request' : 'Open pull request',
+      click: () =>
+        void openPr(s)
+          .then((r) => {
+            if (r.how !== 'compare') sessions.setPr(id, r.url)
+            void shell.openExternal(r.url)
+          })
+          .catch(fail)
+    },
+    ...(s.ticket?.url ? [{ label: `Open ${s.ticket.identifier} in Linear`, click: () => void shell.openExternal(s.ticket!.url) }] : []),
+    { label: 'Copy branch name', click: () => clipboard.writeText(s.branch) },
+    { label: 'Save learning…', click: act('learning') },
+    { type: 'separator' },
+    {
+      label: 'Archive…',
+      click: () => void askArchive(id).then((done) => done && command({ type: 'session-action', id, action: 'archived' })).catch(fail)
+    }
+  ] as Electron.MenuItemConstructorOptions[])
+  menu.popup({ window: BrowserWindow.fromWebContents(e.sender) ?? undefined })
+})
+ipcMain.handle('sessions:search', (_e, query: string) => searchSessions(sessions.list(), String(query ?? '').slice(0, 200), (id) => sessions.backlog(id)))
 ipcMain.handle('sessions:pr', async (_e, id: string) => {
   const s = sessions.list().find((x) => x.id === id)
   if (!s) throw new Error('No such session')

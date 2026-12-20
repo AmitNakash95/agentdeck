@@ -4,6 +4,7 @@ import { disposeTerminal, getTerminal, setTerminalTheme } from './terminals'
 import { Dashboard } from './Dashboard'
 import { TicketPicker } from './Linear'
 import { SessionStats } from './SessionStats'
+import { SearchBox, SearchResults } from './Search'
 import { Icon, type IconName } from './Icon'
 import { ToolsPanel } from './Tools'
 import { TeamDialog } from './TeamDialog'
@@ -60,6 +61,7 @@ export function App() {
   const [sessions, setSessions] = useState<Session[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
   const [showNew, setShowNew] = useState(false)
+  const [pendingAction, setPendingAction] = useState<{ id: string; action: 'rename' | 'learning'; n: number } | null>(null)
   const [showTeam, setShowTeam] = useState(false)
   const [newTeam, setNewTeam] = useState<string | undefined>()
   const [teams, setTeams] = useState<TeamsView | null>(null)
@@ -76,7 +78,16 @@ export function App() {
   useEffect(
     () =>
       window.api.onCommand((c) => {
-        if (c.type === 'open-session') openSession(c.id)
+        if (c.type === 'session-action') {
+          if (c.action === 'archived') {
+            disposeTerminal(c.id)
+            setActiveId((cur) => (cur === c.id ? null : cur))
+          } else {
+            openSession(c.id)
+            // The session view picks this up once it shows that session.
+            setPendingAction({ id: c.id, action: c.action, n: Date.now() })
+          }
+        } else if (c.type === 'open-session') openSession(c.id)
         else if (c.type === 'new-session') setShowNew(true)
         else if (c.type === 'overview') setView('overview')
         else if (c.type === 'tools') setView('tools')
@@ -97,6 +108,7 @@ export function App() {
     setActiveId(id)
     setView('sessions')
   }
+  const [query, setQuery] = useState('')
   const toggle = (key: string) =>
     setCollapsed((cur) => {
       const next = new Set(cur)
@@ -177,6 +189,10 @@ export function App() {
             Tools
           </button>
         </div>
+        <SearchBox query={query} onQuery={setQuery} />
+        {query.trim() ? (
+          <SearchResults query={query} sessions={sessions} activeId={view === 'sessions' ? activeId : null} onOpen={openSession} />
+        ) : (
         <nav className="tree">
           {tree.map((team) => {
             const hideTeam = !multiTeam && team.id === 'personal'
@@ -222,7 +238,16 @@ export function App() {
                           <div className={`tree-body ${open ? 'open' : ''}`}>
                             <div className="tree-inner">
                               {p.sessions.map((s) => (
-                                <button key={s.id} className={`session ${view === 'sessions' && s.id === activeId ? 'active' : ''}`} onClick={() => openSession(s.id)}>
+                                <button
+                                  key={s.id}
+                                  className={`session ${view === 'sessions' && s.id === activeId ? 'active' : ''}`}
+                                  onClick={() => openSession(s.id)}
+                                  onContextMenu={(e) => {
+                                    e.preventDefault()
+                                    window.api.sessionMenu(s.id)
+                                  }}
+                                  title="Right-click for actions"
+                                >
                                   <span className={`dot ${s.status}`} title={s.status} />
                                   <span className="session-title">{s.title}</span>
                                   <span className="agent">{AGENTS[s.agent].label}</span>
@@ -253,6 +278,7 @@ export function App() {
             )
           })}
         </nav>
+        )}
         {sessions.length === 0 && !multiTeam && <p className="muted tree-empty">No sessions yet.</p>}
         <div className="spacer" />
         <div className="footer">
@@ -276,6 +302,8 @@ export function App() {
           <SessionView
             key={active.id}
             session={active}
+            action={pendingAction?.id === active.id ? pendingAction : undefined}
+            onActionDone={() => setPendingAction(null)}
             onArchived={() => {
               disposeTerminal(active.id)
               setActiveId(sessions.find((s) => s.id !== active.id)?.id ?? null)
@@ -342,7 +370,17 @@ function Act({
   )
 }
 
-function SessionView({ session, onArchived }: { session: Session; onArchived: () => void }) {
+function SessionView({
+  session,
+  onArchived,
+  action,
+  onActionDone
+}: {
+  session: Session
+  onArchived: () => void
+  action?: { action: 'rename' | 'learning'; n: number }
+  onActionDone?: () => void
+}) {
   const [tab, setTab] = useState<'terminal' | 'changes'>('terminal')
   const [renaming, setRenaming] = useState(false)
   const [error, setError] = useState('')
@@ -352,12 +390,16 @@ function SessionView({ session, onArchived }: { session: Session; onArchived: ()
     const text = prompt('What should future sessions on this repo know?')
     if (text?.trim()) void run(window.api.addLearning(session.id, text))
   }
-  const archive = () => {
-    const deleteBranch = confirm(
-      `Archive "${session.title}"?\n\nThe worktree is removed. OK also deletes branch ${session.branch}; Cancel keeps the branch.`
-    )
-    void run(window.api.archive(session.id, deleteBranch).then(onArchived))
-  }
+  const archive = () => void run(window.api.askArchive(session.id).then((done) => done && onArchived()))
+
+  // From the sidebar's right-click menu.
+  useEffect(() => {
+    if (!action) return
+    if (action.action === 'rename') setRenaming(true)
+    else saveLearning()
+    onActionDone?.()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [action?.n])
 
   return (
     <div className="session-view">

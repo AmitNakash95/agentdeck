@@ -59,6 +59,12 @@ export interface SessionMetrics {
   model?: string
 }
 
+/** Where a search matched inside a session. */
+export interface SearchHit {
+  id: string
+  matches: { who: 'you' | 'agent' | 'terminal'; text: string }[]
+}
+
 /** A Linear ticket, as New session lists it. */
 export interface LinearIssue {
   id: string
@@ -231,7 +237,9 @@ export interface LoginSupport {
 }
 
 /** Things the menu bar / tray (or the app menu) asks the window to do. */
-export type AppCommand = { type: 'open-session'; id: string } | { type: 'new-session' } | { type: 'overview' } | { type: 'tools' } | { type: 'sessions' } | { type: 'settings' }
+export type AppCommand =
+  | { type: 'session-action'; id: string; action: 'rename' | 'learning' | 'archived' }
+  | { type: 'open-session'; id: string } | { type: 'new-session' } | { type: 'overview' } | { type: 'tools' } | { type: 'sessions' } | { type: 'settings' }
 
 /** One team found in a backup file, and the lessons it holds. */
 export interface BackupFileTeam {
@@ -307,6 +315,12 @@ export interface Api {
   addLearning(id: string, text: string): Promise<string>
   /** Turns, tool calls and tokens from the agent's transcript; null for agents without one. */
   sessionMetrics(id: string): Promise<SessionMetrics | null>
+  /** Asks how to archive (keep or delete the branch, or cancel), then archives. True when archived. */
+  askArchive(id: string): Promise<boolean>
+  /** Shows the session's right-click menu. */
+  sessionMenu(id: string): void
+  /** Searches what you asked, what agents answered and what terminals show, across your sessions. */
+  searchSessions(query: string): Promise<SearchHit[]>
   /** Pushes the branch and opens a pull request (or GitHub's compare page). Returns its URL. */
   openPr(id: string): Promise<{ url: string; how: 'created' | 'exists' | 'compare' }>
   /** Ends the agent's conversation and starts a fresh one here, briefed on the work so far. */

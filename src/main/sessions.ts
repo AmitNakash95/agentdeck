@@ -421,6 +421,22 @@ export class SessionManager extends EventEmitter {
     await Promise.race([exited, new Promise((r) => setTimeout(r, 3000))])
   }
 
+  /** Stops the agent; Resume starts it again where it left off. The worktree and branch stay. */
+  async pause(id: string): Promise<void> {
+    const s = this.get(id)
+    await this.stop(id)
+    s.status = 'exited'
+    delete s.exitCode
+    const note = '\r\n\x1b[2m[stopped · Resume to continue]\x1b[0m\r\n'
+    this.notes.set(id, note)
+    this.emit('data', id, note)
+    this.changed()
+  }
+
+  isLive(id: string): boolean {
+    return this.live.has(id)
+  }
+
   worktreeOf(id: string): string {
     return this.get(id).worktree
   }
