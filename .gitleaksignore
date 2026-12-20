@@ -1,0 +1,2 @@
+# A test fixture, not a secret: the test checks that findSecret() recognises a made-up API_KEY=... line (src/main/knowledge/note.test.ts).
+4f641a64c3ddcf4d6cb49a6243b3f0ab700aa205:src/main/knowledge/note.test.ts:generic-api-key:87
