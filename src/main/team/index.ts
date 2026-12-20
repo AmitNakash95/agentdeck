@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs'
+import { chmodSync, existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs'
 import { hostname, userInfo } from 'node:os'
 import { join } from 'node:path'
 import type { Learning, Member, Presence, Session, TeamConfig, TeamInfo, TeamStatus, TeamSummary } from '../../shared/types'
@@ -196,6 +196,42 @@ export class Team {
     }
     if (queued.length !== left.length) this.setOutbox(left)
     return left.length
+  }
+
+  /**
+   * Every lesson in the team, for a backup. An older team server that cannot list everything falls back to the
+   * projects this computer has fetched before.
+   */
+  async allLearnings(): Promise<Learning[]> {
+    let remote: Learning[]
+    try {
+      remote = await this.attempt(() => this.backend.listLearnings('all'))
+    } catch {
+      remote = existsSync(this.cacheDir)
+        ? readdirSync(this.cacheDir)
+            .filter((f) => f.endsWith('.json'))
+            .flatMap((f) => {
+              try {
+                return JSON.parse(readFileSync(join(this.cacheDir, f), 'utf8')) as Learning[]
+              } catch {
+                return []
+              }
+            })
+        : []
+    }
+    const ids = new Set(remote.map((l) => l.id))
+    return [...remote, ...this.outbox().filter((l) => !ids.has(l.id))]
+  }
+
+  /** Whether importing may overwrite a lesson: on a team server only the admin may. */
+  async canReplace(): Promise<boolean> {
+    if (!this.server()) return true
+    return (await this.info().catch(() => null))?.role === 'admin'
+  }
+
+  /** Writes restored lessons as they are (ids, authors and dates kept). */
+  async restore(lessons: Learning[], replace: boolean): Promise<void> {
+    for (const l of lessons) await this.attempt(() => this.backend.addLearning(l, replace))
   }
 
   /** Team learnings for a repo, plus any still waiting in the outbox. Falls back to the last copy fetched. */

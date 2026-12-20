@@ -38,6 +38,13 @@ const api: Api = {
     ipcRenderer.on('session:data', fn)
     return () => ipcRenderer.removeListener('session:data', fn)
   },
+  exportLessons: () => ipcRenderer.invoke('lessons:export'),
+  openBackup: () => ipcRenderer.invoke('lessons:open'),
+  reviewImport: (file, mapping) => ipcRenderer.invoke('lessons:review', file, mapping),
+  applyImport: (file, mapping, choices) => ipcRenderer.invoke('lessons:apply', file, mapping, choices),
+  backupStatus: () => ipcRenderer.invoke('backup:status'),
+  backupNow: () => ipcRenderer.invoke('backup:now'),
+  chooseBackupDir: () => ipcRenderer.invoke('backup:dir'),
   copy: (text) => ipcRenderer.invoke('clipboard:write', text),
   settings: () => ipcRenderer.invoke('settings:get'),
   setSettings: (patch) => ipcRenderer.invoke('settings:set', patch),

@@ -43,11 +43,11 @@ export class SelfHostedBackend implements TeamBackend {
   }
 
   listLearnings(repo: string): Promise<Learning[]> {
-    return this.call(`/v1/learnings?repo=${encodeURIComponent(repo)}`)
+    return this.call(repo === 'all' ? '/v1/learnings?all=1' : `/v1/learnings?repo=${encodeURIComponent(repo)}`)
   }
 
-  async addLearning(learning: Learning): Promise<void> {
-    await this.call('/v1/learnings', 'POST', learning)
+  async addLearning(learning: Learning, replace = false): Promise<void> {
+    await this.call('/v1/learnings', 'POST', replace ? { ...learning, replace: true } : learning)
   }
 
   async upsertPresence(rows: Presence[]): Promise<void> {

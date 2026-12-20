@@ -83,6 +83,11 @@ export interface Settings {
   notifyTeam: boolean
   /** A teammate saves a lesson on one of your projects. */
   notifyLessons: boolean
+  /** Scheduled lessons backups into backupDir (empty: ~/Documents/AgentDeck backups). */
+  backupSchedule: 'off' | 'daily' | 'weekly'
+  backupDir: string
+  /** How many scheduled backups to keep; older ones are deleted. */
+  backupKeep: number
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -96,7 +101,10 @@ export const DEFAULT_SETTINGS: Settings = {
   notifyWaiting: true,
   notifyDone: true,
   notifyTeam: true,
-  notifyLessons: true
+  notifyLessons: true,
+  backupSchedule: 'off',
+  backupDir: '',
+  backupKeep: 30
 }
 
 /** What the platform allows for "open at login" (not from a development build on macOS or Linux). */
@@ -108,7 +116,50 @@ export interface LoginSupport {
 /** Things the menu bar / tray (or the app menu) asks the window to do. */
 export type AppCommand = { type: 'open-session'; id: string } | { type: 'new-session' } | { type: 'overview' } | { type: 'sessions' } | { type: 'settings' }
 
+/** One team found in a backup file, and the lessons it holds. */
+export interface BackupFileTeam {
+  id: string
+  name: string
+  count: number
+}
+
+export interface ImportPreview {
+  file: string
+  exportedAt: string
+  teams: BackupFileTeam[]
+}
+
+/** What importing one backup team into one of your teams would do. */
+export interface ImportReview {
+  from: string
+  to: string
+  toName: string
+  added: number
+  unchanged: number
+  conflicts: { id: string; repo: string; current: Learning; backup: Learning }[]
+  /** On a team server only the admin may overwrite a lesson. */
+  canReplace: boolean
+}
+
+export interface BackupStatus {
+  dir: string
+  lastAt: string | null
+  lastFile: string | null
+  lastError: string | null
+}
+
 export interface Api {
+  /** Saves every lesson in every team to a Markdown backup chosen in a save dialog. null when cancelled. */
+  exportLessons(): Promise<{ file: string; lessons: number } | null>
+  /** Picks a backup file and lists the teams in it. null when cancelled. */
+  openBackup(): Promise<ImportPreview | null>
+  /** Compares each mapped backup team (backup team id → your team id) with what that team has now. */
+  reviewImport(file: string, mapping: Record<string, string>): Promise<ImportReview[]>
+  /** Imports: new lessons always; each conflict as decided (keyed by lesson id). */
+  applyImport(file: string, mapping: Record<string, string>, choices: Record<string, 'keep' | 'replace' | 'both'>): Promise<{ added: number; replaced: number; kept: number }>
+  backupStatus(): Promise<BackupStatus>
+  backupNow(): Promise<BackupStatus>
+  chooseBackupDir(): Promise<string | null>
   /** Copies text to the system clipboard (works whether or not the window has focus). */
   copy(text: string): Promise<void>
   settings(): Promise<{ settings: Settings; login: LoginSupport }>

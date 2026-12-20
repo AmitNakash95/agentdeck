@@ -33,13 +33,14 @@ export class CloudBackend implements TeamBackend {
   }
 
   async listLearnings(repo: string): Promise<Learning[]> {
-    const rows = await this.call<DbLearning[]>(`learnings?repo=eq.${encodeURIComponent(repo)}&order=created_at.asc`)
+    const filter = repo === 'all' ? '' : `repo=eq.${encodeURIComponent(repo)}&`
+    const rows = await this.call<DbLearning[]>(`learnings?${filter}order=created_at.asc`)
     return rows.map(fromDbLearning)
   }
 
-  async addLearning(l: Learning): Promise<void> {
+  async addLearning(l: Learning, replace = false): Promise<void> {
     // Re-uploading a queued learning is harmless: the id is the primary key.
-    await this.call('learnings?on_conflict=id', 'POST', toDbLearning(l), 'resolution=ignore-duplicates')
+    await this.call('learnings?on_conflict=id', 'POST', toDbLearning(l), replace ? 'resolution=merge-duplicates' : 'resolution=ignore-duplicates')
   }
 
   async upsertPresence(rows: Presence[]): Promise<void> {

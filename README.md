@@ -139,6 +139,7 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 - **Team presence** by repo, matched on the `origin` URL (SSH and HTTPS count as the same repo).
 - **Overview** (`⌘0` / `Ctrl+0`): sessions waiting for you, longest first; changes to review per session, sized in lines; who is on which project across your teams, people and remote agents, with overlaps flagged; the latest lessons.
 - **MCP endpoint** on every team server: remote agents do what a person in AgentDeck does.
+- **Lesson backups**: export every lesson from every team as one Markdown file that people and AI agents read as is, or schedule daily or weekly backups into a folder (keeps the newest 30). Import asks you about every lesson that changed since the backup: keep current, use the backup's, or keep both.
 - **Desktop notifications**: a session needs you or finished, a teammate or remote agent starts on a project you are working on, a new team lesson. Click one to jump there; each kind can be turned off.
 - **Menu bar / tray icon**: how many sessions wait for you, one click to any of them; closing the window keeps agents running.
 - **Open at login**, quietly into the menu bar or tray (macOS and Windows login items, a Linux autostart entry).

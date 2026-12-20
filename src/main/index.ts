@@ -1,9 +1,12 @@
 import { join } from 'node:path'
+import { writeFileSync } from 'node:fs'
 import { BrowserWindow, Notification, app, clipboard, dialog, ipcMain, shell, nativeTheme } from 'electron'
 import type { AppCommand, LoginSupport, Session, Settings } from '../shared/types'
 import { ZOOM, linuxAutostart, loadSettings, sanitize, saveSettings } from './settings'
 import { AppTray } from './tray'
 import { installMenu } from './menu'
+import { BackupScheduler, apply as applyImport, collect, count, preview, review, stamp } from './backup'
+import { writeBackup } from '../shared/lessons'
 import { NOTE_SETTING, TeamWatch, sessionNote, type Note } from './notify'
 import { agentAvailability } from './agents'
 import { listBranches } from './git'
@@ -171,10 +174,51 @@ async function watchTeam(): Promise<void> {
 }
 setInterval(() => void watchTeam(), 30_000)
 
+// Lessons backups: export / import on demand, and on a schedule when turned on in Settings.
+// A separate instance (AGENTDECK_HOME: tests, demos) keeps its backups inside its own home, never in Documents.
+const backups = new BackupScheduler(
+  teams,
+  join(HOME, 'backup.json'),
+  process.env.AGENTDECK_HOME ? join(HOME, 'backups') : join(app.getPath('documents'), 'AgentDeck backups')
+)
+setInterval(() => void backups.tick(settings), 60 * 60 * 1000)
+const parent = () => (win && !win.isDestroyed() ? win : undefined)
+ipcMain.handle('lessons:export', async () => {
+  const opts = { title: 'Export lessons', defaultPath: `agentdeck-lessons-${stamp()}.md`, filters: [{ name: 'Markdown', extensions: ['md'] }] }
+  const res = await (parent() ? dialog.showSaveDialog(parent()!, opts) : dialog.showSaveDialog(opts))
+  if (res.canceled || !res.filePath) return null
+  const b = await collect(teams)
+  writeFileSync(res.filePath, writeBackup(b))
+  return { file: res.filePath, lessons: count(b) }
+})
+ipcMain.handle('lessons:open', async () => {
+  // Tests and demos (their own AGENTDECK_HOME) can name the file instead of clicking through a dialog.
+  if (process.env.AGENTDECK_HOME && process.env.AGENTDECK_IMPORT_FILE) return preview(process.env.AGENTDECK_IMPORT_FILE)
+  const opts = { title: 'Import lessons', properties: ['openFile' as const], filters: [{ name: 'AgentDeck lessons backup', extensions: ['md', 'markdown', 'txt'] }] }
+  const res = await (parent() ? dialog.showOpenDialog(parent()!, opts) : dialog.showOpenDialog(opts))
+  return res.canceled || !res.filePaths[0] ? null : preview(res.filePaths[0])
+})
+ipcMain.handle('lessons:review', (_e, file: string, mapping: Record<string, string>) => review(teams, String(file), mapping ?? {}))
+ipcMain.handle('lessons:apply', async (_e, file: string, mapping: Record<string, string>, choices: Record<string, 'keep' | 'replace' | 'both'>) => {
+  const r = await applyImport(teams, String(file), mapping ?? {}, choices ?? {})
+  await sessions.refreshAllLearnings().catch(() => undefined)
+  return r
+})
+ipcMain.handle('backup:status', () => backups.current(settings))
+ipcMain.handle('backup:now', () => backups.run(settings))
+ipcMain.handle('backup:dir', async () => {
+  const opts = { title: 'Folder for lesson backups', properties: ['openDirectory' as const, 'createDirectory' as const] }
+  const res = await (parent() ? dialog.showOpenDialog(parent()!, opts) : dialog.showOpenDialog(opts))
+  if (res.canceled || !res.filePaths[0]) return null
+  updateSettings({ backupDir: res.filePaths[0] })
+  return res.filePaths[0]
+})
+
 ipcMain.handle('clipboard:write', (_e, text: string) => clipboard.writeText(String(text).slice(0, 100_000)))
 ipcMain.handle('settings:get', () => ({ settings, login: loginSupport() }))
 function updateSettings(patch: Partial<Settings>): Settings {
   const next = sanitize({ ...settings, ...patch })
+  if (patch.backupSchedule && patch.backupSchedule !== 'off') setTimeout(() => void backups.tick(settings), 0)
   const prev = settings
   settings = next
   apply(prev, next)
@@ -234,6 +278,7 @@ app.whenReady().then(() => {
   apply(null, settings)
   installMenu(command, (next) => updateSettings({ textSize: next(settings.textSize) }))
   void watchTeam() // baseline: only what happens from now on is news
+  void backups.tick(settings)
   createWindow()
   app.on('activate', () => showWindow())
 })

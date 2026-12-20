@@ -9,8 +9,10 @@ export interface TeamBackend {
   readonly kind: BackendKind
   /** Throws with a readable reason when the backend cannot be reached or rejects the credentials. */
   check(): Promise<void>
-  listLearnings(repo: string): Promise<Learning[]>
-  addLearning(learning: Learning): Promise<void>
+  /** 'all': every lesson in the team, on any project. */
+  listLearnings(repo: string | 'all'): Promise<Learning[]>
+  /** replace: overwrite a lesson with the same id (restoring a backup); otherwise an existing id is left alone. */
+  addLearning(learning: Learning, replace?: boolean): Promise<void>
   upsertPresence(rows: Presence[]): Promise<void>
   removePresence(ids: string[]): Promise<void>
   /** repos 'all': every live session in the team, on any project. */

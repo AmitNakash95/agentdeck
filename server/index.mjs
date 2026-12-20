@@ -27,8 +27,8 @@ const AGENTS = new Set(['claude', 'codex', 'gemini', 'shell', 'mcp'])
 const STATUSES = new Set(['running', 'waiting', 'exited'])
 const MAX_BODY = 1_000_000
 
-function admin(who) {
-  if (who.role !== 'admin') throw new HttpError(403, 'only the team admin can manage members')
+function admin(who, what = 'manage members') {
+  if (who.role !== 'admin') throw new HttpError(403, `only the team admin can ${what}`)
 }
 
 class HttpError extends Error {
@@ -128,16 +128,24 @@ const routes = {
   },
 
   'GET /v1/learnings': async (_req, url) => {
+    // all=1: every lesson in the team, for backups.
+    if (url.searchParams.get('all') === '1') {
+      const { rows } = await pool.query('select * from learnings order by created_at limit 100000')
+      return rows.map(learningRow)
+    }
     const repo = str(url.searchParams.get('repo'), 'repo')
     const { rows } = await pool.query('select * from learnings where repo = $1 order by created_at limit 2000', [repo])
     return rows.map(learningRow)
   },
 
-  'POST /v1/learnings': async (req) => {
+  'POST /v1/learnings': async (req, _url, who) => {
     const l = await body(req)
+    // Overwriting a lesson (restoring a backup over a changed one) is the admin's call; adding is everyone's.
+    if (l.replace === true) admin(who, 'overwrite lessons')
     await pool.query(
       `insert into learnings (id, repo, text, author, session, agent, created_at)
-       values ($1, $2, $3, $4, $5, $6, $7) on conflict (id) do nothing`,
+       values ($1, $2, $3, $4, $5, $6, $7)
+       on conflict (id) do ${l.replace === true ? 'update set repo = excluded.repo, text = excluded.text, author = excluded.author, session = excluded.session, agent = excluded.agent, created_at = excluded.created_at' : 'nothing'}`,
       [
         str(l.id, 'id', 64),
         str(l.repo, 'repo'),

@@ -120,6 +120,17 @@ if (process.env.SKIP_DOCKER) {
       const repo = `github.com/acme/invite-${Date.now()}`
       await dana.addLearning({ repo, text: 'from Dana', session: 's', agent: 'claude' })
       check((await admin.learnings(repo)).some((l) => l.author === 'Dana'), "invites: Dana's lessons reach the team")
+      // Backups: list every lesson; only the admin may overwrite one on restore.
+      const all = await admin.allLearnings()
+      const danas = all.find((l) => l.repo === repo && l.author === 'Dana')!
+      check(!!danas, 'backup: the admin lists every lesson in the team')
+      const edited = { ...danas, text: 'Restored from a backup' }
+      const memberReplace = await dana.restore([edited], true).then(() => '', (e: Error) => e.message)
+      check(/403|admin/.test(memberReplace) && !(await dana.canReplace()), 'backup: a member cannot overwrite a lesson')
+      await admin.restore([edited], true)
+      check((await admin.learnings(repo)).find((l) => l.id === danas.id)?.text === 'Restored from a backup' && (await admin.canReplace()), 'backup: the admin can')
+      await dana.restore([{ ...danas, text: 'ignored' }], false)
+      check((await admin.learnings(repo)).find((l) => l.id === danas.id)?.text === 'Restored from a backup', 'backup: adding never overwrites')
       const denied = await dana.invite('Eve').then(() => '', (e: Error) => e.message)
       check(/403|admin/.test(denied), 'invites: a member cannot invite others')
       const m = (await admin.members()).find((x) => x.name === 'Dana')!

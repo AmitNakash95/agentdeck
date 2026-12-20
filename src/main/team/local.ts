@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, readFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Learning, Presence } from '../../shared/types'
 import type { TeamBackend } from './backend'
@@ -18,8 +18,16 @@ export class LocalBackend implements TeamBackend {
   async check(): Promise<void> {}
 
   async listLearnings(repo: string): Promise<Learning[]> {
+    if (repo === 'all') {
+      const files = readdirSync(this.dir).filter((f) => f.endsWith('.jsonl'))
+      return files.flatMap((f) => this.read(f))
+    }
+    return this.read(fileName(repo))
+  }
+
+  private read(file: string): Learning[] {
     try {
-      return readFileSync(join(this.dir, fileName(repo)), 'utf8')
+      return readFileSync(join(this.dir, file), 'utf8')
         .split('\n')
         .filter(Boolean)
         .map((l) => JSON.parse(l) as Learning)
@@ -28,7 +36,15 @@ export class LocalBackend implements TeamBackend {
     }
   }
 
-  async addLearning(learning: Learning): Promise<void> {
+  async addLearning(learning: Learning, replace = false): Promise<void> {
+    const file = fileName(learning.repo)
+    const rows = this.read(file)
+    if (rows.some((l) => l.id === learning.id)) {
+      if (!replace) return
+      const next = rows.map((l) => (l.id === learning.id ? learning : l))
+      writeFileSync(join(this.dir, file), next.map((l) => JSON.stringify(l) + '\n').join(''))
+      return
+    }
     appendFileSync(join(this.dir, fileName(learning.repo)), JSON.stringify(learning) + '\n')
   }
 
