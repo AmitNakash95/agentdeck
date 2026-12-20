@@ -139,6 +139,13 @@ describe('a team server that goes offline', () => {
     expect(off.reason).toMatch(/could not be reached/)
   })
 
+  it('does not mistake a port number containing 400 for an old server', async () => {
+    const t = member()
+    const orig = (t as unknown as { backend: { listLearnings: () => Promise<never> } }).backend
+    orig.listLearnings = () => Promise.reject(new Error('Cannot reach 192.168.1.5:40012: connect ECONNREFUSED'))
+    expect((await t.snapshot()).reason).toMatch(/could not be reached/)
+  })
+
   it('does not throw when publishing or reading presence offline', async () => {
     const t = member()
     up = false

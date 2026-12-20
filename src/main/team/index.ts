@@ -306,7 +306,7 @@ export class Team {
       remote = await this.attempt(() => this.backend.listLearnings('all'))
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e)
-      reason = /400|invalid repo/.test(why)
+      reason = /answered 400\b|invalid repo/.test(why)
         ? 'the team server is too old to list every lesson; update it (re-run its setup or deploy script) for complete backups'
         : `the team could not be reached (${why.slice(0, 160)})`
       remote = existsSync(this.cacheDir)
