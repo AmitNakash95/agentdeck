@@ -1,12 +1,12 @@
 import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync, realpathSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { basename, delimiter, join } from 'node:path'
 import { EventEmitter } from 'node:events'
 import * as pty from 'node-pty'
 import { AGENTS, type Insights, type NewSessionInput, type Session } from '../shared/types'
 import * as g from './git'
 import { INSTALL_HINT, resolveAgent } from './agents'
-import { CONTEXT, WORKTREES, loadSessions, saveSessions } from './store'
+import { CONTEXT, WORKTREES, contextSlug, loadSessions, saveSessions } from './store'
 import { Team } from './team'
 import { linkDir, shellArgs, unlinkDir, userShell } from './platform'
 import type { Teams } from './team/registry'
@@ -29,7 +29,7 @@ function slug(text: string): string {
 /** Shared, per-repo context that every session sees as .agentdeck/ in its worktree. */
 /** One context folder per team and repo, so two teams on the same repo keep their lessons apart. */
 function contextDir(teamId: string, repoKey: string): string {
-  const dir = join(CONTEXT, teamId, repoKey.replace(/[^a-zA-Z0-9]+/g, '-'))
+  const dir = join(CONTEXT, teamId, contextSlug(repoKey))
   mkdirSync(dir, { recursive: true })
   return dir
 }
@@ -45,6 +45,9 @@ export class SessionManager extends EventEmitter {
   private notes = new Map<string, string>()
   private timer = setInterval(() => this.tick(), 1000)
   private teamTimer = setInterval(() => void this.syncTeam(), 15_000)
+
+  /** Called when a repo's context folder is linked into a new worktree (to deliver its tools). */
+  onContext?: (repoKey: string) => void
 
   constructor(readonly teams: Teams) {
     super()
@@ -140,6 +143,7 @@ export class SessionManager extends EventEmitter {
     this.teams.assign(key, teamId)
     await g.excludeInRepo(repo, '.agentdeck')
     linkDir(contextDir(teamId, key), join(worktree, '.agentdeck'))
+    this.onContext?.(key)
     await this.refreshLearnings(teamId, key)
 
     const session: Session = {
@@ -190,7 +194,9 @@ export class SessionManager extends EventEmitter {
         TERM: 'xterm-256color',
         COLORTERM: 'truecolor',
         AGENTDECK_SESSION: session.id,
-        AGENTDECK_CONTEXT: join(session.worktree, '.agentdeck')
+        AGENTDECK_CONTEXT: join(session.worktree, '.agentdeck'),
+        // The project's accepted tools (see .agentdeck/TOOLS.md).
+        PATH: `${join(session.worktree, '.agentdeck', 'bin')}${delimiter}${process.env.PATH ?? ''}`
       } as Record<string, string>
     })
     const live: Live = { proc, backlog: '', lastOutput: Date.now(), cols: 120, rows: 32 }

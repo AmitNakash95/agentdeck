@@ -423,3 +423,34 @@ html[data-platform='win32'] body { font-family: 'Segoe UI Variable', 'Segoe UI',
 /* The brand mark follows the theme */
 :root[data-theme='light'] .for-dark,
 :root:not([data-theme='light']) .for-light { display: none; }
+
+/* Tools */
+button.ghost { background: transparent; border-color: var(--line); }
+button.ghost:hover { background: rgba(var(--ink), 0.05); }
+.tools .dash-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; }
+.tools .dash-head p { max-width: 62ch; }
+.tools-scan { display: flex; align-items: center; gap: 12px; flex-shrink: 0; font-size: 12px; }
+.tools-list { display: flex; flex-direction: column; gap: 14px; margin-bottom: 16px; max-width: 860px; }
+.tools-empty { padding: 18px 20px; }
+.tools-empty p { margin: 6px 0 0; max-width: 70ch; }
+.tools-foot { font-size: 12px; max-width: 860px; }
+.suggestion h2 { font-size: 15px; line-height: 1.35; margin: 4px 0 2px; }
+.suggestion h2 code, .suggestion .muted code { font-size: 0.92em; }
+.sg-top { display: flex; align-items: center; gap: 10px; font-size: 12px; }
+.sg-kind { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.sg-kind.risky { color: var(--t-amber); background: color-mix(in srgb, var(--t-amber) 14%, transparent); }
+.sg-save { margin-inline-start: auto; color: var(--t-green); font-weight: 560; }
+.sg-body { padding: 0 16px 14px; display: flex; flex-direction: column; gap: 8px; }
+.sg-body details summary { cursor: pointer; font-size: 12.5px; color: var(--muted); }
+.sg-evidence { list-style: none; padding: 0; margin: 8px 0 0; display: flex; flex-direction: column; gap: 8px; }
+.sg-evidence pre, .sg-draft { font: 12px/1.5 ui-monospace, 'SF Mono', Menlo, Consolas, monospace; }
+.sg-evidence pre { margin: 4px 0 0; padding: 8px 10px; border-radius: 8px; background: rgba(var(--ink), 0.04); white-space: pre-wrap; word-break: break-all; }
+.sg-name { display: flex; align-items: center; gap: 4px; }
+.sg-name input { max-width: 260px; font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; }
+.sg-draft { width: 100%; resize: vertical; }
+.sg-what { font-size: 12px; margin: 0; }
+.suggestion .row.end { margin-top: 0; gap: 8px; }
+.row-item.static:hover { background: transparent; }
+.tools-line { display: flex; align-items: center; gap: 10px; width: 100%; max-width: 860px; margin: -8px 0 18px; padding: 10px 14px; text-align: start; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.tools-line .chev { margin-inline-start: auto; }
+.dot.ideas { background: var(--accent); }

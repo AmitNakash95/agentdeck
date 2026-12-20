@@ -149,6 +149,10 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 - **MCP endpoint** on every team server: remote agents do what a person in AgentDeck does.
 - **Your own hardware**: put the team server on a remote computer you reach over SSH. AgentDeck installs it there, keeps it closed to the network, and connects through an encrypted tunnel that reopens after sleep or a network change.
 
+**Team tools**
+- AgentDeck reads the sessions it started (Claude Code and Codex, on your computer only) and spots work agents keep repeating: the same steps in a row, the same long output read again, a command that fails until the same fix, the same files read first, a command you stopped. Each idea comes with the evidence and a ready script or note.
+- **Use it** puts the script in the project's `.agentdeck/bin` and a line in `.agentdeck/TOOLS.md`, which agents read first. No model, no upload; at most two ideas per project at a time. Sharing them with the team, with an admin's approval, is next.
+
 **Your data**
 - **Lesson backups**: export every lesson from every team as one Markdown file that people and AI agents can read as is. Or schedule daily or weekly backups into a folder; the newest 30 are kept. A backup that misses a team (offline, older server) says so, and is retried.
 - **Import** asks about each lesson that changed since the backup: keep current, use the backup's, or keep both. AgentDeck keeps a private snapshot before anything that would lose history.
@@ -193,6 +197,7 @@ npm run dist           # unsigned, unpacked app for this OS in dist/
 | Teams registry, storage backends, invites, outbox, presence, SSH tunnel | `src/main/team/` |
 | Lesson backups (format, export, import, schedule) | `src/shared/lessons.ts`, `src/main/backup.ts` |
 | Desktop notifications | `src/main/notify.ts` |
+| Team tools: transcript reader, detectors, delivery | `src/main/tools/` |
 | OS differences (shells, links, lookups) | `src/main/platform.ts` |
 | Team server (Node + Postgres) and its MCP endpoint | `server/index.mjs`, `server/mcp.mjs` |
 | Supabase schema | `supabase/schema.sql` |
@@ -201,7 +206,7 @@ npm run dist           # unsigned, unpacked app for this OS in dist/
 
 ### Next up
 
-Team tools: AgentDeck spots work agents keep repeating and offers it as a shared, deterministic script or rule ([design](docs/design/team-tools.md)) · open a PR from a session · search across sessions · split view · signed releases.
+Sharing team tools with an admin's approval and each teammate's trust ([design](docs/design/team-tools.md)) · open a PR from a session · search across sessions · split view · signed releases.
 
 ## Contributing
 

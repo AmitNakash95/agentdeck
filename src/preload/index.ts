@@ -48,6 +48,11 @@ const api: Api = {
   copy: (text) => ipcRenderer.invoke('clipboard:write', text),
   settings: () => ipcRenderer.invoke('settings:get'),
   setSettings: (patch) => ipcRenderer.invoke('settings:set', patch),
+  tools: () => ipcRenderer.invoke('tools:list'),
+  scanTools: () => ipcRenderer.invoke('tools:scan'),
+  acceptTool: (id, draft) => ipcRenderer.invoke('tools:accept', id, draft),
+  dismissTool: (id) => ipcRenderer.invoke('tools:dismiss', id),
+  removeTool: (id) => ipcRenderer.invoke('tools:remove', id),
   setupRemoteServer: (target, teamName, user) => ipcRenderer.invoke('team:setupRemote', target, teamName, user),
   onSetupProgress: (cb) => {
     const fn = (_e: unknown, line: string) => cb(line)

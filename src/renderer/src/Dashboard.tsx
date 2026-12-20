@@ -9,17 +9,20 @@ export function Dashboard({
   sessions,
   teammates,
   teams,
-  onOpen
+  onOpen,
+  onTools
 }: {
   sessions: Session[]
   teammates: Presence[]
   teams: TeamsView | null
   onOpen: (id: string) => void
+  onTools?: () => void
 }) {
   const [insights, setInsights] = useState<Insights | null>(null)
   const [now, setNow] = useState(Date.now())
+  const [ideas, setIdeas] = useState(0)
   useEffect(() => {
-    const load = () => void window.api.insights().then(setInsights)
+    const load = () => (void window.api.insights().then(setInsights), void window.api.tools().then((v) => setIdeas(v.suggestions.length)))
     load()
     const t = setInterval(() => (load(), setNow(Date.now())), 10_000)
     return () => clearInterval(t)
@@ -48,6 +51,14 @@ export function Dashboard({
           </p>
         </div>
       </header>
+
+      {ideas > 0 && onTools && (
+        <button className="tools-line" onClick={onTools}>
+          <span className="dot ideas" aria-hidden="true" />
+          {ideas === 1 ? 'One idea' : `${ideas} ideas`} from work your agents keep repeating
+          <span className="chev">›</span>
+        </button>
+      )}
 
       <section className="tiles">
         <Tile tone="amber" value={waiting.length} label="Waiting for you" hint={waiting[0] ? `longest ${ago(waiting[0].statusSince, now)}` : 'nothing blocked'} />

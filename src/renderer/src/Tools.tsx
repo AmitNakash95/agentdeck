@@ -1,0 +1,209 @@
+import { useEffect, useState } from 'react'
+import { AGENTS, type ToolDraft, type ToolsView, type ToolSuggestion } from '../../shared/types'
+
+/** `code` spans in suggestion text. */
+export function Ticks({ text }: { text: string }) {
+  return (
+    <>
+      {text.split('`').map((part, i) => (i % 2 ? <code key={i}>{part}</code> : <span key={i}>{part}</span>))}
+    </>
+  )
+}
+
+const PATTERN: Record<ToolSuggestion['pattern'], string> = {
+  sequence: 'Repeated steps',
+  heavy: 'Long output',
+  fixloop: 'Fix loop',
+  orientation: 'Same first reads',
+  risky: 'Guard'
+}
+
+function saving(s: ToolSuggestion): string {
+  if (s.pattern === 'risky') return 'Safety'
+  const parts = []
+  if (s.saving.tokens >= 1000) parts.push(`about ${Math.round(s.saving.tokens / 100) / 10}k tokens`)
+  else if (s.saving.tokens > 0) parts.push(`about ${s.saving.tokens} tokens`)
+  if (s.saving.minutes >= 1) parts.push(`${Math.round(s.saving.minutes)} min`)
+  return parts.length ? `${parts.join(' · ')} so far` : ''
+}
+
+const ago = (t?: number) => {
+  if (!t) return 'not yet'
+  const m = Math.round((Date.now() - t) / 60000)
+  return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`
+}
+
+export function ToolsPanel() {
+  const [view, setView] = useState<ToolsView | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    void window.api.tools().then((v) => (v.scannedAt ? setView(v) : scan()))
+    const t = setInterval(() => void window.api.tools().then(setView), 30_000)
+    return () => clearInterval(t)
+  }, [])
+  const scan = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      setView(await window.api.scanTools())
+    } catch (e) {
+      setError(String((e as Error).message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const act = async (p: Promise<ToolsView>) => {
+    setError('')
+    try {
+      setView(await p)
+    } catch (e) {
+      setError(String((e as Error).message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))
+    }
+  }
+
+  return (
+    <div className="dash tools">
+      <header className="dash-head">
+        <div>
+          <h1>Tools</h1>
+          <p className="muted">
+            Ideas from work your agents keep repeating, found in the sessions AgentDeck started (Claude Code and Codex). Read on this
+            computer; nothing is uploaded.
+          </p>
+        </div>
+        <div className="tools-scan">
+          <span className="muted">
+            {view ? `${view.sessionsRead} session${view.sessionsRead === 1 ? '' : 's'} read · ${ago(view.scannedAt)}` : 'Reading…'}
+          </span>
+          <button onClick={() => void scan()} disabled={busy}>
+            {busy ? 'Looking…' : 'Look again'}
+          </button>
+        </div>
+      </header>
+      {error && <div className="error">{error}</div>}
+
+      <section className="tools-list" aria-label="Suggestions">
+        {view && view.suggestions.length === 0 && (
+          <div className="panel tools-empty">
+            <strong>No ideas right now</strong>
+            <p className="muted">
+              A suggestion appears when agents do the same steps in at least three sessions on a project, keep reading the same long output,
+              fail and fix a command the same way, or try something you stopped. At most two per project at a time.
+            </p>
+          </div>
+        )}
+        {view?.suggestions.map((s) => (
+          <Suggestion key={s.id} s={s} onAccept={(d) => act(window.api.acceptTool(s.id, d))} onDismiss={() => act(window.api.dismissTool(s.id))} />
+        ))}
+      </section>
+
+      {view && view.accepted.length > 0 && (
+        <section className="panel" aria-labelledby="tools-on">
+          <header>
+            <h2 id="tools-on">In use</h2>
+            <span className="muted">
+              Your sessions on each project get these in <code>.agentdeck/</code>: commands in <code>bin/</code>, and{' '}
+              <code>TOOLS.md</code> telling agents about them.
+            </span>
+          </header>
+          <div className="panel-body">
+            {view.accepted.map((t) => (
+              <div key={t.id} className="row-item static">
+                <span className="row-main">
+                  <strong>{t.type === 'command' ? <code>.agentdeck/bin/{t.name}</code> : t.description}</strong>
+                  <span className="muted">
+                    {t.repoName} · {PATTERN[t.pattern]}
+                  </span>
+                </span>
+                <button className="ghost" onClick={() => void act(window.api.removeTool(t.id))}>
+                  Remove
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+      <p className="muted tools-foot">
+        Shared team tools, with an admin's approval and each teammate's own trust, are next. For now a tool you accept is on for your
+        sessions only.
+      </p>
+    </div>
+  )
+}
+
+function Suggestion({ s, onAccept, onDismiss }: { s: ToolSuggestion; onAccept: (d: ToolDraft) => Promise<void>; onDismiss: () => void }) {
+  const [name, setName] = useState(s.draft.name)
+  const [content, setContent] = useState(s.draft.content)
+  const [open, setOpen] = useState(false)
+  const command = s.draft.type === 'command'
+  return (
+    <article className="panel suggestion" aria-labelledby={`sg-${s.id}`}>
+      <header>
+        <div className="sg-top">
+          <span className={`sg-kind ${s.pattern}`}>{PATTERN[s.pattern]}</span>
+          <span className="muted">{s.repoName}</span>
+          <span className="sg-save">{saving(s)}</span>
+        </div>
+        <h2 id={`sg-${s.id}`}>
+          <Ticks text={s.title} />
+        </h2>
+        <span className="muted">
+          <Ticks text={s.why} />
+        </span>
+      </header>
+      <div className="sg-body">
+        <details>
+          <summary>
+            Seen in {s.sessions} session{s.sessions === 1 ? '' : 's'}
+          </summary>
+          <ul className="sg-evidence">
+            {s.evidence.map((e) => (
+              <li key={e.sessionId}>
+                <span className="muted">
+                  {e.title} · {AGENTS[e.agent].label} · {e.at ? new Date(e.at).toLocaleDateString() : ''}
+                </span>
+                <pre>{e.steps.join('\n')}</pre>
+              </li>
+            ))}
+          </ul>
+        </details>
+        {command ? (
+          <>
+            <label htmlFor={`sg-name-${s.id}`}>Command</label>
+            <div className="sg-name">
+              <code>.agentdeck/bin/</code>
+              <input id={`sg-name-${s.id}`} value={name} onChange={(e) => setName(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-'))} />
+            </div>
+          </>
+        ) : null}
+        <button className="link" onClick={() => setOpen(!open)} aria-expanded={open}>
+          {open ? 'Hide' : command ? 'Review the script' : 'Review the note'}
+        </button>
+        {open && (
+          <textarea
+            className="sg-draft"
+            value={content}
+            onChange={(e) => setContent(e.target.value)}
+            rows={Math.min(16, content.split('\n').length + 1)}
+            spellCheck={false}
+            aria-label={command ? 'Script' : 'Note for agents'}
+          />
+        )}
+        <p className="muted sg-what">
+          {command
+            ? 'Use it: agents on this project see it in .agentdeck/TOOLS.md and can run it. Nothing runs on its own.'
+            : 'Use it: this note goes into .agentdeck/TOOLS.md, which agents on this project read first.'}
+        </p>
+        <div className="row end">
+          <button className="ghost" onClick={onDismiss}>
+            Not useful
+          </button>
+          <button className="primary" onClick={() => void onAccept({ ...s.draft, name, content })}>
+            Use it
+          </button>
+        </div>
+      </div>
+    </article>
+  )
+}

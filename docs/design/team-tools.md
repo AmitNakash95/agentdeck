@@ -1,6 +1,6 @@
 # Design: team tools (repeated agent work → shared, deterministic tools)
 
-Status: proposal · 2026-12-20
+Status: phase 1 shipped (detection, suggestions, local delivery) · 2026-12-20
 
 ## Problem
 
@@ -142,9 +142,22 @@ A shared command runs code on teammates' machines. That is a supply-chain path, 
 Phase 1 is a contained change: a `src/main/insights/` module (reader + detectors, pure and unit-tested against
 recorded transcripts) and one panel.
 
-## Open questions
+## Decisions
 
-1. **Approval:** is admin-only approval right for every team, or should "two members approve" be an option from the start?
-2. **Gemini CLI:** its session logs are thin. Is PTY-only detection good enough there, or should Gemini start with rules only?
-3. **Scope:** should commands be per project only, or can they apply team-wide (`*`) for things like a shared lint or deploy step?
-4. **Where suggestions appear:** a Tools panel plus one Overview line, or also as a notification (off by default)?
+1. **Approval:** admin-only approval for shared rules and commands. A "two members approve" option can come later.
+2. **Gemini CLI:** rules only for now. Its logs are too thin to detect repeats; detection reads Claude Code and Codex.
+3. **Scope:** per project. Team-wide (`*`) tools are allowed, and only an admin can mark a tool team-wide.
+4. **Where suggestions appear:** a Tools panel and one line in the Overview. A desktop notification exists and is off
+   by default (Settings → Notifications → Tool ideas).
+
+## What phase 1 ships
+
+- `src/main/tools/`: the transcript reader (Claude Code, Codex), command templates (chains split, output filters
+  ignored, reading-only and one-off commands left out of sequences), the five detectors and the `ToolFinder`.
+- Suggestions only above a saving threshold (3k tokens or 3 minutes, guards always), at most two per project at a
+  time. Archived sessions keep counting: the finder remembers the sessions it has seen.
+- Accepting a suggestion is local (step 4 of section 4): a command goes to `.agentdeck/bin/<name>`, notes and the
+  `condense` helper to `.agentdeck/TOOLS.md` and `bin/`, and every session on that project sees them. Claude Code is
+  told to read `TOOLS.md`; `.agentdeck/bin` is on every session's `PATH`.
+- Tried on 94 real Claude Code sessions: two suggestions, both real habits (`make lint` → `make test-unit`, 12 times in
+  5 sessions). Restraint holds.

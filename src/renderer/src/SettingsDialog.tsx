@@ -85,6 +85,12 @@ export function SettingsDialog({ settings, onClose }: { settings: Settings; onCl
                 checked={settings.notifyLessons}
                 onChange={(v) => set({ notifyLessons: v })}
               />
+              <Toggle
+                label="Tool ideas"
+                hint="AgentDeck spots work your agents keep repeating and suggests a tool for it (see Tools)."
+                checked={settings.notifyTools}
+                onChange={(v) => set({ notifyTools: v })}
+              />
             </section>
 
             <LessonsSection settings={settings} set={set} onImport={setImporting} />

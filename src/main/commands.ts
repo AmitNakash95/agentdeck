@@ -23,7 +23,8 @@ export function hasClaudeConversation(cwd: string): boolean {
 export function agentCommand(agent: AgentId, bin: string, resume: boolean, cwd: string): string {
   const base = invoke(bin)
   if (agent === 'claude') {
-    const hint = 'Lessons from earlier sessions on this repo are in .agentdeck/LEARNINGS.md. Read it before you start.'
+    const hint =
+      'Lessons from earlier sessions on this repo are in .agentdeck/LEARNINGS.md, and tools made for it (if any) in .agentdeck/TOOLS.md. Read them before you start.'
     const cont = resume && hasClaudeConversation(cwd) ? ' --continue' : ''
     return `${base}${cont} --append-system-prompt ${JSON.stringify(hint)}`
   }

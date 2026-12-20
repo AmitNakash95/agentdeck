@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AGENTS, type AgentId, type DiffResult, type Presence, type Session, type Settings, type TeamsView } from '../../shared/types'
 import { disposeTerminal, getTerminal, setTerminalTheme } from './terminals'
 import { Dashboard } from './Dashboard'
+import { ToolsPanel } from './Tools'
 import { TeamDialog } from './TeamDialog'
 import { SettingsDialog } from './SettingsDialog'
 import mark from '../../../assets/brand/mark.svg'
@@ -34,6 +35,8 @@ interface TeamGroup {
 }
 
 /** Team › project › sessions, with teammates' live sessions under the project they are working on. */
+type View = 'sessions' | 'overview' | 'tools'
+
 function buildTree(view: TeamsView | null, sessions: Session[], teammates: Presence[]): TeamGroup[] {
   const teams = view?.teams ?? [{ id: 'personal', name: 'Personal', ok: true }]
   const known = new Set(teams.map((t) => t.id))
@@ -73,13 +76,17 @@ export function App() {
         if (c.type === 'open-session') openSession(c.id)
         else if (c.type === 'new-session') setShowNew(true)
         else if (c.type === 'overview') setView('overview')
+        else if (c.type === 'tools') setView('tools')
         else if (c.type === 'sessions') setView('sessions')
         else if (c.type === 'settings') setShowSettings(true)
       }),
     []
   )
-  const [view, setViewState] = useState<'sessions' | 'overview'>(() => (localStorage.getItem('agentdeck.view') === 'overview' ? 'overview' : 'sessions'))
-  const setView = (v: 'sessions' | 'overview') => {
+  const [view, setViewState] = useState<View>(() => {
+    const v = localStorage.getItem('agentdeck.view')
+    return v === 'overview' || v === 'tools' ? v : 'sessions'
+  })
+  const setView = (v: View) => {
     localStorage.setItem('agentdeck.view', v)
     setViewState(v)
   }
@@ -159,6 +166,9 @@ export function App() {
           </button>
           <button role="tab" aria-selected={view === 'overview'} className={view === 'overview' ? 'on' : ''} onClick={() => setView('overview')} title={`Overview (${MOD}0)`}>
             Overview
+          </button>
+          <button role="tab" aria-selected={view === 'tools'} className={view === 'tools' ? 'on' : ''} onClick={() => setView('tools')}>
+            Tools
           </button>
         </div>
         <nav className="tree">
@@ -258,7 +268,9 @@ export function App() {
       </aside>
       <main className="main">
         {view === 'overview' ? (
-          <Dashboard sessions={sessions} teammates={teammates} teams={teams} onOpen={openSession} />
+          <Dashboard sessions={sessions} teammates={teammates} teams={teams} onOpen={openSession} onTools={() => setView('tools')} />
+        ) : view === 'tools' ? (
+          <ToolsPanel />
         ) : active ? (
           <SessionView
             key={active.id}

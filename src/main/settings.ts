@@ -37,6 +37,7 @@ export function sanitize(raw: unknown): Settings {
     notifyDone: bool(r.notifyDone, d.notifyDone),
     notifyTeam: bool(r.notifyTeam, d.notifyTeam),
     notifyLessons: bool(r.notifyLessons, d.notifyLessons),
+    notifyTools: bool(r.notifyTools, d.notifyTools),
     backupSchedule: pick(r.backupSchedule, ['off', 'daily', 'weekly'] as const, d.backupSchedule),
     backupDir: typeof r.backupDir === 'string' ? r.backupDir.slice(0, 1024) : d.backupDir,
     backupKeep: typeof r.backupKeep === 'number' && Number.isInteger(r.backupKeep) && r.backupKeep >= 1 && r.backupKeep <= 1000 ? r.backupKeep : d.backupKeep

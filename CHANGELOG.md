@@ -15,6 +15,8 @@ First public release.
   lessons, list projects and sessions, and (admins) manage members.
 - Settings: open at login, menu bar / tray icon with waiting sessions, light / dark / system theme, text size,
   reduced motion, increased contrast, always-visible focus rings.
+- Tools: ideas from work your agents keep repeating (same steps, long output, fix loops, first reads, stopped
+  commands), with evidence and a ready script or note; Use it delivers it to the project's `.agentdeck/`.
 - Team server on your remote computer: installed over SSH, reachable only through an encrypted tunnel; teammates
   with their own SSH login join with an invite.
 - Lesson backups: export to a Markdown file AI agents can read directly, scheduled daily / weekly backups, and

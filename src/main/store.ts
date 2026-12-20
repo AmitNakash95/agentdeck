@@ -21,6 +21,11 @@ if (process.platform !== 'win32') {
 mkdirSync(WORKTREES, { recursive: true })
 mkdirSync(CONTEXT, { recursive: true })
 
+/** The folder name of a repo's context, from its key. */
+export function contextSlug(repoKey: string): string {
+  return repoKey.replace(/[^a-zA-Z0-9]+/g, '-')
+}
+
 export function loadSessions(): Session[] {
   try {
     const data = JSON.parse(readFileSync(STATE, 'utf8')) as { sessions: Session[] }

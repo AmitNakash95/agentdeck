@@ -48,6 +48,51 @@ export interface Insights {
   lessons: (Learning & { teamId: string })[]
 }
 
+/** What the team-tools finder saw agents repeat, and the tool it drafted for it. */
+export type ToolPattern = 'sequence' | 'heavy' | 'fixloop' | 'orientation' | 'risky'
+
+export interface ToolSuggestion {
+  id: string
+  pattern: ToolPattern
+  repoKey: string
+  repoName: string
+  title: string
+  /** What was seen, in a sentence. */
+  why: string
+  sessions: number
+  occurrences: number
+  /** Estimated from this project's own transcripts; 0 for a guard. */
+  saving: { tokens: number; minutes: number }
+  /** A few sessions where it happened, with the matching steps (secrets redacted). */
+  evidence: { sessionId: string; title: string; agent: AgentId; at: number; steps: string[] }[]
+  draft: ToolDraft
+}
+
+export interface ToolDraft {
+  /** command: a script in .agentdeck/bin; note: a line in .agentdeck/TOOLS.md. */
+  type: 'command' | 'note'
+  name: string
+  description: string
+  content: string
+}
+
+/** A tool you accepted: on for your sessions on that project. */
+export interface TeamTool extends ToolDraft {
+  id: string
+  pattern: ToolPattern
+  repoKey: string
+  repoName: string
+  acceptedAt: number
+}
+
+export interface ToolsView {
+  suggestions: ToolSuggestion[]
+  accepted: TeamTool[]
+  scannedAt?: number
+  /** Sessions whose transcripts were read in the last scan. */
+  sessionsRead: number
+}
+
 export interface NewSessionInput {
   repo: string
   agent: AgentId
@@ -83,6 +128,8 @@ export interface Settings {
   notifyTeam: boolean
   /** A teammate saves a lesson on one of your projects. */
   notifyLessons: boolean
+  /** A new team-tool suggestion (off by default). */
+  notifyTools: boolean
   /** Scheduled lessons backups into backupDir (empty: ~/Documents/AgentDeck backups). */
   backupSchedule: 'off' | 'daily' | 'weekly'
   backupDir: string
@@ -102,6 +149,7 @@ export const DEFAULT_SETTINGS: Settings = {
   notifyDone: true,
   notifyTeam: true,
   notifyLessons: true,
+  notifyTools: false,
   backupSchedule: 'off',
   backupDir: '',
   backupKeep: 30
@@ -114,7 +162,7 @@ export interface LoginSupport {
 }
 
 /** Things the menu bar / tray (or the app menu) asks the window to do. */
-export type AppCommand = { type: 'open-session'; id: string } | { type: 'new-session' } | { type: 'overview' } | { type: 'sessions' } | { type: 'settings' }
+export type AppCommand = { type: 'open-session'; id: string } | { type: 'new-session' } | { type: 'overview' } | { type: 'tools' } | { type: 'sessions' } | { type: 'settings' }
 
 /** One team found in a backup file, and the lessons it holds. */
 export interface BackupFileTeam {
@@ -188,6 +236,12 @@ export interface Api {
   platform: string
   /** Changes per session and recent team lessons, for the dashboard. */
   insights(): Promise<Insights>
+  tools(): Promise<ToolsView>
+  scanTools(): Promise<ToolsView>
+  /** Turns a suggestion on for your sessions on that project, with the draft as you edited it. */
+  acceptTool(id: string, draft: ToolDraft): Promise<ToolsView>
+  dismissTool(id: string): Promise<ToolsView>
+  removeTool(id: string): Promise<ToolsView>
   /** Every team you are in, with each one's connection status. */
   teams(): Promise<TeamsView>
   /** Adds a team from a URL and token (checked first; rejects with the reason when it does not answer). */

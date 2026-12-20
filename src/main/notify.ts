@@ -1,6 +1,6 @@
 import type { AppCommand, Learning, Presence, Session, Settings } from '../shared/types'
 
-export type NoteKind = 'waiting' | 'done' | 'team' | 'lesson'
+export type NoteKind = 'waiting' | 'done' | 'team' | 'lesson' | 'tool'
 
 export interface Note {
   kind: NoteKind
@@ -15,7 +15,16 @@ export const NOTE_SETTING: Record<NoteKind, keyof Settings> = {
   waiting: 'notifyWaiting',
   done: 'notifyDone',
   team: 'notifyTeam',
-  lesson: 'notifyLessons'
+  lesson: 'notifyLessons',
+  tool: 'notifyTools'
+}
+
+/** New team-tool suggestions, folded into one note. */
+export function toolNote(fresh: { title: string; repoName: string }[]): Note | null {
+  if (!fresh.length) return null
+  return fresh.length === 1
+    ? { kind: 'tool', title: `Tool idea for ${fresh[0].repoName}`, body: fresh[0].title.replace(/`/g, ''), command: { type: 'tools' } }
+    : { kind: 'tool', title: `${fresh.length} tool ideas from your agents' work`, body: 'Open Tools to see them.', command: { type: 'tools' } }
 }
 
 const project = (repoKey: string) => repoKey.split('/').pop() ?? repoKey

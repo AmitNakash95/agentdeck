@@ -1,12 +1,13 @@
 import { join } from 'node:path'
 import { BrowserWindow, Notification, app, clipboard, dialog, ipcMain, shell, nativeTheme } from 'electron'
-import type { AppCommand, LoginSupport, Session, Settings } from '../shared/types'
+import type { AppCommand, LoginSupport, Session, Settings, ToolDraft } from '../shared/types'
 import { ZOOM, linuxAutostart, loadSettings, sanitize, saveSettings } from './settings'
 import { AppTray } from './tray'
 import { installMenu } from './menu'
 import { BackupScheduler, apply as applyImport, collect, count, incomplete, preview, review, snapshot, stamp, writePrivate } from './backup'
 import { writeBackup } from '../shared/lessons'
-import { NOTE_SETTING, TeamWatch, sessionNote, type Note } from './notify'
+import { NOTE_SETTING, TeamWatch, sessionNote, toolNote, type Note } from './notify'
+import { ToolFinder } from './tools'
 import { agentAvailability } from './agents'
 import { listBranches } from './git'
 import { SessionManager } from './sessions'
@@ -33,6 +34,23 @@ let quitting = false
 let settings: Settings = loadSettings()
 const teams = new Teams(HOME)
 const sessions = new SessionManager(teams)
+const finder = new ToolFinder(() => sessions.list())
+sessions.onContext = (key) => finder.deliver(key)
+let scanning: ReturnType<typeof setTimeout> | undefined
+/** Looks for team-tool ideas in the background; runs at most once per minute. */
+function scanTools(delay = 60_000): void {
+  if (scanning) return
+  scanning = setTimeout(() => {
+    scanning = undefined
+    try {
+      finder.scan()
+      const note = toolNote(finder.fresh())
+      if (note) notify(note)
+    } catch (e) {
+      console.error('team tools scan failed', e)
+    }
+  }, delay)
+}
 const tray = new AppTray(showWindow, command)
 /** Commands that arrive before the page has loaded run once it has. */
 let loaded = false
@@ -160,7 +178,11 @@ function notify(note: Note): void {
   n.on('click', () => command(note.command))
   n.show()
 }
-sessions.on('attention', (s: Session, why: 'waiting' | 'exited') => notify(sessionNote(s, why)))
+sessions.on('attention', (s: Session, why: 'waiting' | 'exited') => {
+  notify(sessionNote(s, why))
+  if (why === 'exited') scanTools()
+})
+setInterval(() => scanTools(0), 10 * 60_000)
 
 // Team news: polled here, not in the window, so it arrives while the window is closed to the menu bar.
 const teamWatch = new TeamWatch()
@@ -250,6 +272,11 @@ async function teamsChanged() {
   return teams.view()
 }
 ipcMain.handle('sessions:insights', () => sessions.insights())
+ipcMain.handle('tools:list', () => finder.view())
+ipcMain.handle('tools:scan', () => finder.scan())
+ipcMain.handle('tools:accept', (_e, id: string, draft: ToolDraft) => finder.accept(String(id), draft))
+ipcMain.handle('tools:dismiss', (_e, id: string) => finder.dismiss(String(id)))
+ipcMain.handle('tools:remove', (_e, id: string) => finder.remove(String(id)))
 ipcMain.handle('team:list', () => teams.view())
 ipcMain.handle('team:add', async (_e, config) => (await teams.add(config), teamsChanged()))
 ipcMain.handle('team:join', async (_e, code: string, user: string) => (await teams.join(code, user), teamsChanged()))
@@ -306,6 +333,8 @@ app.whenReady().then(() => {
   apply(null, settings)
   installMenu(command, (next) => updateSettings({ textSize: next(settings.textSize) }))
   void watchTeam() // baseline: only what happens from now on is news
+  finder.deliverAll()
+  scanTools(20_000)
   void backups.tick(settings)
   createWindow()
   app.on('activate', () => showWindow())
