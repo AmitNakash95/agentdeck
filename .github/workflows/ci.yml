@@ -36,6 +36,9 @@ jobs:
         run: npm run typecheck
       - name: Unit tests
         run: npm test
+      - name: Coverage (thresholds in vitest.config.mts)
+        if: matrix.os == 'ubuntu-latest'
+        run: npm run test:coverage
       - name: Build
         run: npm run build
       - name: Smoke test (real git worktrees and terminals)

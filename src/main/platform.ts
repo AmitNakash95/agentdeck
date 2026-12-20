@@ -49,7 +49,7 @@ export async function which(command: string): Promise<string | null> {
       // npm installs a .cmd shim next to an extensionless sh script; only the former runs on Windows.
       return lines.find((l) => /\.(exe|cmd|bat)$/i.test(l)) ?? lines[0] ?? null
     }
-    const { stdout } = await run(userShell(), ['-lic', `command -v ${command}`], { timeout: 8000 })
+    const { stdout } = await run(userShell(), ['-lic', `command -v ${quoteArg(command)}`], { timeout: 8000 })
     const line = stdout.trim().split('\n').pop() ?? ''
     return line.startsWith('/') ? line : null
   } catch {

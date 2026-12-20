@@ -42,7 +42,8 @@ export const count = (b: Backup) => b.teams.reduce((n, t) => n + t.lessons.lengt
 
 export function stamp(d = new Date()): string {
   const p = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`
+  // To the second: two backups or snapshots in one minute must not overwrite each other. Names still sort by time.
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`
 }
 
 /** Reads size and content through one open handle, so the file checked is the file read. */
@@ -151,7 +152,10 @@ export class BackupScheduler {
       dir: defaultDir,
       lastAt: saved.lastAt ?? null,
       lastFile: saved.lastFile ?? null,
-      lastError: saved.lastError ?? null
+      lastError: saved.lastError ?? null,
+      // Kept across restarts, so a failed or partial backup still waits before it is tried again.
+      lastAttemptAt: saved.lastAttemptAt ?? null,
+      incomplete: Array.isArray(saved.incomplete) ? saved.incomplete : []
     }
   }
 

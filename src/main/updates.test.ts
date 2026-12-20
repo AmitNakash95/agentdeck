@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('electron', () => ({ app: { isPackaged: false, getVersion: () => '0.2.0', getPath: () => '/x' } }))
-const { newer, updateMode } = await import('./updates')
+const { newer, updateMode, Updates } = await import('./updates')
 
 describe('updates', () => {
   it('compares versions', () => {
@@ -16,5 +16,13 @@ describe('updates', () => {
     expect(await updateMode('linux', true, { APPIMAGE: '/a/AgentDeck.AppImage' })).toBe('auto')
     expect(await updateMode('linux', true, {})).toBe('manual')
     expect(await updateMode('win32', true, {})).toBe('auto')
+  })
+
+  it('a development build never checks', async () => {
+    const seen: string[] = []
+    const updates = new Updates((s) => seen.push(s.mode))
+    expect(await updates.check()).toEqual({ state: 'idle', mode: 'off', current: '0.2.0' })
+    await updates.install()
+    expect(seen).toEqual(['off'])
   })
 })
