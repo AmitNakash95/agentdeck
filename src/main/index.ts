@@ -4,6 +4,7 @@ import type { AgentId, AppCommand, BranchState, TeamToolsView, LoginSupport, New
 import { sessionMetrics } from './metrics'
 import { CLAUDE_MODELS, ollamaModels } from './commands'
 import { RELEASES, Updates } from './updates'
+import { ActivityLog, diffActivity, type Snapshot } from './activity'
 import { openPr } from './pr'
 import { searchSessions } from './search'
 import { cleanSkill, linkSkills, localSkills, skillsIndex, writeTeamSkills } from './skills'
@@ -350,9 +351,28 @@ ipcMain.handle('skills:remove', async (_e, teamId: string, id: string) => {
 
 // Team news: polled here, not in the window, so it arrives while the window is closed to the menu bar.
 const teamWatch = new TeamWatch()
+const activity = new ActivityLog(join(HOME, 'activity.json'))
+let lastLook: Snapshot | null = null
+ipcMain.handle('activity:list', () => activity.list())
+/** Skills and tools each team approved (for the feed). */
+async function approvedShared(): Promise<Snapshot['shared']> {
+  const out: Snapshot['shared'] = []
+  for (const t of teams.all()) {
+    const server = t.serverBackend()
+    if (!server) continue
+    const [skills, tools] = await Promise.all([server.listSkills().catch(() => []), server.listTools().catch(() => [])])
+    for (const s of skills.filter((x) => x.status === 'approved')) out.push({ teamId: t.id, kind: 'skill', id: s.id, name: s.name, author: s.author })
+    for (const x of tools.filter((y) => y.status === 'approved')) out.push({ teamId: t.id, kind: 'tool', id: x.id, name: x.name, author: x.author, repo: x.repoKey })
+  }
+  return out
+}
+
 async function watchTeam(): Promise<void> {
   try {
-    const [teammates, lessons] = await Promise.all([teams.presence(), sessions.teamLessons()])
+    const [teammates, lessons, shared] = await Promise.all([teams.presence(), sessions.teamLessons(), approvedShared()])
+    const look: Snapshot = { presence: teammates, lessons, shared, mine: structuredClone(sessions.list()) }
+    if (activity.add(diffActivity(lastLook, look, (t) => sessions.nameIn(t), (s) => sessions.teamOf(s)))) send('activity', null)
+    lastLook = look
     for (const note of teamWatch.diff(sessions.list(), teammates, lessons, (t) => sessions.nameIn(t), (s) => sessions.teamOf(s))) notify(note)
   } catch {
     /* offline: try again next time */

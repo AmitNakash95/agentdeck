@@ -627,3 +627,10 @@ h2 > .icon, h3 > .icon { color: var(--muted); }
 .sub-list { list-style: none; margin: 2px 0 0; padding: 0 0 0 18px; display: grid; gap: 3px; }
 .sub-list li { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 8px; align-items: center; }
 .sub-desc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Team activity */
+.feed-item { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 8px; align-items: start; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+.feed-item:last-child { border-bottom: 0; }
+.feed-item .row-main { display: grid; gap: 2px; min-width: 0; }
+.feed-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.feed-item.merged .icon, .feed-item.resolved .icon { color: var(--green); }

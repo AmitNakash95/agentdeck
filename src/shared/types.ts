@@ -132,6 +132,18 @@ export interface SubAgent {
   endedAt?: number
 }
 
+/** One line of the team activity feed. */
+export interface ActivityEvent {
+  id: string
+  at: string
+  teamId: string
+  kind: 'started' | 'finished' | 'lesson' | 'skill' | 'tool' | 'pr' | 'merged' | 'resolved'
+  who: string
+  project: string
+  text: string
+  url?: string
+}
+
 export interface SessionTiming {
   working: number
   waiting: number
@@ -506,6 +518,8 @@ export interface Api {
   /** Turns, tool calls and tokens from the agent's transcript; null for agents without one. */
   sessionMetrics(id: string): Promise<SessionMetrics | null>
   skills(): Promise<SkillsView>
+  /** The team activity feed, newest first. */
+  activity(): Promise<ActivityEvent[]>
   updateStatus(): Promise<UpdateStatus>
   checkForUpdates(): Promise<UpdateStatus>
   /** Restarts into a downloaded update; with a manual one, opens its download page. */

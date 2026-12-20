@@ -35,6 +35,7 @@ const api: Api = {
   addLearning: (id, text) => ipcRenderer.invoke('sessions:learning', id, text),
   sessionMetrics: (id) => ipcRenderer.invoke('sessions:metrics', id),
   skills: () => ipcRenderer.invoke('skills:list'),
+  activity: () => ipcRenderer.invoke('activity:list'),
   updateStatus: () => ipcRenderer.invoke('updates:status'),
   checkForUpdates: () => ipcRenderer.invoke('updates:check'),
   installUpdate: () => ipcRenderer.invoke('updates:install'),

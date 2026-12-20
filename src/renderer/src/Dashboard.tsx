@@ -1,6 +1,6 @@
 import { Icon, type IconName } from './Icon'
 import { useEffect, useMemo, useState } from 'react'
-import { AGENTS, needsYou, sessionState, type Insights, type Presence, type Session, type TeamsView } from '../../shared/types'
+import { AGENTS, needsYou, sessionState, type ActivityEvent, type Insights, type Presence, type Session, type TeamsView } from '../../shared/types'
 
 /**
  * The overview: only what you would act on. What is waiting for you, what changed and needs review, who is on which
@@ -22,8 +22,13 @@ export function Dashboard({
   const [insights, setInsights] = useState<Insights | null>(null)
   const [now, setNow] = useState(Date.now())
   const [ideas, setIdeas] = useState(0)
+  const [feed, setFeed] = useState<ActivityEvent[]>([])
   useEffect(() => {
-    const load = () => (void window.api.insights().then(setInsights), void window.api.tools().then((v) => setIdeas(v.suggestions.length)))
+    const load = () => (
+      void window.api.insights().then(setInsights),
+      void window.api.tools().then((v) => setIdeas(v.suggestions.length)),
+      void window.api.activity().then(setFeed)
+    )
     load()
     const t = setInterval(() => (load(), setNow(Date.now())), 10_000)
     return () => clearInterval(t)
@@ -83,7 +88,7 @@ export function Dashboard({
             {waiting.length === 0 && <Empty>Nothing is waiting. Your agents are busy or done.</Empty>}
             {waiting.map((s) => (
               <button key={s.id} className="row-item" onClick={() => onOpen(s.id)}>
-                <span className="dot waiting" />
+                <span className="dot needs-you" />
                 <span className="row-main">
                   <strong>{s.title}</strong>
                   <span className="muted">
@@ -161,6 +166,31 @@ export function Dashboard({
             ))}
           </Panel>
 
+          <Panel icon="bell" title="Team activity" note="Started and finished work, lessons, approved skills and tools, merged pull requests">
+            {feed.length === 0 && <Empty>Nothing yet. What your team starts, finishes and shares shows up here as it happens.</Empty>}
+            {feed.slice(0, 12).map((e) => (
+              <div key={e.id} className={`feed-item ${e.kind}`}>
+                <Icon name={FEED_ICON[e.kind]} size={13} className="muted-icon" />
+                <span className="row-main">
+                  <span>
+                    <strong>{e.who}</strong> {FEED_VERB[e.kind]}
+                    {e.project ? <span className="muted"> · {e.project}</span> : null}
+                  </span>
+                  <span className="muted feed-text">
+                    {e.url ? (
+                      <a href={e.url} target="_blank" rel="noreferrer">
+                        {e.text}
+                      </a>
+                    ) : (
+                      e.text
+                    )}
+                  </span>
+                </span>
+                <span className="since">{ago(Date.parse(e.at), now)}</span>
+              </div>
+            ))}
+          </Panel>
+
           <Panel icon="bulb" title="Recently learned" note="Lessons every new session on these projects starts with">
             {!insights?.lessons.length && <Empty>No lessons yet. "Save learning" on a session adds one.</Empty>}
             {insights?.lessons.slice(0, 8).map((l) => (
@@ -181,6 +211,27 @@ export function Dashboard({
       </div>
     </div>
   )
+}
+
+const FEED_ICON: Record<ActivityEvent['kind'], IconName> = {
+  started: 'play',
+  finished: 'check',
+  lesson: 'bulb',
+  skill: 'book',
+  tool: 'wrench',
+  pr: 'upload',
+  merged: 'commit',
+  resolved: 'check'
+}
+const FEED_VERB: Record<ActivityEvent['kind'], string> = {
+  started: 'started',
+  finished: 'finished',
+  lesson: 'saved a lesson',
+  skill: 'shared a skill',
+  tool: 'shared a tool',
+  pr: 'opened a pull request',
+  merged: 'merged a pull request',
+  resolved: 'resolved a session'
 }
 
 function Tile({ value, label, hint, tone }: { value: number; label: string; hint: React.ReactNode; tone: string }) {
