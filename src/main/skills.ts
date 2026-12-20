@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import type { LocalSkill, Session, SkillFile, TeamSkill } from '../shared/types'
@@ -43,6 +43,25 @@ export function skillDescription(skillMd: string): string {
   return line.replace(/^["']|["']$/g, '').trim()
 }
 
+/**
+ * A small regular file's text, read through one handle that does not follow links, so what is checked is what is
+ * read. null when it is missing, a link, not a regular file, or over 200 KB.
+ */
+function readText(p: string): string | null {
+  let fd: number
+  try {
+    fd = openSync(p, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+  } catch {
+    return null
+  }
+  try {
+    const st = fstatSync(fd)
+    return st.isFile() && st.size <= 200_000 ? readFileSync(fd, 'utf8') : null
+  } finally {
+    closeSync(fd)
+  }
+}
+
 /** Reads a skill folder: text files only, no dot files, within the limits. */
 export function readSkillDir(dir: string): LocalSkill {
   const files: SkillFile[] = []
@@ -53,9 +72,9 @@ export function readSkillDir(dir: string): LocalSkill {
       const st = lstatSync(p)
       if (st.isSymbolicLink()) continue
       if (st.isDirectory()) walk(p)
-      else if (st.isFile() && st.size <= 200_000) {
-        const content = readFileSync(p, 'utf8')
-        if (content.includes('\u0000')) continue // binary
+      else if (st.isFile()) {
+        const content = readText(p)
+        if (content === null || content.includes('\u0000')) continue // too big, replaced by a link, or binary
         files.push({ path: relative(dir, p).split(sep).join('/'), content })
       }
       if (files.length > MAX_FILES) throw new Error(`${dir} has more than ${MAX_FILES} files`)
@@ -99,7 +118,7 @@ export function writeTeamSkills(root: string, skills: TeamSkill[]): string[] {
     const clean = cleanSkill(s)
     const dir = join(root, clean.name)
     const stamp = join(dir, '.agentdeck-skill')
-    if (existsSync(stamp) && readFileSync(stamp, 'utf8') === s.id) continue
+    if (readText(stamp) === s.id) continue
     rmSync(dir, { recursive: true, force: true })
     for (const f of clean.files) {
       const target = resolve(dir, f.path)
