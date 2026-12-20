@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Admins: the person who created a team (the holder of the team server's own admin token) can make members admins, and take it back, in Team → the team → Members. An admin invites and removes members and approves what the team shares, but cannot make other admins or remove one; only the creator can. Existing servers pick up the new column on restart (run the server setup again; data is kept).
+- Leaving a team asks you to type its name; making or removing an admin, and removing a member, each ask first with what it changes.
 - Fix: Save learning did nothing (Electron has no `prompt()`); it opens a small dialog now.
 - Menus: Settings by category (General, Notifications, Connections, Backup, Appearance, Accessibility) with Done always visible; New session starts with the task and keeps branch, model and Linear under More options; Tools split into tabs; team screens tidied.
 - Liquid-glass redesign: floating frosted panels over an ambient backdrop, glossy buttons, iOS-style switches, a window-button strip that never overlaps the interface, a sidebar whose team and settings footer stays visible in short windows, and solid fallbacks for reduced transparency and increased contrast.

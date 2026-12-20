@@ -1,6 +1,7 @@
 import { Icon, type IconName } from './Icon'
 import { useEffect, useState } from 'react'
 import { teamSetupPrompt } from './prompts'
+import { ConfirmDialog } from './Confirm'
 import type { Member, Prerequisites, TeamConfig, TeamInfo, TeamSummary, TeamsView } from '../../shared/types'
 
 type Where = 'local' | 'remote' | 'gcp' | 'aws' | 'railway' | 'cloud'
@@ -447,6 +448,8 @@ function Connected({ team, onLeave }: { team: TeamSummary; onLeave: () => void }
   const [invitee, setInvitee] = useState('')
   const [code, setCode] = useState('')
   const [error, setError] = useState('')
+  /** What is waiting for a yes: leaving the team, a role change or removing someone. */
+  const [asking, setAsking] = useState<{ kind: 'leave' } | { kind: 'role'; m: Member } | { kind: 'remove'; m: Member } | null>(null)
   const load = () => {
     void window.api.teamInfo(team.id).then((i) => {
       setInfo(i)
@@ -465,7 +468,6 @@ function Connected({ team, onLeave }: { team: TeamSummary; onLeave: () => void }
     }
   }
   const leave = async () => {
-    if (!confirm(`Leave ${team.name} on this computer? Its sessions keep working and become Personal. Join again any time with an invite code.`)) return
     await window.api.leaveTeam(team.id)
     onLeave()
   }
@@ -519,7 +521,7 @@ function Connected({ team, onLeave }: { team: TeamSummary; onLeave: () => void }
               {info.owner && (
                 <button
                   title={m.role === 'admin' ? `${m.name} goes back to being a member` : `${m.name} can then invite and remove members and approve what the team shares`}
-                  onClick={() => void window.api.setMemberRole(team.id, m.id, m.role === 'admin' ? 'member' : 'admin').then(load)}
+                  onClick={() => setAsking({ kind: 'role', m })}
                 >
                   {m.role === 'admin' ? 'Remove admin' : 'Make admin'}
                 </button>
@@ -527,7 +529,7 @@ function Connected({ team, onLeave }: { team: TeamSummary; onLeave: () => void }
               {(info.owner || m.role !== 'admin') && (
                 <button
                   className="danger"
-                  onClick={() => confirm(`Remove ${m.name}? Their invite code stops working at once.`) && void window.api.revokeMember(team.id, m.id).then(load)}
+                  onClick={() => setAsking({ kind: 'remove', m })}
                 >
                   Remove
                 </button>
@@ -555,8 +557,62 @@ function Connected({ team, onLeave }: { team: TeamSummary; onLeave: () => void }
       <ConnectAgent teamId={team.id} />
 
       <div className="row danger-zone">
-        <button className="danger" onClick={() => void leave()}><Icon name="leave" size={14} />Leave team</button>
+        <button className="danger" onClick={() => setAsking({ kind: 'leave' })}><Icon name="leave" size={14} />Leave team</button>
       </div>
+
+      {asking?.kind === 'leave' && (
+        <ConfirmDialog
+          title={`Leave ${team.name}?`}
+          confirmLabel="Leave team"
+          danger
+          typeToConfirm={team.name}
+          onConfirm={leave}
+          onCancel={() => setAsking(null)}
+        >
+          <p>
+            You stop seeing this team's lessons, tools, skills and sessions on this computer. Your sessions keep working and become Personal. You can join again
+            with an invite code.
+          </p>
+        </ConfirmDialog>
+      )}
+      {asking?.kind === 'role' && (
+        <ConfirmDialog
+          title={asking.m.role === 'admin' ? `Remove ${asking.m.name} as admin?` : `Make ${asking.m.name} an admin?`}
+          confirmLabel={asking.m.role === 'admin' ? 'Remove admin' : 'Make admin'}
+          onConfirm={async () => {
+            const m = asking.m
+            setAsking(null)
+            await window.api.setMemberRole(team.id, m.id, m.role === 'admin' ? 'member' : 'admin').catch((e) => setError(cleanError(e)))
+            load()
+          }}
+          onCancel={() => setAsking(null)}
+        >
+          {asking.m.role === 'admin' ? (
+            <p>{asking.m.name} goes back to being a member: they can no longer invite or remove people or approve what the team shares.</p>
+          ) : (
+            <p>
+              {asking.m.name} will be able to invite and remove members and approve the tools, skills and context the team shares. Only you, as the creator, can
+              make or remove admins.
+            </p>
+          )}
+        </ConfirmDialog>
+      )}
+      {asking?.kind === 'remove' && (
+        <ConfirmDialog
+          title={`Remove ${asking.m.name}?`}
+          confirmLabel="Remove"
+          danger
+          onConfirm={async () => {
+            const m = asking.m
+            setAsking(null)
+            await window.api.revokeMember(team.id, m.id).catch((e) => setError(cleanError(e)))
+            load()
+          }}
+          onCancel={() => setAsking(null)}
+        >
+          <p>Their invite code and everything signed in with it stop working at once.</p>
+        </ConfirmDialog>
+      )}
     </>
   )
 }

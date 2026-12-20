@@ -748,3 +748,11 @@ button.card, button.card:has(> .icon) { align-items: flex-start; justify-content
 .modal .danger-zone { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
 
 .badge { display: inline-block; margin-inline-start: 8px; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); vertical-align: 1px; }
+
+.modal.confirm { width: min(440px, calc(100vw - 48px)); }
+.confirm-bg { z-index: 60; }
+.confirm-body p { margin: 0 0 14px; color: var(--muted); line-height: 1.5; }
+.modal.confirm label { display: block; margin-bottom: 6px; }
+.modal.confirm input { width: 100%; margin-bottom: 16px; }
+button.danger.solid { background: color-mix(in srgb, var(--red) 85%, #000); color: #fff; border-color: transparent; }
+button.danger.solid:disabled { opacity: 0.45; }
