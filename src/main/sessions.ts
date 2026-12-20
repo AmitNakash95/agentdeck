@@ -288,6 +288,12 @@ export class SessionManager extends EventEmitter {
    * Hand off: end the agent's conversation and start a fresh one in the same worktree, with a brief of the work so
    * far as its first message. Long conversations re-read their whole context on every turn; a fresh one starts small.
    */
+  /** Remembers a session's pull request. */
+  setPr(id: string, url: string): void {
+    this.get(id).pr = url
+    this.changed()
+  }
+
   async handoff(id: string): Promise<void> {
     const s = this.get(id)
     if (s.agent !== 'claude' && s.agent !== 'codex' && s.agent !== 'gemini') throw new Error('A shell has no conversation to hand off')

@@ -33,6 +33,7 @@ const api: Api = {
   archive: (id, deleteBranch) => ipcRenderer.invoke('sessions:archive', id, deleteBranch),
   addLearning: (id, text) => ipcRenderer.invoke('sessions:learning', id, text),
   sessionMetrics: (id) => ipcRenderer.invoke('sessions:metrics', id),
+  openPr: (id) => ipcRenderer.invoke('sessions:pr', id),
   handoff: (id) => ipcRenderer.invoke('sessions:handoff', id),
   renameSession: (id, title) => ipcRenderer.invoke('sessions:rename', id, title),
   openInEditor: (id) => ipcRenderer.invoke('sessions:open', id),

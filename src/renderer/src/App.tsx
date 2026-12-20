@@ -468,6 +468,7 @@ function Changes({ session, onError }: { session: Session; onError: (m: string) 
   const [diff, setDiff] = useState<DiffResult | null>(null)
   const [message, setMessage] = useState('')
   const [note, setNote] = useState('')
+  const [opening, setOpening] = useState(false)
   const load = () => void window.api.diff(session.id).then(setDiff).catch((e: Error) => onError(e.message))
   useEffect(load, [session.id])
 
@@ -487,6 +488,21 @@ function Changes({ session, onError }: { session: Session; onError: (m: string) 
         <input value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Commit message" />
         <button className="primary" disabled={!message.trim()} onClick={commit}><Icon name="commit" size={14} />Commit all</button>
         <button onClick={load}>Refresh</button>
+        <button
+          title={session.pr ? 'Open its pull request' : 'Push the branch and open a pull request'}
+          disabled={opening}
+          onClick={() => {
+            setOpening(true)
+            void window.api
+              .openPr(session.id)
+              .then((r) => setNote(r.how === 'compare' ? 'Pushed. Finish the pull request in your browser.' : r.how === 'exists' ? 'Opened its pull request.' : 'Pull request created.'))
+              .catch((e: Error) => onError(e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')))
+              .finally(() => setOpening(false))
+          }}
+        >
+          <Icon name="upload" size={14} />
+          {opening ? 'Pushing…' : session.pr ? 'View pull request' : 'Open pull request'}
+        </button>
         {note && <span className="muted">{note}</span>}
       </div>
       {!diff ? (

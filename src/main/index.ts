@@ -2,6 +2,7 @@ import { join } from 'node:path'
 import { BrowserWindow, Notification, app, clipboard, dialog, ipcMain, safeStorage, shell, nativeTheme } from 'electron'
 import type { AppCommand, LoginSupport, NewSessionInput, Session, Settings, ToolDraft, ToolImportChoice } from '../shared/types'
 import { sessionMetrics } from './metrics'
+import { openPr } from './pr'
 import { LinearClient, LinearKeys, status as linearStatus, ticketPrompt } from './linear'
 import { ZOOM, linuxAutostart, loadSettings, sanitize, saveSettings } from './settings'
 import { AppTray } from './tray'
@@ -365,6 +366,14 @@ ipcMain.handle('sessions:restart', (_e, id: string) => sessions.restart(id))
 ipcMain.handle('sessions:metrics', (_e, id: string) => {
   const s = sessions.list().find((x) => x.id === id)
   return s ? sessionMetrics(s) : null
+})
+ipcMain.handle('sessions:pr', async (_e, id: string) => {
+  const s = sessions.list().find((x) => x.id === id)
+  if (!s) throw new Error('No such session')
+  const r = await openPr(s)
+  if (r.how !== 'compare') sessions.setPr(id, r.url)
+  void shell.openExternal(r.url)
+  return r
 })
 ipcMain.handle('sessions:handoff', (_e, id: string) => sessions.handoff(id))
 ipcMain.handle('sessions:rename', (_e, id: string, title: string) => sessions.rename(id, title))
