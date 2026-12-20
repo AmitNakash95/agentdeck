@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { ImportPreview, LoginSupport, Settings, UpdateStatus } from '../../shared/types'
 import { ImportFlow, LessonsSection } from './Lessons'
 import { Icon } from './Icon'
+import { KnowledgeSection } from './Knowledge'
 import { LinearSection } from './Linear'
 
 const isMac = window.api.platform === 'darwin'
@@ -106,6 +107,8 @@ export function SettingsDialog({ settings, onClose }: { settings: Settings; onCl
             <LinearSection />
 
             <LessonsSection settings={settings} set={set} onImport={setImporting} />
+
+            <KnowledgeSection settings={settings} set={set} />
 
             <section aria-labelledby="s-appearance">
               <h3 id="s-appearance">

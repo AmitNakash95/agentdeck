@@ -20,6 +20,7 @@ import { ToolFinder } from './tools'
 import { agentAvailability } from './agents'
 import { listBranches } from './git'
 import { SessionManager } from './sessions'
+import { KnowledgeService } from './knowledge/service'
 import { HOME } from './store'
 import { Teams } from './team/registry'
 import { iconPath, kitDir } from './kit'
@@ -45,6 +46,10 @@ const teams = new Teams(HOME)
 const sessions = new SessionManager(teams)
 const finder = new ToolFinder(() => sessions.list())
 sessions.onContext = (key) => finder.deliver(key)
+// The knowledge vault (an Obsidian folder): agents get notes tools, lessons become notes. `knowledge-mcp.js` is built next to this file.
+const knowledge = new KnowledgeService(() => settings, HOME, join(__dirname, 'knowledge-mcp.js'))
+sessions.knowledge = knowledge
+setInterval(() => sessions.refreshDigests(), 2 * 60 * 1000)
 setToolSource(() => finder.exportState())
 let scanning: ReturnType<typeof setTimeout> | undefined
 /** Looks for team-tool ideas in the background; runs at most once per minute. */
@@ -442,6 +447,27 @@ ipcMain.handle('backup:dir', async () => {
   return res.filePaths[0]
 })
 
+ipcMain.handle('knowledge:status', () => knowledge.status())
+ipcMain.handle('knowledge:dir', async () => {
+  const opts = { title: 'Your Obsidian vault (or any folder for notes)', properties: ['openDirectory' as const, 'createDirectory' as const] }
+  const res = await (parent() ? dialog.showOpenDialog(parent()!, opts) : dialog.showOpenDialog(opts))
+  if (res.canceled || !res.filePaths[0]) return null
+  updateSettings({ knowledgeDir: res.filePaths[0] })
+  return res.filePaths[0]
+})
+ipcMain.handle('knowledge:sync', async () => {
+  await sessions.refreshAllLearnings()
+  await knowledge.sync()
+  sessions.refreshDigests()
+  return knowledge.status()
+})
+ipcMain.handle('knowledge:open', async () => {
+  const dir = settings.knowledgeDir
+  if (!dir) return
+  // Obsidian opens the vault when it is installed; otherwise show the folder.
+  await shell.openExternal(`obsidian://open?path=${encodeURIComponent(dir)}`).catch(() => shell.openPath(join(dir, 'AgentDeck')))
+})
+
 ipcMain.handle('clipboard:write', (_e, text: string) => clipboard.writeText(String(text).slice(0, 100_000)))
 ipcMain.handle('settings:get', () => ({ settings, login: loginSupport() }))
 function updateSettings(patch: Partial<Settings>): Settings {
@@ -450,6 +476,7 @@ function updateSettings(patch: Partial<Settings>): Settings {
   const prev = settings
   settings = next
   apply(prev, next)
+  if (prev.knowledgeDir !== next.knowledgeDir || prev.knowledgeEmbeddings !== next.knowledgeEmbeddings) setTimeout(() => void sessions.refreshAllLearnings().then(() => sessions.refreshDigests()), 0)
   if (prev.checkUpdates !== next.checkUpdates) updates?.schedule(next.checkUpdates)
   if (prev.autoUpdate !== next.autoUpdate) void updates?.setAuto(next.autoUpdate)
   saveSettings(next)

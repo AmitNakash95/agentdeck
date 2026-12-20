@@ -1,9 +1,9 @@
 import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync, realpathSync, statSync } from 'node:fs'
-import { basename, delimiter, join } from 'node:path'
+import { basename, delimiter, dirname, join } from 'node:path'
 import { EventEmitter } from 'node:events'
 import * as pty from 'node-pty'
-import { AGENTS, MODEL_NAME, usesClaude, type BranchState, type Insights, type NewSessionInput, type Session } from '../shared/types'
+import { AGENTS, MODEL_NAME, usesClaude, type BranchState, type Insights, type Learning, type NewSessionInput, type Session } from '../shared/types'
 import { SESSION_FILE, findPr, nextStep, prNumber, sessionContext, upstreamOf } from './branch'
 import * as g from './git'
 import { handoffPrompt, sessionRecap } from './metrics'
@@ -12,6 +12,7 @@ import { readSubagents } from './subagents'
 import { claudeFiles } from './tools/reader'
 import { INSTALL_HINT, resolveAgent } from './agents'
 import { CONTEXT, WORKTREES, contextSlug, loadSessions, saveSessions } from './store'
+import type { KnowledgeService } from './knowledge/service'
 import { Team } from './team'
 import { linkDir, shellArgs, unlinkDir, userShell, which } from './platform'
 import { PERSONAL, type Teams } from './team/registry'
@@ -67,6 +68,8 @@ export class SessionManager extends EventEmitter {
 
   /** Called when a repo's context folder is linked into a new worktree (to deliver its tools). */
   onContext?: (repoKey: string) => void
+  /** The knowledge vault, when Settings has one: its notes server for agents, lessons as notes, digests. */
+  knowledge?: KnowledgeService
 
   constructor(readonly teams: Teams) {
     super()
@@ -90,7 +93,8 @@ export class SessionManager extends EventEmitter {
    * session of that team and repo (older sessions may link an older folder). Returns the context folder's copy.
    */
   async refreshLearnings(teamId: string, repoKey: string): Promise<string> {
-    const text = Team.render(repoKey, await this.teams.get(teamId).learnings(repoKey))
+    const learnings = await this.teams.get(teamId).learnings(repoKey)
+    const text = Team.render(repoKey, learnings)
     const file = join(contextDir(teamId, repoKey), 'LEARNINGS.md')
     const targets = new Set([file])
     for (const s of this.sessions) {
@@ -108,7 +112,36 @@ export class SessionManager extends EventEmitter {
       if (current !== null && !current.includes(Team.MARKER)) writeFileSync(f.replace(/\.md$/, '.old.md'), current)
       writeFileSync(f, text)
     }
+    await this.refreshKnowledge(repoKey, [...targets].map((f) => dirname(f)), this.teams.get(teamId).name, learnings)
     return file
+  }
+
+  /** Lessons into the vault as notes (once each), then the project's KNOWLEDGE.md. A broken vault never breaks lessons. */
+  private async refreshKnowledge(repoKey: string, dirs: string[], team: string, learnings: Learning[]): Promise<void> {
+    if (!this.knowledge?.enabled) return
+    try {
+      await this.knowledge.importLessons(team, learnings)
+      this.knowledge.writeDigest(repoKey, dirs)
+    } catch {
+      /* the vault is unreachable: the next refresh tries again */
+    }
+  }
+
+  /** Rewrites every project's KNOWLEDGE.md (agents may have saved notes since). */
+  refreshDigests(): void {
+    if (!this.knowledge?.enabled) return
+    const dirs = new Map<string, Set<string>>()
+    for (const s of this.sessions) {
+      const d = join(s.worktree, '.agentdeck')
+      if (existsSync(d)) dirs.set(s.repoKey, (dirs.get(s.repoKey) ?? new Set()).add(realpathSync(d)))
+    }
+    for (const [repo, set] of dirs) {
+      try {
+        this.knowledge.writeDigest(repo, [...set])
+      } catch {
+        /* see above */
+      }
+    }
   }
 
   /** Learnings for every team and repo that has a session, e.g. after joining a team. */
@@ -367,7 +400,14 @@ export class SessionManager extends EventEmitter {
     }
     const prompt = this.firstPrompt.get(session.id)
     this.firstPrompt.delete(session.id)
-    const cmd = session.agent === 'shell' ? undefined : agentCommand(session.agent, bin, resume && !!session.ran, session.worktree, prompt, session.model)
+    const extras =
+      session.agent === 'shell'
+        ? undefined
+        : await this.knowledge
+            ?.extras({ sessionId: session.id, title: session.title, agent: session.agent, repoKey: session.repoKey, author: this.nameIn(this.teamOf(session)), team: this.teams.get(session.teamId).name })
+            .catch(() => null)
+    const cmd =
+      session.agent === 'shell' ? undefined : agentCommand(session.agent, bin, resume && !!session.ran, session.worktree, prompt, session.model, extras ?? undefined)
     session.ran = true
     // A login shell gives the agent the same PATH the user has in their terminal.
     const proc = pty.spawn(userShell(), shellArgs(cmd), {

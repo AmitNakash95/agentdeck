@@ -402,6 +402,26 @@ export interface Settings {
   autoUpdate: boolean
   /** When the backup folder is a git repository: commit one file and push it, instead of dated copies. */
   backupGit: boolean
+  /** An Obsidian vault (or any folder) where agents write notes, in its AgentDeck/ folder ('' : off). */
+  knowledgeDir: string
+  /** Search the notes by meaning too, with a local Ollama embedding model (off: words only). */
+  knowledgeEmbeddings: boolean
+  knowledgeModel: string
+}
+
+/** The knowledge vault as Settings shows it. */
+export interface KnowledgeStatus {
+  enabled: boolean
+  dir: string
+  notes: number
+  projects: number
+  /** Why it is not working, if it is not (the folder is gone, node is missing). */
+  problem?: string
+  /** `node` is on PATH, so agents can start the notes server. */
+  agentsReady: boolean
+  embeddings: 'off' | 'ready' | 'unavailable'
+  /** Notes with a vector, when embeddings are on. */
+  embedded?: number
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -424,7 +444,10 @@ export const DEFAULT_SETTINGS: Settings = {
   favoriteAgent: '',
   agentModels: {},
   checkUpdates: true,
-  autoUpdate: false
+  autoUpdate: false,
+  knowledgeDir: '',
+  knowledgeEmbeddings: false,
+  knowledgeModel: 'bge-m3'
 }
 
 /** What the platform allows for "open at login" (not from a development build on macOS or Linux). */
@@ -496,6 +519,10 @@ export interface Api {
   backupStatus(): Promise<BackupStatus>
   backupNow(): Promise<BackupStatus>
   chooseBackupDir(): Promise<string | null>
+  knowledgeStatus(): Promise<KnowledgeStatus>
+  chooseKnowledgeDir(): Promise<string | null>
+  knowledgeSync(): Promise<KnowledgeStatus>
+  knowledgeOpen(): Promise<void>
   /** Copies text to the system clipboard (works whether or not the window has focus). */
   copy(text: string): Promise<void>
   settings(): Promise<{ settings: Settings; login: LoginSupport }>

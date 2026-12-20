@@ -1,0 +1,110 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { DEFAULT_SETTINGS, type Settings } from '../../shared/types'
+import { agentCommand } from '../commands'
+import { KnowledgeService, type Who } from './service'
+
+let home: string
+let vaultDir: string
+let settings: Settings
+const script = () => join(home, 'built', 'knowledge-mcp.js')
+const who: Who = { sessionId: 'ab12-cd', title: 'fix checkout', agent: 'claude', repoKey: 'github.com/acme/shop', author: 'Amit', team: 'Acme' }
+const make = (node: string | null = '/usr/bin/node') => new KnowledgeService(() => settings, home, script(), async () => node)
+
+beforeEach(() => {
+  home = mkdtempSync(join(tmpdir(), 'kh-'))
+  vaultDir = join(home, 'vault')
+  mkdirSync(vaultDir)
+  mkdirSync(join(home, 'built'))
+  writeFileSync(script(), 'console.log("server")')
+  settings = { ...DEFAULT_SETTINGS, knowledgeDir: vaultDir }
+})
+afterEach(() => rmSync(home, { recursive: true, force: true }))
+
+describe('KnowledgeService', () => {
+  it('is off until a folder is chosen', async () => {
+    settings = { ...DEFAULT_SETTINGS }
+    const k = make()
+    expect(k.enabled).toBe(false)
+    expect(k.vault()).toBeNull()
+    expect(await k.extras(who)).toBeNull()
+    expect(await k.status()).toMatchObject({ enabled: false, notes: 0 })
+    expect(await k.importLessons('Acme', [])).toBe(0)
+    k.writeDigest('x', [])
+    await k.sync()
+  })
+
+  it('gives Claude Code a config file that starts the notes server, and tells it to use it', async () => {
+    const e = (await make().extras(who))!
+    const file = /--mcp-config '([^']+)'/.exec(e.flags)![1]
+    const cfg = JSON.parse(readFileSync(file, 'utf8')).mcpServers['agentdeck-knowledge']
+    expect(cfg.command).toBe('/usr/bin/node')
+    expect(cfg.args).toEqual(expect.arrayContaining(['--vault', vaultDir, '--project', 'github.com/acme/shop', '--author', 'Amit', '--session', 'fix checkout', '--team', 'Acme']))
+    expect(cfg.args[0]).toBe(join(home, 'mcp', 'knowledge-mcp.js'))
+    expect(readFileSync(cfg.args[0], 'utf8')).toBe('console.log("server")')
+    const line = agentCommand('claude', '/bin/claude', false, home, 'do it', undefined, e)
+    expect(line).toMatch(/^'\/bin\/claude' --mcp-config '[^']+' --append-system-prompt ".*knowledge_search.*" 'do it'$/)
+    // The same for a local model run through Claude Code.
+    expect((await make().extras({ ...who, agent: 'ollama' }))!.flags).toContain('--mcp-config')
+  })
+
+  it('gives Codex the server as -c settings, valid TOML', async () => {
+    const e = (await make().extras({ ...who, agent: 'codex' }))!
+    expect(e.flags).toContain(`-c 'mcp_servers.agentdeck-knowledge.command="/usr/bin/node"'`)
+    expect(e.flags).toMatch(/-c 'mcp_servers\.agentdeck-knowledge\.args=\["[^']*knowledge-mcp\.js","--vault"/)
+    expect(agentCommand('codex', '/bin/codex', true, home, undefined, undefined, e)).toContain(`-c 'mcp_servers.agentdeck-knowledge.command="/usr/bin/node"' -c`)
+    expect(agentCommand('codex', '/bin/codex', true, home, undefined, undefined, e)).toMatch(/ resume --last$/)
+    expect(agentCommand('codex', '/bin/codex', false, home, 'go', 'gpt', e)).toMatch(/--model 'gpt' -c .* 'go'$/)
+  })
+
+  it('leaves the command alone for Gemini, a plain shell, no node, or no built script', async () => {
+    expect(await make().extras({ ...who, agent: 'gemini' })).toBeNull()
+    expect(await make().extras({ ...who, agent: 'shell' })).toBeNull()
+    expect(await make(null).extras(who)).toBeNull()
+    expect(await new KnowledgeService(() => settings, home, join(home, 'missing.js'), async () => '/n').extras(who)).toBeNull()
+    expect(agentCommand('gemini', '/bin/gemini', false, home, 'hi')).toBe(`'/bin/gemini' --prompt-interactive 'hi'`)
+    expect(agentCommand('claude', '/bin/claude', false, home)).not.toContain('--mcp-config')
+  })
+
+  it('passes the embedding model when search by meaning is on, and refreshes the copied script', async () => {
+    settings = { ...settings, knowledgeEmbeddings: true }
+    const k = make()
+    const first = JSON.parse(readFileSync(/--mcp-config '([^']+)'/.exec((await k.extras(who))!.flags)![1], 'utf8')).mcpServers['agentdeck-knowledge'].args as string[]
+    expect(first.slice(-4)).toEqual(['--embed-url', expect.stringMatching(/^http:\/\/[\w.]+:11434$/), '--embed-model', 'bge-m3'])
+    writeFileSync(script(), 'console.log("server v2, longer")')
+    expect(readFileSync(k.installScript()!, 'utf8')).toContain('v2')
+  })
+
+  it('brings team lessons in as notes once, writes the digest, and reports its state', async () => {
+    const k = make()
+    const lesson = { id: 'l1', repo: 'github.com/acme/shop', text: 'Run `make db` first.\nIt waits for the port.', author: 'Dana', session: 'ci', agent: 'claude', createdAt: '2026-11-02T09:00:00Z' }
+    expect(await k.importLessons('Acme', [lesson])).toBe(1)
+    expect(await make().importLessons('Acme', [lesson])).toBe(0) // a new process remembers
+    const dir = join(home, 'ctx')
+    mkdirSync(dir)
+    k.writeDigest('github.com/acme/shop', [dir])
+    expect(readFileSync(join(dir, 'KNOWLEDGE.md'), 'utf8')).toContain('[lesson] Run `make db` first')
+    expect(await k.status()).toMatchObject({ enabled: true, notes: 1, projects: 1, agentsReady: true, embeddings: 'off' })
+    expect(existsSync(join(vaultDir, 'AgentDeck', 'Start here.md'))).toBe(true)
+    await k.sync()
+    expect((await make(null).status()).problem).toMatch(/node/)
+  })
+
+  it('says so when the folder is gone, and when no model answers', async () => {
+    settings = { ...settings, knowledgeDir: join(home, 'gone'), knowledgeEmbeddings: true }
+    const k = make()
+    expect((await k.status()).problem).toMatch(/does not exist/)
+    expect(await k.importLessons('Acme', [])).toBe(0)
+    k.writeDigest('x', [])
+    settings = { ...settings, knowledgeDir: vaultDir, knowledgeModel: 'no-such-model' }
+    const prev = globalThis.fetch
+    globalThis.fetch = (async () => new Response('nope', { status: 404 })) as typeof fetch
+    try {
+      expect(await make().status()).toMatchObject({ embeddings: 'unavailable' })
+    } finally {
+      globalThis.fetch = prev
+    }
+  })
+})

@@ -49,6 +49,9 @@ export function sanitize(raw: unknown): Settings {
         ([k, v]) => k in AGENTS && typeof v === 'string' && MODEL_NAME.test(v)
       )
     ) as Settings['agentModels'],
+    knowledgeDir: typeof r.knowledgeDir === 'string' ? r.knowledgeDir.slice(0, 1024) : d.knowledgeDir,
+    knowledgeEmbeddings: bool(r.knowledgeEmbeddings, d.knowledgeEmbeddings),
+    knowledgeModel: typeof r.knowledgeModel === 'string' && MODEL_NAME.test(r.knowledgeModel) ? r.knowledgeModel : d.knowledgeModel,
     backupKeep: typeof r.backupKeep === 'number' && Number.isInteger(r.backupKeep) && r.backupKeep >= 1 && r.backupKeep <= 1000 ? r.backupKeep : d.backupKeep
   }
 }

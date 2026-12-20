@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Knowledge vault: point Settings at an Obsidian vault (or any folder) and agents write fixes, gotchas and decisions there as plain
+  Markdown notes (`knowledge_search`, `knowledge_get`, `knowledge_save` for Claude Code, Codex and local models), with duplicates
+  folded, related notes linked, and index notes so you can browse it without any agent. Team lessons flow in as notes.
+  Optional search by meaning with a local Ollama model (`bge-m3`). See `docs/design/knowledge-vault.md`.
+
 ## 0.1.0
 
 First public release.

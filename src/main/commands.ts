@@ -51,7 +51,13 @@ export async function ollamaModels(fetchFn: typeof fetch = fetch, env: NodeJS.Pr
   }
 }
 
-export function agentCommand(agent: AgentId, bin: string, resume: boolean, cwd: string, prompt?: string, model?: string): string {
+/** What the knowledge vault adds to an agent's command line: its notes server (already shell-quoted) and a sentence for it to read. */
+export interface Extras {
+  flags: string
+  hint: string
+}
+
+export function agentCommand(agent: AgentId, bin: string, resume: boolean, cwd: string, prompt?: string, model?: string, extras?: Extras): string {
   const base = invoke(bin)
   // A model the agent runs; checked by MODEL_NAME and quoted anyway.
   const m = model && MODEL_NAME.test(model) ? ` --model ${quoteArg(model)}` : ''
@@ -61,9 +67,12 @@ export function agentCommand(agent: AgentId, bin: string, resume: boolean, cwd: 
     const hint =
       'Lessons from earlier sessions on this repo are in .agentdeck/LEARNINGS.md, tools made for it (if any) in .agentdeck/TOOLS.md, and team skills (if any) in .agentdeck/SKILLS.md. Read them before you start. The branch and pull request of this session, and what to do with them, are in .agentdeck-session.md.'
     const cont = resume && hasClaudeConversation(cwd) ? ' --continue' : ''
-    return `${base}${cont}${m} --append-system-prompt ${JSON.stringify(hint)}${first}`
+    // --mcp-config takes any number of values: a flag must follow it, or it would swallow the first message.
+    return `${base}${cont}${m}${extras?.flags ? ` ${extras.flags}` : ''} --append-system-prompt ${JSON.stringify(extras?.hint ? `${hint} ${extras.hint}` : hint)}${first}`
   }
-  if (agent === 'codex' && resume) return `${base} resume --last${m}`
+  const x = extras?.flags ? ` ${extras.flags}` : ''
+  if (agent === 'codex' && resume) return `${base}${x} resume --last${m}`
+  if (agent === 'codex') return `${base}${m}${x}${first}`
   if (agent === 'gemini' && first) return `${base}${m} --prompt-interactive${first}`
   return `${base}${m}${first}`
 }
