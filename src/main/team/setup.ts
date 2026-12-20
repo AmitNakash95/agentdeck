@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { existsSync, readFileSync, writeFileSync, chmodSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Prerequisites } from '../../shared/types'
 import { runInShell, which } from '../platform'
@@ -27,13 +27,16 @@ export async function startLocalServer(projectDir: string, teamName: string): Pr
   if (!pre.dockerRunning) throw new Error('Docker is installed but not running. Open Docker Desktop, wait until it says it is running, then try again.')
 
   const envFile = join(dir, '.env')
-  if (!existsSync(envFile)) {
+  try {
     writeFileSync(
       envFile,
-      `TEAM_TOKEN=${randomBytes(24).toString('hex')}\nPOSTGRES_PASSWORD=${randomBytes(16).toString('hex')}\nPORT=${PORT}\nTEAM_NAME=${teamName.replace(/\n/g, ' ')}\n`
+      `TEAM_TOKEN=${randomBytes(24).toString('hex')}\nPOSTGRES_PASSWORD=${randomBytes(16).toString('hex')}\nPORT=${PORT}\nTEAM_NAME=${teamName.replace(/\n/g, ' ')}\n`,
+      { flag: 'wx', mode: 0o600 }
     )
-    chmodSync(envFile, 0o600)
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e // keep the existing secrets
   }
+
   const env = readFileSync(envFile, 'utf8')
   const token = /^TEAM_TOKEN=([^,\n]+)/m.exec(env)?.[1]
   const port = /^PORT=(\d+)/m.exec(env)?.[1] ?? String(PORT)

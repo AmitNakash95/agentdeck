@@ -30,11 +30,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: github/codeql-action/init@faf3e3d1797bc5b1e86869552ce4a683cbc8d678 # v4.39.7
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: ${{ matrix.language }}
-          queries: security-extended
-      - uses: github/codeql-action/analyze@faf3e3d1797bc5b1e86869552ce4a683cbc8d678 # v4.39.7
+          config-file: ./.github/codeql/codeql-config.yml
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: /language:${{ matrix.language }}
           # Code scanning (the Security tab) needs a public repo; a private one keeps the results here.
@@ -90,7 +90,7 @@ jobs:
           format: sarif
           output: trivy-config.sarif
           exit-code: '0'
-      - uses: github/codeql-action/upload-sarif@faf3e3d1797bc5b1e86869552ce4a683cbc8d678 # v4.39.7
+      - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         if: ${{ !github.event.repository.private }}
         with:
           sarif_file: trivy-config.sarif

@@ -1,0 +1,8 @@
+name: AgentDeck CodeQL config
+queries:
+  - uses: security-extended
+query-filters:
+  # The app's job is to call the team server named in the user's own team config (~/.agentdeck/teams/<id>/config.json,
+  # chmod 600), with that config's token. A request "depending on file data" is the feature, not a leak.
+  - exclude:
+      id: js/file-access-to-http

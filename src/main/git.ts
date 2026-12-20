@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { closeSync, existsSync, fstatSync, openSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -115,13 +115,16 @@ export async function changeStats(worktree: string, base: string) {
   for (const f of extra) {
     files.add(f)
     // New files count as added lines (small text files only; binaries and big files count as a file).
+    let fd: number | undefined
     try {
-      const full = join(worktree, f)
-      if (statSync(full).size > 1_000_000) continue
-      const text = readFileSync(full, 'utf8')
+      fd = openSync(join(worktree, f), 'r')
+      if (fstatSync(fd).size > 1_000_000) continue
+      const text = readFileSync(fd, 'utf8')
       if (!text.includes('\0')) added += text.split('\n').length - (text.endsWith('\n') ? 1 : 0)
     } catch {
       /* removed meanwhile */
+    } finally {
+      if (fd !== undefined) closeSync(fd)
     }
   }
   return { commits: Number(count.trim()) || 0, files: files.size, added, removed, uncommitted: status.trim().length > 0, untracked: extra }

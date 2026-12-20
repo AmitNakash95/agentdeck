@@ -3,18 +3,23 @@ updates:
   - package-ecosystem: npm
     directory: /
     schedule: { interval: weekly }
+    cooldown: { default-days: 7 } # let new releases settle (and bad ones get pulled) before adopting them
     groups:
       minor-and-patch:
         update-types: [minor, patch]
   - package-ecosystem: npm
     directory: /server
     schedule: { interval: weekly }
+    cooldown: { default-days: 7 } # let new releases settle (and bad ones get pulled) before adopting them
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
+    cooldown: { default-days: 7 } # let new releases settle (and bad ones get pulled) before adopting them
   - package-ecosystem: docker
     directory: /server
     schedule: { interval: weekly }
+    cooldown: { default-days: 7 } # let new releases settle (and bad ones get pulled) before adopting them
   - package-ecosystem: terraform
     directories: [/deploy/gcp, /deploy/aws]
     schedule: { interval: weekly }
+    cooldown: { default-days: 7 } # let new releases settle (and bad ones get pulled) before adopting them

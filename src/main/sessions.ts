@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, realpathSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync, realpathSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { EventEmitter } from 'node:events'
 import * as pty from 'node-pty'
@@ -77,7 +77,13 @@ export class SessionManager extends EventEmitter {
     }
     for (const f of targets) {
       // Keep notes written by hand before learnings were managed here.
-      if (existsSync(f) && !readFileSync(f, 'utf8').includes(Team.MARKER)) renameSync(f, f.replace(/\.md$/, '.old.md'))
+      let current: string | null = null
+      try {
+        current = readFileSync(f, 'utf8')
+      } catch {
+        /* none yet */
+      }
+      if (current !== null && !current.includes(Team.MARKER)) writeFileSync(f.replace(/\.md$/, '.old.md'), current)
       writeFileSync(f, text)
     }
     return file

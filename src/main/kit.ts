@@ -1,5 +1,5 @@
 import { app } from 'electron'
-import { cpSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { cpSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { HOME } from './store'
 
@@ -12,7 +12,13 @@ export function kitDir(): string {
   if (!app.isPackaged) return app.getAppPath()
   const dir = join(HOME, 'kit')
   const stamp = join(dir, '.version')
-  if (!existsSync(stamp) || readFileSync(stamp, 'utf8') !== app.getVersion()) {
+  let copied = ''
+  try {
+    copied = readFileSync(stamp, 'utf8')
+  } catch {
+    /* first run */
+  }
+  if (copied !== app.getVersion()) {
     cpSync(join(process.resourcesPath, 'kit'), dir, { recursive: true, force: true })
     writeFileSync(stamp, app.getVersion())
   }
