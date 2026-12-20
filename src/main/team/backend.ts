@@ -1,4 +1,4 @@
-import type { Learning, Presence } from '../../shared/types'
+import type { BackendKind, Learning, Presence } from '../../shared/types'
 
 /**
  * Team storage. Every backend stores the same two things:
@@ -6,7 +6,7 @@ import type { Learning, Presence } from '../../shared/types'
  * - presence: one row per running session, refreshed every few seconds; stale rows are ignored.
  */
 export interface TeamBackend {
-  readonly kind: 'local' | 'selfhosted' | 'cloud'
+  readonly kind: BackendKind
   /** Throws with a readable reason when the backend cannot be reached or rejects the credentials. */
   check(): Promise<void>
   listLearnings(repo: string): Promise<Learning[]>

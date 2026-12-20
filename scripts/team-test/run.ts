@@ -104,6 +104,15 @@ if (process.env.SKIP_DOCKER) {
       { backend: 'selfhosted', user: '', url: server, token: 'wrong-token-0123456789' }
     )
 
+    // Google Cloud and AWS run this same server (deploy/gcp, deploy/aws); the app talks to it the same way.
+    for (const kind of ['gcp', 'aws'] as const) {
+      await sharedBehaviour(
+        kind,
+        { backend: kind, user: '', url: server, token: 'test-team-token-0123456789' },
+        { backend: kind, user: '', url: server, token: 'wrong-token-0123456789' }
+      )
+    }
+
     // Offline outbox: learnings saved while the server is unreachable upload later.
     {
       const repo = `github.com/acme/offline-${Date.now()}`

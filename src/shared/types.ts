@@ -67,15 +67,15 @@ export interface Api {
 }
 
 /** Where team data (learnings, presence) lives. Code and worktrees always stay local and sync through git. */
-export type BackendKind = 'local' | 'selfhosted' | 'cloud'
+export type BackendKind = 'local' | 'selfhosted' | 'gcp' | 'aws' | 'cloud'
 
 export interface TeamConfig {
   backend: BackendKind
   /** Your name as teammates see it. */
   user: string
-  /** selfhosted: the AgentDeck server URL. cloud: the Supabase project URL. */
+  /** selfhosted, gcp, aws: the AgentDeck server URL. cloud: the Supabase project URL. */
   url?: string
-  /** selfhosted: the team token. cloud: the Supabase API key. */
+  /** selfhosted, gcp, aws: the team token. cloud: the Supabase API key. */
   token?: string
 }
 

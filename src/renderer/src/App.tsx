@@ -7,10 +7,19 @@ const recentRepos = (): string[] => JSON.parse(localStorage.getItem(RECENT_KEY) 
 const rememberRepo = (repo: string) =>
   localStorage.setItem(RECENT_KEY, JSON.stringify([repo, ...recentRepos().filter((r) => r !== repo)].slice(0, 8)))
 const repoName = (path: string) => path.split('/').pop() ?? path
+const PLACEHOLDER: Record<TeamConfig['backend'], string> = {
+  local: '',
+  selfhosted: 'http://agentdeck.office.lan:8787',
+  gcp: 'https://agentdeck-xxxxxxxxxx-ew.a.run.app',
+  aws: 'https://dxxxxxxxxxxxxx.cloudfront.net',
+  cloud: 'https://xyzcompany.supabase.co'
+}
 const BACKEND_LABEL: Record<TeamConfig['backend'], string> = {
   local: 'Local only',
   selfhosted: 'Team server',
-  cloud: 'Cloud (Supabase)'
+  gcp: 'Google Cloud',
+  aws: 'AWS',
+  cloud: 'Supabase'
 }
 
 export function App() {
@@ -418,6 +427,10 @@ function TeamSettings({ onClose }: { onClose: () => void }) {
           {config.backend === 'local' && 'Everything stays on this computer. Nothing is shared.'}
           {config.backend === 'selfhosted' &&
             'Your own AgentDeck server (server/ in this repo, docker compose up) on an office machine or VM. Data never leaves your infrastructure.'}
+          {config.backend === 'gcp' &&
+            'The team server on Cloud Run with Cloud SQL, in your Google Cloud project. Deploy with deploy/gcp/deploy.sh <project-id>; it prints the URL and how to get the token.'}
+          {config.backend === 'aws' &&
+            'The team server on ECS Fargate with RDS, behind CloudFront, in your AWS account. Deploy with deploy/aws/deploy.sh [region]; it prints the URL and how to get the token.'}
           {config.backend === 'cloud' &&
             'A Supabase project (free tier works). Run supabase/schema.sql in its SQL editor first. Learnings and session titles are stored there.'}
         </p>
@@ -429,7 +442,7 @@ function TeamSettings({ onClose }: { onClose: () => void }) {
             <input
               value={config.url ?? ''}
               onChange={(e) => set({ url: e.target.value })}
-              placeholder={config.backend === 'cloud' ? 'https://xyzcompany.supabase.co' : 'http://agentdeck.office.lan:8787'}
+              placeholder={PLACEHOLDER[config.backend]}
             />
             <label>{config.backend === 'cloud' ? 'API key' : 'Team token'}</label>
             <input type="password" value={config.token ?? ''} onChange={(e) => set({ token: e.target.value })} />

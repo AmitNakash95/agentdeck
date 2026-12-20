@@ -27,11 +27,15 @@ Repos are matched by their `origin` URL, so `git@github.com:acme/app.git` and `h
 |---|---|---|
 | Local only (default) | nothing | `~/.agentdeck` on this computer |
 | Team server | `cd server && cp .env.example .env` (set `TEAM_TOKEN`, `POSTGRES_PASSWORD`), then `docker compose up -d` on an office machine or VM | your Postgres; nothing leaves your infrastructure |
-| Cloud (Supabase) | a Supabase project (free tier works); run `supabase/schema.sql` in its SQL editor; use the project URL and API key | Supabase's hosted Postgres |
+| Google Cloud | `deploy/gcp/deploy.sh <project-id> [region]`: Cloud Run + Cloud SQL Postgres, secrets in Secret Manager | your GCP project |
+| AWS | `deploy/aws/deploy.sh [region]`: ECS Fargate (ARM) + RDS Postgres behind CloudFront (HTTPS), secrets in Secrets Manager | your AWS account (default VPC) |
+| Supabase | a Supabase project (free tier works); run `supabase/schema.sql` in its SQL editor; use the project URL and API key | Supabase's hosted Postgres |
 
 If the backend is unreachable, learnings wait in an outbox and upload when it is back; the status line shows how many are waiting. Settings, including the token, are in `~/.agentdeck/config.json` (readable only by you).
 
-For the cloud option, use a Supabase project only for this team: its key works as the team password. Put the team server behind HTTPS (a reverse proxy) if it is reachable outside the office network.
+Google Cloud and AWS run the same team server as the self-hosted option, so the app treats them the same way. Each deploy script needs `terraform` and that cloud's CLI signed in (`gcloud`, or `aws` plus Docker); Terraform shows the plan and asks before creating anything, and the database has deletion protection on by default. Expect small monthly costs: roughly a micro Cloud SQL instance on GCP (Cloud Run scales to zero), and on AWS a micro RDS instance, one small Fargate task and a load balancer.
+
+For Supabase, use a project only for this team: its key works as the team password. Put the team server behind HTTPS (a reverse proxy) if it is reachable outside the office network.
 
 ## Requirements
 
@@ -44,7 +48,7 @@ For the cloud option, use a Supabase project only for this team: its key works a
 npm install      # also rebuilds node-pty for Electron
 npm run dev      # hot reload
 npm run smoke    # end-to-end check of the session engine (worktree, PTY, diff, commit, archive)
-npm run test:team  # team storage: self-hosted server and Supabase REST in Docker, two machines, offline outbox
+npm run test:team  # team storage: the team server (as self-hosted, GCP and AWS) and Supabase REST in Docker, two machines, offline outbox
 npm run dist     # build an unsigned AgentDeck.app into dist/
 ```
 
@@ -59,6 +63,7 @@ npm run dist     # build an unsigned AgentDeck.app into dist/
 | Team storage: local, self-hosted, Supabase; outbox; presence | `src/main/team/` |
 | Self-hosted team server (Node + Postgres, Docker Compose) | `server/` |
 | Supabase schema | `supabase/schema.sql` |
+| Google Cloud and AWS deployments (Terraform) | `deploy/gcp/`, `deploy/aws/` |
 | UI (React + xterm.js) | `src/renderer/src/` |
 
 ## Ideas for next steps

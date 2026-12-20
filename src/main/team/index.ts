@@ -11,9 +11,8 @@ import { SelfHostedBackend } from './selfhosted'
 export function makeBackend(config: TeamConfig, home: string): TeamBackend {
   if (config.backend === 'local') return new LocalBackend(home)
   if (!config.url || !config.token) throw new Error('A URL and a token are required')
-  return config.backend === 'selfhosted'
-    ? new SelfHostedBackend(config.url, config.token)
-    : new CloudBackend(config.url, config.token)
+  if (config.backend === 'cloud') return new CloudBackend(config.url, config.token)
+  return new SelfHostedBackend(config.url, config.token, config.backend)
 }
 
 /**

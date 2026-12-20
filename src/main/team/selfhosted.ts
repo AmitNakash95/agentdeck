@@ -1,13 +1,15 @@
 import type { Learning, Presence } from '../../shared/types'
 import { http, type TeamBackend } from './backend'
 
-/** Talks to the AgentDeck team server (`server/`), run on an office machine or any VM with Docker Compose. */
+/**
+ * Talks to the AgentDeck team server (`server/`), wherever it runs: an office machine with Docker Compose,
+ * Google Cloud Run (`deploy/gcp`) or AWS ECS (`deploy/aws`). Same API everywhere.
+ */
 export class SelfHostedBackend implements TeamBackend {
-  readonly kind = 'selfhosted' as const
-
   constructor(
     private url: string,
-    private token: string
+    private token: string,
+    readonly kind: 'selfhosted' | 'gcp' | 'aws' = 'selfhosted'
   ) {
     this.url = url.replace(/\/+$/, '')
   }

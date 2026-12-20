@@ -1,5 +1,5 @@
 // AgentDeck team server: shared learnings and live session presence for a team, on Postgres.
-// Env: DATABASE_URL, TEAM_TOKEN (comma-separated for several), PORT (default 8787).
+// Env: DATABASE_URL, TEAM_TOKEN (comma-separated for several), PORT (default 8787), DATABASE_SSL, DATABASE_POOL.
 import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
 import { timingSafeEqual } from 'node:crypto'
@@ -16,7 +16,10 @@ if (!tokens.length) {
   process.exit(1)
 }
 
-const pool = new pg.Pool({ connectionString: DATABASE_URL, max: 10 })
+// DATABASE_SSL: unset = plain (Docker network, Cloud SQL socket); 'require' = encrypted (AWS RDS inside the VPC);
+// 'verify' = encrypted and the server certificate checked against the system CAs.
+const ssl = { require: { rejectUnauthorized: false }, verify: { rejectUnauthorized: true } }[process.env.DATABASE_SSL ?? '']
+const pool = new pg.Pool({ connectionString: DATABASE_URL, max: Number(process.env.DATABASE_POOL ?? 10), ssl })
 await pool.query(readFileSync(new URL('./schema.sql', import.meta.url), 'utf8'))
 
 const AGENTS = new Set(['claude', 'codex', 'gemini', 'shell'])

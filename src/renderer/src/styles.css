@@ -76,3 +76,4 @@ kbd { font-size: 11px; opacity: 0.6; margin-inline-start: 6px; }
 .team-status .warn { color: var(--amber); }
 .teammate { cursor: default; opacity: 0.85; }
 .small { font-size: 12px; margin: 2px 0 0; }
+.modal .row { flex-wrap: wrap; }
