@@ -245,6 +245,28 @@ if (process.env.SKIP_DOCKER) {
         await as(danaToken, 'PUT', '/v1/presence', [danaRow])
         check((await live()).find((p) => p.id === danaRow.id)?.user === 'Dana', 'security: a member appears under their own name')
       }
+      // Roles: only the team's creator makes admins; an admin invites and removes members but cannot touch another admin.
+      {
+        const rita = machine('rita')
+        await rita.join(await admin.invite('Rita'), 'Rita')
+        const cam = machine('cam')
+        await cam.join(await admin.invite('Cam'), 'Cam')
+        const id = (name: string) => admin.members().then((l) => l.find((x) => x.name === name)!.id)
+        const refused = (p: Promise<unknown>) => p.then(() => '', (e: Error) => e.message)
+        check(/403|creator/.test(await refused(rita.setRole(await id('Rita'), 'admin'))), 'roles: a member cannot make themselves admin')
+        await admin.setRole(await id('Rita'), 'admin')
+        await admin.setRole(await id('Cam'), 'admin')
+        const ri = await rita.info()
+        check(ri?.role === 'admin' && !ri.owner && (await admin.info())?.owner === true, 'roles: a promoted admin is an admin, the creator is the owner')
+        check((await rita.members()).find((x) => x.name === 'Rita')?.role === 'admin', 'roles: the member list shows who is admin')
+        check(/403|creator/.test(await refused(rita.setRole(await id('Dana'), 'admin'))), 'roles: an admin cannot make others admins')
+        check(/403|creator/.test(await refused(rita.revoke(await id('Cam')))), 'roles: an admin cannot remove another admin')
+        await rita.invite('Sam')
+        await admin.revoke(await id('Cam'))
+        await admin.setRole(await id('Rita'), 'member')
+        check(/403|admin/.test(await refused(rita.invite('Tom'))), 'roles: a demoted admin can no longer invite')
+        await admin.revoke(await id('Rita'))
+      }
       const denied = await dana.invite('Eve').then(() => '', (e: Error) => e.message)
       check(/403|admin/.test(denied), 'invites: a member cannot invite others')
       const m = (await admin.members()).find((x) => x.name === 'Dana')!

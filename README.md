@@ -168,6 +168,7 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 - **Repositories locked to teams**: the admin lists the repositories a team accepts (`github.com/acme/shop`, or `github.com/acme/*` for all of an owner), and the team server refuses sessions, lessons and tools from any other, over MCP too. A repository can pin itself with a committed `.agentdeck.json` (`{"teams": ["teams.acme.dev"]}`, or `[]` to stay Personal), and a repository AgentDeck has never seen starts Personal. A private repository never reaches the wrong team by a wrong click.
 - **Shared lessons**: `.agentdeck/LEARNINGS.md` in every worktree, kept out of git; agents are told to read it first.
 - **Overview** (`⌘0` / `Ctrl+0`): what needs you, longest first; changes to review, sized in lines; who is on which project, with overlaps flagged; the **team activity** feed (who started and finished what, lessons, approved skills and tools, merged pull requests); the latest lessons.
+- **Admins**: whoever created the team is its creator and can make members admins (and take it back). Admins invite and remove members and approve shared tools, skills and context; only the creator manages admins.
 - **MCP endpoint** on every team server: remote agents do what a person in AgentDeck does.
 - **Your own hardware**: put the team server on a remote computer you reach over SSH. AgentDeck installs it there, keeps it closed to the network, and connects through an encrypted tunnel that reopens after sleep or a network change.
 

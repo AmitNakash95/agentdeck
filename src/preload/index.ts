@@ -18,6 +18,7 @@ const api: Api = {
   removeRepoRule: (id, pattern) => ipcRenderer.invoke('team:repos:remove', id, pattern),
   inviteMember: (id, name) => ipcRenderer.invoke('team:invite', id, name),
   revokeMember: (id, memberId) => ipcRenderer.invoke('team:revoke', id, memberId),
+  setMemberRole: (id, memberId, role) => ipcRenderer.invoke('team:role', id, memberId, role),
   mcpEndpoint: (id) => ipcRenderer.invoke('team:mcp', id),
   shareCode: (id) => ipcRenderer.invoke('team:shareCode', id),
   prerequisites: () => ipcRenderer.invoke('team:prereqs'),

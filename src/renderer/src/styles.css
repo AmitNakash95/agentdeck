@@ -293,7 +293,7 @@ kbd { font: 11px system-ui; opacity: 0.6; margin-inline-start: 6px; letter-spaci
 .copy code { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px ui-monospace, 'SF Mono', Menlo, monospace; }
 .invite { border: 1px solid color-mix(in srgb, var(--accent) 50%, transparent); background: color-mix(in srgb, var(--accent) 8%, transparent); border-radius: 14px; padding: 10px 12px; margin-top: 8px; animation: rise 260ms var(--ease); }
 .invite p { margin: 0 0 6px; }
-.member { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.member { display: grid; grid-template-columns: 1fr; grid-auto-flow: column; grid-auto-columns: auto; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .strike { text-decoration: line-through; }
 .steps { padding-inline-start: 18px; display: flex; flex-direction: column; gap: 8px; }
 .warn { color: var(--amber); }
@@ -741,3 +741,10 @@ h2 > .icon, h3 > .icon { color: var(--muted); }
 .more-options > summary .optional { font-weight: 400; color: var(--muted); font-size: 12px; margin-inline-start: 6px; }
 
 .tools-tabs { width: fit-content; margin: 4px 0 14px; }
+
+/* Cards keep their text at the top left (a button with an icon is otherwise centered) */
+button.card, button.card:has(> .icon) { align-items: flex-start; justify-content: flex-start; }
+.modal .fit { align-self: flex-start; width: auto; }
+.modal .danger-zone { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+
+.badge { display: inline-block; margin-inline-start: 8px; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); vertical-align: 1px; }

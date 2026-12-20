@@ -50,6 +50,10 @@ export class SelfHostedBackend implements TeamBackend {
     await this.call('/v1/members/revoke', 'POST', { id })
   }
 
+  async setMemberRole(id: string, role: 'admin' | 'member'): Promise<void> {
+    await this.call('/v1/members/role', 'POST', { id, role })
+  }
+
   listSkills(): Promise<TeamSkill[]> {
     return this.call('/v1/skills')
   }

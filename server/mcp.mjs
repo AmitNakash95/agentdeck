@@ -185,10 +185,10 @@ export function mcp({ pool, teamName, version, kind = 'selfhosted', publicUrl, a
     async team_info(_a, who) {
       const info = { team: teamName, you: who.name, role: who.role }
       if (!isAdmin(who)) return ok(`${teamName}: you are ${who.name} (member).`, info)
-      const { rows } = await pool.query('select id, name, created_at from members where revoked_at is null order by created_at')
-      const members = rows.map((r) => ({ member_id: r.id, name: r.name, since: day(r.created_at) }))
+      const { rows } = await pool.query('select id, name, role, created_at from members where revoked_at is null order by created_at')
+      const members = rows.map((r) => ({ member_id: r.id, name: r.name, role: r.role, since: day(r.created_at) }))
       return ok(
-        `${teamName}: you are the admin. Members (${members.length}):\n` + members.map((m) => `- ${m.name} (member_id ${m.member_id}, since ${m.since})`).join('\n'),
+        `${teamName}: you are the admin. Members (${members.length}):\n` + members.map((m) => `- ${m.name}${m.role === 'admin' ? ' (admin)' : ''} (member_id ${m.member_id}, since ${m.since})`).join('\n'),
         { ...info, members }
       )
     },
@@ -296,7 +296,10 @@ export function mcp({ pool, teamName, version, kind = 'selfhosted', publicUrl, a
 
     async remove_member(a, who) {
       if (!isAdmin(who)) throw new ToolError('Only the team admin can remove members.')
-      const { rowCount } = await pool.query('update members set revoked_at = now() where id = $1 and revoked_at is null', [need(a.member_id, 'member_id', 64)])
+      const target = need(a.member_id, 'member_id', 64)
+      const found = await pool.query('select role from members where id = $1 and revoked_at is null', [target])
+      if (found.rows[0]?.role === 'admin' && !who.owner) throw new ToolError("Only the team's creator can remove an admin.")
+      const { rowCount } = await pool.query('update members set revoked_at = now() where id = $1 and revoked_at is null', [target])
       return ok(rowCount ? 'Removed. Their code, token and agents stop working now.' : 'No active member with that id.')
     }
   }

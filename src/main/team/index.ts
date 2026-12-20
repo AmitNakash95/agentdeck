@@ -146,6 +146,10 @@ export class Team {
     await this.server()?.revokeMember(id)
   }
 
+  async setRole(id: string, role: 'admin' | 'member'): Promise<void> {
+    await this.server()?.setMemberRole(id, role)
+  }
+
   /** Supabase has one shared key, so its invite is that key. */
   shareCode(): string {
     if (this.config.backend !== 'cloud' || !this.config.url || !this.config.token) throw new Error('Only for Supabase teams')

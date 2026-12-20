@@ -708,6 +708,8 @@ export interface Api {
   /** Creates a member and returns their invite code (shown once). */
   inviteMember(teamId: string, name: string): Promise<string>
   revokeMember(teamId: string, memberId: string): Promise<void>
+  /** Creator only: make a member an admin, or an admin a member again. */
+  setMemberRole(teamId: string, memberId: string, role: 'admin' | 'member'): Promise<void>
   /** The team's MCP endpoint and your token, for connecting remote agents. Null for Personal and Supabase. */
   mcpEndpoint(teamId: string): Promise<{ url: string; token: string } | null>
   /** Invite code for a Supabase team (the shared key). */
@@ -765,12 +767,15 @@ export interface TeamInfo {
   team: string
   /** admin can invite and remove members. */
   role: 'admin' | 'member'
+  /** The team's creator (holds the server's own admin token): the only one who can make members admins. */
+  owner?: boolean
   name: string
 }
 
 export interface Member {
   id: string
   name: string
+  role?: 'admin' | 'member'
   createdAt: string
   revoked: boolean
 }

@@ -437,10 +437,8 @@ function SessionView({
   const [error, setError] = useState('')
   const run = (p: Promise<unknown>) => p.catch((e: Error) => setError(e.message))
 
-  const saveLearning = () => {
-    const text = prompt('What should future sessions on this repo know?')
-    if (text?.trim()) void run(window.api.addLearning(session.id, text))
-  }
+  const [learning, setLearning] = useState(false)
+  const saveLearning = () => setLearning(true)
   const archive = () => void run(window.api.askArchive(session.id).then((done) => done && onArchived()))
 
   // From the sidebar's right-click menu.
@@ -529,6 +527,58 @@ function SessionView({
       {error && <div className="error" onClick={() => setError('')}>{error}</div>}
       <TerminalPane id={session.id} visible={tab === 'terminal'} />
       {tab === 'changes' && <Changes session={session} onError={setError} />}
+      {learning && <LearningDialog session={session} onClose={() => setLearning(false)} />}
+    </div>
+  )
+}
+
+/** Save learning: one note for every future session on this repository (Electron has no window.prompt). */
+function LearningDialog({ session, onClose }: { session: Session; onClose: () => void }) {
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const save = () => {
+    setBusy(true)
+    window.api
+      .addLearning(session.id, text.trim())
+      .then(onClose)
+      .catch((e: Error) => {
+        setError(e.message)
+        setBusy(false)
+      })
+  }
+  return (
+    <div className="modal-bg" onClick={onClose}>
+      <form
+        className="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="learn-title"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => e.key === 'Escape' && onClose()}
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (text.trim()) save()
+        }}
+      >
+        <h2 id="learn-title">Save a learning</h2>
+        <label htmlFor="learn-text">What should future sessions on this repository know?</label>
+        <textarea
+          id="learn-text"
+          autoFocus
+          rows={5}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => (e.metaKey || e.ctrlKey) && e.key === 'Enter' && text.trim() && save()}
+          placeholder="e.g. Run the migrations before the integration tests, or the orders table is missing."
+        />
+        <p className="muted">Every new session here reads it, and your team does too if this session is shared.</p>
+        {error && <div className="error">{error}</div>}
+        <div className="row end">
+          <button type="button" onClick={onClose}>Cancel</button>
+          <button className="primary" disabled={!text.trim() || busy}>{busy ? 'Saving…' : 'Save'}</button>
+        </div>
+      </form>
     </div>
   )
 }

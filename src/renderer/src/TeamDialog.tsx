@@ -476,7 +476,7 @@ function Connected({ team, onLeave }: { team: TeamSummary; onLeave: () => void }
       <h2>{info?.team ?? team.name}</h2>
       <p className="muted">
         {KIND_LABEL[team.backend]} · you are <strong>{team.user}</strong>
-        {info?.role === 'admin' && ' (admin)'} ·{' '}
+        {info?.role === 'admin' && (info.owner ? ' (creator and admin)' : ' (admin)')} ·{' '}
         {team.ok ? 'connected' : <span className="warn">offline: {team.error}</span>}
         {!!team.pending && ` · ${team.pending} lesson(s) waiting to upload`}
       </p>
@@ -511,14 +511,27 @@ function Connected({ team, onLeave }: { team: TeamSummary; onLeave: () => void }
           {members.every((m) => m.revoked) && <p className="muted">Nobody yet. Invite your first teammate above.</p>}
           {members.filter((m) => !m.revoked).map((m) => (
             <div key={m.id} className="member">
-              <span>{m.name}</span>
+              <span>
+                {m.name}
+                {m.role === 'admin' && <span className="badge">Admin</span>}
+              </span>
               <span className="muted">since {m.createdAt.slice(0, 10)}</span>
-              <button
-                className="danger"
-                onClick={() => confirm(`Remove ${m.name}? Their invite code stops working at once.`) && void window.api.revokeMember(team.id, m.id).then(load)}
-              >
-                Remove
-              </button>
+              {info.owner && (
+                <button
+                  title={m.role === 'admin' ? `${m.name} goes back to being a member` : `${m.name} can then invite and remove members and approve what the team shares`}
+                  onClick={() => void window.api.setMemberRole(team.id, m.id, m.role === 'admin' ? 'member' : 'admin').then(load)}
+                >
+                  {m.role === 'admin' ? 'Remove admin' : 'Make admin'}
+                </button>
+              )}
+              {(info.owner || m.role !== 'admin') && (
+                <button
+                  className="danger"
+                  onClick={() => confirm(`Remove ${m.name}? Their invite code stops working at once.`) && void window.api.revokeMember(team.id, m.id).then(load)}
+                >
+                  Remove
+                </button>
+              )}
             </div>
           ))}
         </>
@@ -541,7 +554,7 @@ function Connected({ team, onLeave }: { team: TeamSummary; onLeave: () => void }
 
       <ConnectAgent teamId={team.id} />
 
-      <div className="row">
+      <div className="row danger-zone">
         <button className="danger" onClick={() => void leave()}><Icon name="leave" size={14} />Leave team</button>
       </div>
     </>
@@ -640,7 +653,7 @@ function ConnectAgent({ teamId }: { teamId: string }) {
           <Copy text={json} />
         </>
       ) : (
-        <button type="button" onClick={() => setShow(true)}>Show connection commands</button>
+        <button type="button" className="fit" onClick={() => setShow(true)}>Show connection commands</button>
       )}
     </>
   )
