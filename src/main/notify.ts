@@ -18,7 +18,7 @@ export const NOTE_SETTING: Record<NoteKind, keyof Settings> = {
   lesson: 'notifyLessons',
   tool: 'notifyTools',
   pr: 'notifyDone',
-  update: 'autoUpdate'
+  update: 'checkUpdates'
 }
 
 /** New team-tool suggestions, folded into one note. */

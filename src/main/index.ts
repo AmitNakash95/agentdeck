@@ -450,7 +450,8 @@ function updateSettings(patch: Partial<Settings>): Settings {
   const prev = settings
   settings = next
   apply(prev, next)
-  if (prev.autoUpdate !== next.autoUpdate) updates?.schedule(next.autoUpdate)
+  if (prev.checkUpdates !== next.checkUpdates) updates?.schedule(next.checkUpdates)
+  if (prev.autoUpdate !== next.autoUpdate) void updates?.setAuto(next.autoUpdate)
   saveSettings(next)
   send('settings', next)
   return next
@@ -460,7 +461,9 @@ let updates: Updates | undefined
 ipcMain.handle('updates:status', () => updates?.status ?? { state: 'idle', mode: 'off', current: app.getVersion() })
 ipcMain.handle('updates:check', () => updates?.check())
 ipcMain.handle('updates:install', async () => {
+  // Only ever on your click: restart into a downloaded version, download an announced one, or open the release page.
   if (updates?.status.state === 'ready') await updates.install()
+  else if (updates?.status.state === 'available' && updates.status.mode === 'auto') await updates.download()
   else void shell.openExternal(RELEASES)
 })
 ipcMain.handle('sessions:list', () => sessions.list())
@@ -710,10 +713,16 @@ app.whenReady().then(() => {
     send('updates:status', s)
     if (s.state === 'ready' && prev.state !== 'ready')
       notify({ kind: 'update', title: `AgentDeck ${s.version} is ready`, body: 'Restart to update. Your sessions resume where they were.', command: { type: 'settings' } })
-    if (s.state === 'available' && prev.state !== 'available' && s.mode === 'manual')
-      notify({ kind: 'update', title: `AgentDeck ${s.version} is out`, body: 'Download it from the release page (Settings → Updates).', command: { type: 'settings' } })
+    if (s.state === 'available' && prev.state !== 'available')
+      notify({
+        kind: 'update',
+        title: `AgentDeck ${s.version} is out`,
+        body: s.mode === 'auto' ? 'Update when you are ready: Settings → Updates.' : 'Download it from the release page (Settings → Updates).',
+        command: { type: 'settings' }
+      })
   })
-  updates.schedule(settings.autoUpdate)
+  void updates.setAuto(settings.autoUpdate)
+  updates.schedule(settings.checkUpdates)
   createWindow()
   app.on('activate', () => showWindow())
 })

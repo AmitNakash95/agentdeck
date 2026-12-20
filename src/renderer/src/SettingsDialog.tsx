@@ -234,14 +234,16 @@ function UpdatesSection({ settings, set }: { settings: Settings; set: (p: Partia
           : u.state === 'ready'
             ? `${u.version} is downloaded and checked. Restart to use it.`
             : u.state === 'available'
-              ? `${u.version} is out. ${navigator.platform.startsWith('Mac') ? 'This copy is not signed, so macOS needs you to install it: download it, then replace the app.' : 'Download it from the release page.'}`
+              ? u.mode === 'auto'
+                ? `${u.version} is out. Update downloads it (checked against its checksum); then restart to use it.`
+                : `${u.version} is out. ${navigator.platform.startsWith('Mac') ? 'This copy is not signed, so macOS needs you to install it: download it, then replace the app.' : 'Download it from the release page.'}`
               : u.state === 'none'
                 ? 'You have the latest version.'
                 : u.state === 'error'
                   ? u.error
-                  : u.mode === 'auto'
-                    ? 'Updates download in the background, checked against their checksum, and install when you restart.'
-                    : 'You are told when there is a new version.'
+                  : u.mode === 'auto' && settings.autoUpdate
+                    ? 'New versions download by themselves, checked against their checksum, and install when you restart.'
+                    : 'You are told when there is a new version; nothing is installed until you say so.'
   return (
     <section aria-labelledby="s-updates">
       <h3 id="s-updates">
@@ -258,7 +260,7 @@ function UpdatesSection({ settings, set }: { settings: Settings; set: (p: Partia
         <span className="row">
           {u.state === 'ready' || u.state === 'available' ? (
             <button className="primary" onClick={() => void window.api.installUpdate()}>
-              {u.state === 'ready' ? 'Restart to update' : 'Download'}
+              {u.state === 'ready' ? 'Restart to update' : u.mode === 'auto' ? 'Update' : 'Download'}
             </button>
           ) : (
             <button disabled={u.mode === 'off' || u.state === 'checking' || u.state === 'downloading'} onClick={() => void window.api.checkForUpdates().then(setU)}>
@@ -268,10 +270,21 @@ function UpdatesSection({ settings, set }: { settings: Settings; set: (p: Partia
         </span>
       </div>
       <Toggle
-        label="Check for updates automatically"
-        hint="Every 6 hours, from AgentDeck's GitHub releases. Nothing about you or your sessions is sent."
-        checked={settings.autoUpdate}
+        label="Check for updates"
+        hint="Every 6 hours, from AgentDeck's GitHub releases, and tell you when there is a new version. Nothing about you or your sessions is sent."
+        checked={settings.checkUpdates}
         disabled={u.mode === 'off'}
+        onChange={(v) => set({ checkUpdates: v })}
+      />
+      <Toggle
+        label="Download and install updates by themselves"
+        hint={
+          u.mode === 'manual'
+            ? 'This copy cannot update itself (an unsigned macOS app, or a .deb): you are told and given the download.'
+            : 'Off: AgentDeck tells you about a new version and waits for your click. On: it downloads in the background and installs when you restart.'
+        }
+        checked={settings.autoUpdate && u.mode === 'auto'}
+        disabled={u.mode !== 'auto' || !settings.checkUpdates}
         onChange={(v) => set({ autoUpdate: v })}
       />
     </section>

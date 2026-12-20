@@ -396,7 +396,9 @@ export interface Settings {
   favoriteAgent: AgentId | ''
   /** Each agent's default model ('' or missing: the agent's own default). */
   agentModels: Partial<Record<AgentId, string>>
-  /** Check GitHub releases for a new version every 6 hours. */
+  /** Check GitHub releases for a new version every 6 hours, and say when there is one. */
+  checkUpdates: boolean
+  /** Your permission to download and install a new version by itself (off: AgentDeck asks you first). */
   autoUpdate: boolean
   /** When the backup folder is a git repository: commit one file and push it, instead of dated copies. */
   backupGit: boolean
@@ -421,7 +423,8 @@ export const DEFAULT_SETTINGS: Settings = {
   backupGit: true,
   favoriteAgent: '',
   agentModels: {},
-  autoUpdate: true
+  checkUpdates: true,
+  autoUpdate: false
 }
 
 /** What the platform allows for "open at login" (not from a development build on macOS or Linux). */

@@ -14,6 +14,7 @@ const u = vi.hoisted(() => {
       logger: {} as unknown,
       on: (event: string, fn: (arg?: unknown) => void) => void handlers.set(event, fn),
       checkForUpdates: vi.fn(async () => undefined as unknown),
+      downloadUpdate: vi.fn(async () => undefined as unknown),
       quitAndInstall: vi.fn()
     }
   }
@@ -58,28 +59,56 @@ describe('Updates', () => {
     vi.useRealTimers()
   })
 
-  it('installs in place where it can: downloads on its own, never a prerelease or a downgrade', async () => {
+  it('only announces a new version: nothing downloads or installs until you click Update', async () => {
     const { updates, seen } = await start('win32')
     expect(updates.status).toMatchObject({ mode: 'auto', current: '0.2.0', state: 'idle' })
-    expect(u.autoUpdater).toMatchObject({ autoDownload: true, autoInstallOnAppQuit: true, allowPrerelease: false, allowDowngrade: false, logger: null })
+    expect(u.autoUpdater).toMatchObject({ autoDownload: false, autoInstallOnAppQuit: false, allowPrerelease: false, allowDowngrade: false, logger: null })
     expect(u.autoUpdater.checkForUpdates).toHaveBeenCalledTimes(1)
 
     fire('checking-for-update')
     expect(updates.status.state).toBe('checking')
     fire('update-available', { version: '0.3.0' })
-    expect(updates.status).toMatchObject({ state: 'downloading', version: '0.3.0' })
+    expect(updates.status).toMatchObject({ state: 'available', version: '0.3.0' })
     expect(updates.status.checkedAt).toBeTypeOf('number')
+    expect(u.autoUpdater.downloadUpdate).not.toHaveBeenCalled()
+
+    // Your click: it downloads (checked against its sha512), then waits for Restart to update.
+    await updates.download()
+    expect(u.autoUpdater.downloadUpdate).toHaveBeenCalledTimes(1)
     fire('download-progress', { percent: 41.6 })
     expect(updates.status).toMatchObject({ state: 'downloading', percent: 42 })
-
     // Not ready yet: install does nothing.
     await updates.install()
     expect(u.autoUpdater.quitAndInstall).not.toHaveBeenCalled()
     fire('update-downloaded', { version: '0.3.0' })
     expect(updates.status).toMatchObject({ state: 'ready', version: '0.3.0', percent: 100 })
+    expect(u.autoUpdater.autoInstallOnAppQuit).toBe(false)
     await updates.install()
     expect(u.autoUpdater.quitAndInstall).toHaveBeenCalledWith(false, true)
-    expect(seen.map((s) => s.state)).toEqual(['idle', 'checking', 'downloading', 'downloading', 'ready'])
+    expect(seen.map((s) => s.state)).toEqual(['idle', 'checking', 'available', 'downloading', 'downloading', 'ready'])
+  })
+
+  it('downloads and installs by itself only with your permission, and stops when you take it back', async () => {
+    const { updates } = await start('win32')
+    await updates.setAuto(true)
+    expect(u.autoUpdater).toMatchObject({ autoDownload: true, autoInstallOnAppQuit: true })
+    fire('update-available', { version: '0.3.0' })
+    expect(updates.status.state).toBe('downloading')
+    await updates.setAuto(false)
+    expect(u.autoUpdater).toMatchObject({ autoDownload: false, autoInstallOnAppQuit: false })
+  })
+
+  it('never downloads in a copy that cannot update itself, even when allowed', async () => {
+    sign.stderr = 'Signature=adhoc'
+    const { updates } = await start('darwin')
+    await updates.setAuto(true)
+    expect(updates.status.mode).toBe('manual')
+    expect(u.autoUpdater.autoDownload).toBe(false)
+    fire('update-available', { version: '0.3.0' })
+    expect(updates.status.state).toBe('available')
+    await updates.download()
+    expect(u.autoUpdater.downloadUpdate).not.toHaveBeenCalled()
+    sign.stderr = 'Authority=Developer ID Application: Acme (ABC123)'
   })
 
   it('a feed version that is not newer counts as no update', async () => {

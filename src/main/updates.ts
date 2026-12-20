@@ -7,8 +7,9 @@ const run = promisify(execFile)
 
 /**
  * Updates from AgentDeck's GitHub releases (electron-updater checks the release's latest*.yml and the file's sha512).
- * Installed in place where the platform allows it: Windows, the Linux AppImage, and a macOS build signed with a
- * Developer ID (macOS refuses to update an unsigned app in place). Elsewhere you are told and given the download.
+ * A new version is announced, never installed behind your back: it downloads when you click Update, or by itself only
+ * if you allowed that in Settings. In place where the platform allows it: Windows, the Linux AppImage, and a macOS
+ * build signed with a Developer ID (macOS refuses to update an unsigned app in place). Elsewhere you get the download.
  */
 
 export const RELEASES = 'https://github.com/AmitNakash95/agentdeck/releases/latest'
@@ -38,6 +39,8 @@ export function newer(latest: string, current: string): boolean {
 export class Updates {
   status: UpdateStatus = { state: 'idle', mode: 'off', current: app.getVersion() }
   private timer?: NodeJS.Timeout
+  /** Your permission to download and install by itself (Settings). Off: a new version waits for your click. */
+  private auto = false
   private ready = this.init()
 
   constructor(private onChange: (s: UpdateStatus, prev: UpdateStatus) => void) {}
@@ -53,8 +56,9 @@ export class Updates {
     this.set({ mode })
     if (mode === 'off') return null
     const { autoUpdater } = await import('electron-updater')
-    autoUpdater.autoDownload = mode === 'auto'
-    autoUpdater.autoInstallOnAppQuit = mode === 'auto'
+    // Nothing downloads or installs without your permission (setAuto) or your click (download).
+    autoUpdater.autoDownload = false
+    autoUpdater.autoInstallOnAppQuit = false
     autoUpdater.allowPrerelease = false
     autoUpdater.allowDowngrade = false
     autoUpdater.logger = null
@@ -63,13 +67,30 @@ export class Updates {
     autoUpdater.on('update-available', (i) =>
       // Never a downgrade, whatever the feed says.
       newer(i.version, this.status.current)
-        ? this.set({ state: mode === 'auto' ? 'downloading' : 'available', version: i.version, checkedAt: Date.now() })
+        ? this.set({ state: mode === 'auto' && this.auto ? 'downloading' : 'available', version: i.version, checkedAt: Date.now() })
         : this.set({ state: 'none', checkedAt: Date.now() })
     )
     autoUpdater.on('download-progress', (p) => this.set({ state: 'downloading', percent: Math.round(p.percent) }))
     autoUpdater.on('update-downloaded', (i) => this.set({ state: 'ready', version: i.version, percent: 100 }))
     autoUpdater.on('error', (e) => this.set({ state: 'error', error: friendly(e), checkedAt: Date.now() }))
     return autoUpdater
+  }
+
+  /** Whether you allow downloading and installing by itself. Applies from the next check. */
+  async setAuto(allowed: boolean): Promise<void> {
+    this.auto = allowed
+    const u = await this.ready
+    if (!u || this.status.mode !== 'auto') return
+    u.autoDownload = allowed
+    u.autoInstallOnAppQuit = allowed
+  }
+
+  /** Downloads the announced version because you asked (it is checked against its sha512); then Restart to update. */
+  async download(): Promise<void> {
+    const u = await this.ready
+    if (!u || this.status.mode !== 'auto' || this.status.state !== 'available') return
+    this.set({ state: 'downloading', percent: 0 })
+    await u.downloadUpdate().catch((e: Error) => this.set({ state: 'error', error: friendly(e) }))
   }
 
   /** Checks now, then every 6 hours while `enabled`. */

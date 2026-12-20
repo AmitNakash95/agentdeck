@@ -41,6 +41,7 @@ export function sanitize(raw: unknown): Settings {
     backupSchedule: pick(r.backupSchedule, ['off', 'daily', 'weekly'] as const, d.backupSchedule),
     backupDir: typeof r.backupDir === 'string' ? r.backupDir.slice(0, 1024) : d.backupDir,
     backupGit: typeof r.backupGit === 'boolean' ? r.backupGit : d.backupGit,
+    checkUpdates: bool(r.checkUpdates, d.checkUpdates),
     autoUpdate: bool(r.autoUpdate, d.autoUpdate),
     favoriteAgent: pick(r.favoriteAgent, ['', ...(Object.keys(AGENTS) as AgentId[])] as const, d.favoriteAgent),
     agentModels: Object.fromEntries(
