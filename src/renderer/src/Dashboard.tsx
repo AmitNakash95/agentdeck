@@ -1,3 +1,4 @@
+import { Icon, type IconName } from './Icon'
 import { useEffect, useMemo, useState } from 'react'
 import { AGENTS, type Insights, type Presence, type Session, type TeamsView } from '../../shared/types'
 
@@ -54,7 +55,7 @@ export function Dashboard({
 
       {ideas > 0 && onTools && (
         <button className="tools-line" onClick={onTools}>
-          <span className="dot ideas" aria-hidden="true" />
+          <Icon name="wand" size={15} className="accent" />
           {ideas === 1 ? 'One idea' : `${ideas} ideas`} from work your agents keep repeating
           <span className="chev">›</span>
         </button>
@@ -78,7 +79,7 @@ export function Dashboard({
 
       <div className="dash-grid">
         <div className="dash-col">
-          <Panel title="Needs you" note="Sessions waiting for input, longest first">
+          <Panel icon="clock" title="Needs you" note="Sessions waiting for input, longest first">
             {waiting.length === 0 && <Empty>Nothing is waiting. Your agents are busy or done.</Empty>}
             {waiting.map((s) => (
               <button key={s.id} className="row-item" onClick={() => onOpen(s.id)}>
@@ -95,7 +96,7 @@ export function Dashboard({
             ))}
           </Panel>
 
-          <Panel title="Changes to review" note="Since each session branched, biggest first">
+          <Panel icon="changes" title="Changes to review" note="Since each session branched, biggest first">
             {review.length === 0 && <Empty>No changes yet.</Empty>}
             {review.map((s) => {
               const c = changes[s.id]
@@ -124,7 +125,7 @@ export function Dashboard({
         </div>
 
         <div className="dash-col">
-          <Panel title="Who is on what" note="Live, per project. Several people on one project may be doing the same work">
+          <Panel icon="users" title="Who is on what" note="Live, per project. Several people on one project may be doing the same work">
             {board.length === 0 && <Empty>No live sessions in your teams.</Empty>}
             {board.map((p) => (
               <div key={p.key} className={`project-card ${p.people.length > 1 ? 'busy' : ''}`}>
@@ -160,7 +161,7 @@ export function Dashboard({
             ))}
           </Panel>
 
-          <Panel title="Recently learned" note="Lessons every new session on these projects starts with">
+          <Panel icon="bulb" title="Recently learned" note="Lessons every new session on these projects starts with">
             {!insights?.lessons.length && <Empty>No lessons yet. "Save learning" on a session adds one.</Empty>}
             {insights?.lessons.slice(0, 8).map((l) => (
               <div key={l.id} className="lesson">
@@ -192,11 +193,14 @@ function Tile({ value, label, hint, tone }: { value: number; label: string; hint
   )
 }
 
-function Panel({ title, note, children }: { title: string; note: string; children: React.ReactNode }) {
+function Panel({ title, note, icon, children }: { title: string; note: string; icon: IconName; children: React.ReactNode }) {
   return (
     <section className="panel">
       <header>
-        <h2>{title}</h2>
+        <h2>
+          <Icon name={icon} size={15} />
+          {title}
+        </h2>
         <span className="muted">{note}</span>
       </header>
       <div className="panel-body">{children}</div>

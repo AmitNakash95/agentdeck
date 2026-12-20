@@ -462,3 +462,36 @@ button.ghost:hover { background: rgba(var(--ink), 0.05); }
 .ti-code { margin: 4px 0 0; padding: 8px 10px; border-radius: 8px; background: rgba(var(--ink), 0.04); font: 11.5px/1.5 ui-monospace, 'SF Mono', Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-all; max-height: 220px; overflow: auto; }
 .ti-row .check-row { display: flex; align-items: flex-start; gap: 10px; text-align: start; font-size: 13px; }
 .ti-row .check-row input { flex: none; width: auto; margin: 3px 0 0; }
+
+/* Icons: inline with their text, in its color */
+.icon { flex: none; display: inline-block; vertical-align: -0.16em; }
+button:has(> .icon) { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+h2:has(> .icon), h3:has(> .icon) { display: flex; align-items: center; gap: 7px; }
+h2 > .icon, h3 > .icon { color: var(--muted); }
+.icon.accent { color: var(--accent); }
+.muted-icon { color: var(--muted); }
+.card-icon { color: var(--accent); margin-bottom: 6px; }
+.view-switch button { gap: 5px; }
+.sg-kind { display: inline-flex; align-items: center; gap: 4px; }
+.tools-empty { display: flex; flex-direction: column; gap: 2px; }
+.tools-empty .icon { margin-bottom: 6px; }
+
+/* Session header: title and branch stay on one line each; buttons drop their labels as the window narrows. */
+.session-view { container-type: inline-size; container-name: session; }
+.toolbar .title-block { min-width: 120px; }
+.toolbar .title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.toolbar .meta { display: flex; min-width: 0; font-size: 12px; white-space: nowrap; }
+.toolbar .meta .branch { overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
+.toolbar .meta .meta-rest { flex: none; }
+.toolbar .tabs, .toolbar .actions { flex: none; }
+@container session (max-width: 900px) {
+  .actions .act { padding-inline: 8px; }
+  .actions .act-label { display: none; }
+}
+@container session (max-width: 640px) {
+  .tabs .act { padding-inline: 9px; }
+  .tabs .act-label { display: none; }
+  .toolbar .meta .meta-rest { display: none; }
+  .toolbar { gap: 8px; }
+}
+.view-switch button { flex: 1 1 0; min-width: 0; padding: 4px 6px; gap: 4px; font-size: 12.5px; }

@@ -1,3 +1,4 @@
+import { Icon, type IconName } from './Icon'
 import { useEffect, useState } from 'react'
 import { teamSetupPrompt } from './prompts'
 import type { Member, Prerequisites, TeamConfig, TeamInfo, TeamSummary, TeamsView } from '../../shared/types'
@@ -77,10 +78,12 @@ function Start({ onPick }: { onPick: (s: Screen) => void }) {
       </p>
       <div className="cards">
         <button className="card" onClick={() => onPick({ name: 'join' })}>
+          <Icon name="link" size={20} className="card-icon" />
           <strong>Join a team</strong>
           <span className="muted">Someone sent you an invite code</span>
         </button>
         <button className="card" onClick={() => onPick({ name: 'create' })}>
+          <Icon name="plus" size={20} className="card-icon" />
           <strong>Create a team</strong>
           <span className="muted">Set up a server for your team, then invite people</span>
         </button>
@@ -121,6 +124,8 @@ function Join({ user, onJoined }: { user: string; onJoined: () => void }) {
   )
 }
 
+const WHERE_ICON: Record<Where, IconName> = { local: 'laptop', remote: 'server', gcp: 'cloud', aws: 'cloud', railway: 'train', cloud: 'database' }
+
 const WHERE: Record<Where, { title: string; blurb: string }> = {
   local: { title: 'This computer', blurb: 'One click with Docker. Teammates on the same network can join if you allow it. Best for trying it out.' },
   remote: { title: 'Your remote computer', blurb: 'A Mac or Linux machine you reach over SSH, with Docker. Everything is stored there; AgentDeck connects through an encrypted tunnel.' },
@@ -145,6 +150,7 @@ function Create({ user, where, onPick, onDone }: { user: string; where?: Where; 
         <div className="cards four">
           {(Object.keys(WHERE) as Where[]).map((w) => (
             <button key={w} className="card" onClick={() => onPick(w)}>
+              <Icon name={WHERE_ICON[w]} size={20} className="card-icon" />
               <strong>{WHERE[w].title}</strong>
               <span className="muted">{WHERE[w].blurb}</span>
             </button>
@@ -477,7 +483,10 @@ function Connected({ team, onLeave }: { team: TeamSummary; onLeave: () => void }
 
       {info?.role === 'admin' && (
         <>
-          <h3>Invite someone</h3>
+          <h3>
+            <Icon name="invite" size={15} />
+            Invite someone
+          </h3>
           <form className="row" onSubmit={(e) => (e.preventDefault(), void invite())}>
             <input value={invitee} onChange={(e) => setInvitee(e.target.value)} placeholder="Their name" />
             <button className="primary" disabled={!invitee.trim()}>Create invite</button>
@@ -495,7 +504,10 @@ function Connected({ team, onLeave }: { team: TeamSummary; onLeave: () => void }
             </div>
           )}
           {error && <div className="error">{error}</div>}
-          <h3>Members</h3>
+          <h3>
+            <Icon name="users" size={15} />
+            Members
+          </h3>
           {members.every((m) => m.revoked) && <p className="muted">Nobody yet. Invite your first teammate above.</p>}
           {members.filter((m) => !m.revoked).map((m) => (
             <div key={m.id} className="member">
@@ -514,7 +526,10 @@ function Connected({ team, onLeave }: { team: TeamSummary; onLeave: () => void }
 
       {isSupabase && (
         <>
-          <h3>Invite someone</h3>
+          <h3>
+            <Icon name="invite" size={15} />
+            Invite someone
+          </h3>
           <p className="muted">Supabase teams share one key, so everyone gets the same code. To remove someone, rotate the key in Supabase.</p>
           {code ? <Copy text={code} /> : <button onClick={() => void window.api.shareCode(team.id).then(setCode)}>Show invite code</button>}
         </>
@@ -525,7 +540,7 @@ function Connected({ team, onLeave }: { team: TeamSummary; onLeave: () => void }
       <ConnectAgent teamId={team.id} />
 
       <div className="row">
-        <button className="danger" onClick={() => void leave()}>Leave team</button>
+        <button className="danger" onClick={() => void leave()}><Icon name="leave" size={14} />Leave team</button>
       </div>
     </>
   )
@@ -542,7 +557,10 @@ function ConnectAgent({ teamId }: { teamId: string }) {
   const json = JSON.stringify({ mcpServers: { agentdeck: { type: 'http', url: ep.url, headers: { Authorization: `Bearer ${ep.token}` } } } })
   return (
     <>
-      <h3>Connect a remote agent (MCP)</h3>
+      <h3>
+        <Icon name="link" size={15} />
+        Connect a remote agent (MCP)
+      </h3>
       <p className="muted">
         Agents outside AgentDeck (a cloud session, a CI job, another machine) can read and save team lessons and show what they
         are working on. The command contains your token: for a shared or CI agent, invite it as its own member instead.

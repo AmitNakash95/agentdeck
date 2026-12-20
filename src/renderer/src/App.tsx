@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AGENTS, type AgentId, type DiffResult, type Presence, type Session, type Settings, type TeamsView } from '../../shared/types'
 import { disposeTerminal, getTerminal, setTerminalTheme } from './terminals'
 import { Dashboard } from './Dashboard'
+import { Icon, type IconName } from './Icon'
 import { ToolsPanel } from './Tools'
 import { TeamDialog } from './TeamDialog'
 import { SettingsDialog } from './SettingsDialog'
@@ -158,16 +159,19 @@ export function App() {
           {waiting > 0 && <span className="badge" title="Sessions waiting for you">{waiting}</span>}
         </div>
         <button className="primary" onClick={() => setShowNew(true)}>
-          + New session <kbd>{MOD}N</kbd>
+          <Icon name="plus" size={15} /> New session <kbd>{MOD}N</kbd>
         </button>
         <div className="tabs view-switch" role="tablist" aria-label="View">
           <button role="tab" aria-selected={view === 'sessions'} className={view === 'sessions' ? 'on' : ''} onClick={() => setView('sessions')}>
+            <Icon name="terminal" size={14} />
             Sessions
           </button>
           <button role="tab" aria-selected={view === 'overview'} className={view === 'overview' ? 'on' : ''} onClick={() => setView('overview')} title={`Overview (${MOD}0)`}>
+            <Icon name="overview" size={14} />
             Overview
           </button>
           <button role="tab" aria-selected={view === 'tools'} className={view === 'tools' ? 'on' : ''} onClick={() => setView('tools')}>
+            <Icon name="wand" size={14} />
             Tools
           </button>
         </div>
@@ -257,12 +261,7 @@ export function App() {
           {pending > 0 && <span className="muted"> · {pending} to upload</span>}
         </button>
         <button className="icon-button" onClick={() => setShowSettings(true)} title={`Settings (${MOD},)`} aria-label="Settings">
-          <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true">
-            <path
-              fill="currentColor"
-              d="M11.3 1.6a1 1 0 0 0-2.6 0l-.2 1.3a7 7 0 0 0-1.7.7l-1.1-.8a1 1 0 0 0-1.8 1.8l.8 1.1a7 7 0 0 0-.7 1.7l-1.3.2a1 1 0 0 0 0 2.6l1.3.2c.2.6.4 1.2.7 1.7l-.8 1.1a1 1 0 0 0 1.8 1.8l1.1-.8c.5.3 1.1.5 1.7.7l.2 1.3a1 1 0 0 0 2.6 0l.2-1.3c.6-.2 1.2-.4 1.7-.7l1.1.8a1 1 0 0 0 1.8-1.8l-.8-1.1c.3-.5.5-1.1.7-1.7l1.3-.2a1 1 0 0 0 0-2.6l-1.3-.2a7 7 0 0 0-.7-1.7l.8-1.1a1 1 0 0 0-1.8-1.8l-1.1.8a7 7 0 0 0-1.7-.7zM10 13a3 3 0 1 1 0-6 3 3 0 0 1 0 6z"
-            />
-          </svg>
+          <Icon name="gear" size={16} />
         </button>
         </div>
       </aside>
@@ -308,6 +307,39 @@ export function App() {
   )
 }
 
+const STATUS_LABEL: Record<Session['status'], string> = { running: 'Working', waiting: 'Waiting for you', exited: 'Done' }
+
+/** A toolbar button: icon and label, or the icon alone when the window is narrow (the label stays as its name). */
+function Act({
+  icon,
+  label,
+  onClick,
+  className,
+  role,
+  on
+}: {
+  icon: IconName
+  label: string
+  onClick: () => void
+  className?: string
+  role?: 'tab'
+  on?: boolean
+}) {
+  return (
+    <button
+      className={`act ${className ?? ''} ${on ? 'on' : ''}`}
+      onClick={onClick}
+      title={label}
+      aria-label={label}
+      role={role}
+      aria-selected={role ? !!on : undefined}
+    >
+      <Icon name={icon} size={14} />
+      <span className="act-label">{label}</span>
+    </button>
+  )
+}
+
 function SessionView({ session, onArchived }: { session: Session; onArchived: () => void }) {
   const [tab, setTab] = useState<'terminal' | 'changes'>('terminal')
   const [error, setError] = useState('')
@@ -328,23 +360,31 @@ function SessionView({ session, onArchived }: { session: Session; onArchived: ()
     <div className="session-view">
       <header className="toolbar">
         <div className="title-block">
-          <div className="title">{session.title}</div>
-          <div className="muted mono">
-            {session.branch} ← {session.baseBranch} · {AGENTS[session.agent].label} · {session.status}
-            {session.exitCode !== undefined && ` (${session.exitCode})`}
+          <div className="title" title={session.title}>
+            {session.title}
+          </div>
+          <div className="meta muted" title={`${session.branch} ← ${session.baseBranch}`}>
+            <span className="mono branch">{session.branch}</span>
+            <span className="meta-rest">
+              {' · '}
+              {AGENTS[session.agent].label} · {STATUS_LABEL[session.status]}
+              {session.exitCode !== undefined && session.exitCode !== 0 && ` (${session.exitCode})`}
+            </span>
           </div>
         </div>
-        <div className="tabs">
-          <button className={tab === 'terminal' ? 'on' : ''} onClick={() => setTab('terminal')}>Terminal</button>
-          <button className={tab === 'changes' ? 'on' : ''} onClick={() => setTab('changes')}>Changes</button>
+        <div className="tabs" role="tablist" aria-label="View">
+          <Act icon="terminal" label="Terminal" role="tab" on={tab === 'terminal'} onClick={() => setTab('terminal')} />
+          <Act icon="changes" label="Changes" role="tab" on={tab === 'changes'} onClick={() => setTab('changes')} />
         </div>
         <div className="actions">
-          <button onClick={() => void run(window.api.restart(session.id))}>
-            {session.status === 'exited' ? 'Resume' : 'Restart'}
-          </button>
-          <button onClick={() => void run(window.api.openInEditor(session.id))}>Open folder</button>
-          <button onClick={saveLearning}>Save learning</button>
-          <button className="danger" onClick={archive}>Archive</button>
+          <Act
+            icon={session.status === 'exited' ? 'play' : 'restart'}
+            label={session.status === 'exited' ? 'Resume' : 'Restart'}
+            onClick={() => void run(window.api.restart(session.id))}
+          />
+          <Act icon="folder" label="Open folder" onClick={() => void run(window.api.openInEditor(session.id))} />
+          <Act icon="bulb" label="Save learning" onClick={saveLearning} />
+          <Act icon="archive" label="Archive" className="danger" onClick={archive} />
         </div>
       </header>
       {error && <div className="error" onClick={() => setError('')}>{error}</div>}
@@ -404,7 +444,7 @@ function Changes({ session, onError }: { session: Session; onError: (m: string) 
     <div className="changes">
       <div className="commit-bar">
         <input value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Commit message" />
-        <button className="primary" disabled={!message.trim()} onClick={commit}>Commit all</button>
+        <button className="primary" disabled={!message.trim()} onClick={commit}><Icon name="commit" size={14} />Commit all</button>
         <button onClick={load}>Refresh</button>
         {note && <span className="muted">{note}</span>}
       </div>

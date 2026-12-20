@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Icon, type IconName } from './Icon'
 import { AGENTS, type ToolDraft, type ToolsView, type ToolSuggestion } from '../../shared/types'
 
 /** `code` spans in suggestion text. */
@@ -8,6 +9,14 @@ export function Ticks({ text }: { text: string }) {
       {text.split('`').map((part, i) => (i % 2 ? <code key={i}>{part}</code> : <span key={i}>{part}</span>))}
     </>
   )
+}
+
+const PATTERN_ICON: Record<ToolSuggestion['pattern'], IconName> = {
+  sequence: 'repeat',
+  heavy: 'bolt',
+  fixloop: 'wrench',
+  orientation: 'book',
+  risky: 'shield'
 }
 
 const PATTERN: Record<ToolSuggestion['pattern'], string> = {
@@ -77,6 +86,7 @@ export function ToolsPanel() {
             {view ? `${view.sessionsRead} session${view.sessionsRead === 1 ? '' : 's'} read · ${ago(view.scannedAt)}` : 'Reading…'}
           </span>
           <button onClick={() => void scan()} disabled={busy}>
+            <Icon name="restart" size={14} />
             {busy ? 'Looking…' : 'Look again'}
           </button>
         </div>
@@ -86,6 +96,7 @@ export function ToolsPanel() {
       <section className="tools-list" aria-label="Suggestions">
         {view && view.suggestions.length === 0 && (
           <div className="panel tools-empty">
+            <Icon name="wand" size={22} className="accent" />
             <strong>No ideas right now</strong>
             <p className="muted">
               A suggestion appears when agents do the same steps in at least three sessions on a project, keep reading the same long output,
@@ -101,7 +112,10 @@ export function ToolsPanel() {
       {view && view.accepted.length > 0 && (
         <section className="panel" aria-labelledby="tools-on">
           <header>
-            <h2 id="tools-on">In use</h2>
+            <h2 id="tools-on">
+              <Icon name="check" size={15} />
+              In use
+            </h2>
             <span className="muted">
               Your sessions on each project get these in <code>.agentdeck/</code>: commands in <code>bin/</code>, and{' '}
               <code>TOOLS.md</code> telling agents about them.
@@ -110,6 +124,7 @@ export function ToolsPanel() {
           <div className="panel-body">
             {view.accepted.map((t) => (
               <div key={t.id} className="row-item static">
+                <Icon name={t.type === 'command' ? 'terminal' : 'book'} size={16} className="muted-icon" />
                 <span className="row-main">
                   <strong>{t.type === 'command' ? <code>.agentdeck/bin/{t.name}</code> : t.description}</strong>
                   <span className="muted">
@@ -141,7 +156,10 @@ function Suggestion({ s, onAccept, onDismiss }: { s: ToolSuggestion; onAccept: (
     <article className="panel suggestion" aria-labelledby={`sg-${s.id}`}>
       <header>
         <div className="sg-top">
-          <span className={`sg-kind ${s.pattern}`}>{PATTERN[s.pattern]}</span>
+          <span className={`sg-kind ${s.pattern}`}>
+            <Icon name={PATTERN_ICON[s.pattern]} size={12} />
+            {PATTERN[s.pattern]}
+          </span>
           <span className="muted">{s.repoName}</span>
           <span className="sg-save">{saving(s)}</span>
         </div>
@@ -197,9 +215,11 @@ function Suggestion({ s, onAccept, onDismiss }: { s: ToolSuggestion; onAccept: (
         </p>
         <div className="row end">
           <button className="ghost" onClick={onDismiss}>
+            <Icon name="close" size={13} />
             Not useful
           </button>
           <button className="primary" onClick={() => void onAccept({ ...s.draft, name, content })}>
+            <Icon name="check" size={14} />
             Use it
           </button>
         </div>

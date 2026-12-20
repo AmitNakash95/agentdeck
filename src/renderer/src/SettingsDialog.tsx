@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { ImportPreview, LoginSupport, Settings } from '../../shared/types'
 import { ImportFlow, LessonsSection } from './Lessons'
+import { Icon } from './Icon'
 
 const isMac = window.api.platform === 'darwin'
 const MOD = isMac ? '⌘' : 'Ctrl+'
@@ -34,7 +35,10 @@ export function SettingsDialog({ settings, onClose }: { settings: Settings; onCl
             <h2 id="settings-title">Settings</h2>
 
             <section aria-labelledby="s-general">
-              <h3 id="s-general">General</h3>
+              <h3 id="s-general">
+                <Icon name="gear" size={15} />
+                General
+              </h3>
               <Toggle
                 label="Open at login"
                 hint={
@@ -57,7 +61,10 @@ export function SettingsDialog({ settings, onClose }: { settings: Settings; onCl
             </section>
 
             <section aria-labelledby="s-notify">
-              <h3 id="s-notify">Notifications</h3>
+              <h3 id="s-notify">
+                <Icon name="bell" size={15} />
+                Notifications
+              </h3>
               <p className="setting-hint section-hint">
                 Sent while AgentDeck is in the background. Click one to jump to it. Focus and Do Not Disturb still apply.
               </p>
@@ -96,7 +103,10 @@ export function SettingsDialog({ settings, onClose }: { settings: Settings; onCl
             <LessonsSection settings={settings} set={set} onImport={setImporting} />
 
             <section aria-labelledby="s-appearance">
-              <h3 id="s-appearance">Appearance</h3>
+              <h3 id="s-appearance">
+                <Icon name="appearance" size={15} />
+                Appearance
+              </h3>
               <Choice
                 label="Theme"
                 value={settings.theme}
@@ -122,7 +132,10 @@ export function SettingsDialog({ settings, onClose }: { settings: Settings; onCl
             </section>
 
             <section aria-labelledby="s-a11y">
-              <h3 id="s-a11y">Accessibility</h3>
+              <h3 id="s-a11y">
+                <Icon name="accessibility" size={15} />
+                Accessibility
+              </h3>
               <Toggle
                 label="Reduce motion"
                 hint="Gentle fades instead of slides and springs. Off follows your system setting."

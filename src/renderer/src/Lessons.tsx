@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Ticks } from './Tools'
+import { Icon } from './Icon'
 import type { BackupStatus, ImportPreview, ImportReview, Settings, TeamSummary, TeamTool, ToolImportChoice, ToolImportReview } from '../../shared/types'
 
 type Choice = 'keep' | 'replace' | 'both'
@@ -42,7 +43,10 @@ export function LessonsSection({
 
   return (
     <section aria-labelledby="s-lessons">
-      <h3 id="s-lessons">Lessons and tools</h3>
+      <h3 id="s-lessons">
+        <Icon name="archive" size={15} />
+        Lessons and tools
+      </h3>
       <div className="setting">
         <span className="setting-text">
           <span className="setting-label">Backup</span>
@@ -64,6 +68,7 @@ export function LessonsSection({
               })
             }
           >
+            <Icon name="upload" size={14} />
             Export…
           </button>
           <button
@@ -75,6 +80,7 @@ export function LessonsSection({
               })
             }
           >
+            <Icon name="download" size={14} />
             Import…
           </button>
         </span>
@@ -122,6 +128,7 @@ export function LessonsSection({
               Change…
             </button>
             <button disabled={busy} onClick={() => void run(async () => setStatus(await window.api.backupNow()))}>
+              <Icon name="archive" size={14} />
               Back up now
             </button>
           </span>

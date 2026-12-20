@@ -148,6 +148,9 @@ function createWindow(visible = !startHidden()): void {
   // Dev aid: AGENTDECK_SCREENSHOT=/path.png captures the window after load and quits.
   const shotPath = process.env.AGENTDECK_SCREENSHOT
   if (shotPath) {
+    // AGENTDECK_SCREENSHOT_SIZE=900x600 checks a layout at that window size.
+    const size = /^(\d+)x(\d+)$/.exec(process.env.AGENTDECK_SCREENSHOT_SIZE ?? '')
+    if (size) win.setSize(Number(size[1]), Number(size[2]))
     win.webContents.once('did-finish-load', () => {
       setTimeout(async () => {
         if (process.env.AGENTDECK_SCREENSHOT_JS) {
