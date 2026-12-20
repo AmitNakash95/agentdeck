@@ -1,4 +1,4 @@
-import { lstatSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, constants, fstatSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { cleanTags, oneLine, splitFrontmatter } from './note'
 import type { Context, Vault } from './vault'
@@ -23,9 +23,16 @@ export async function ingestInbox(vault: Vault, dir: string, project: string): P
   for (const f of names) {
     const file = join(dir, f)
     try {
-      const st = lstatSync(file)
-      if (!st.isFile() || st.size > MAX_BYTES) throw new Error('not a note file, or too large')
-      const text = readFileSync(file, 'utf8')
+      // Open first, then check the open file (not the path), so it cannot change between the check and the read; a symlink is refused.
+      const fd = openSync(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+      let text: string
+      try {
+        const st = fstatSync(fd)
+        if (!st.isFile() || st.size > MAX_BYTES) throw new Error('not a note file, or too large')
+        text = readFileSync(fd, 'utf8')
+      } finally {
+        closeSync(fd)
+      }
       const { data, body: rest } = splitFrontmatter(text)
       const str = (v: string | string[] | undefined) => oneLine(Array.isArray(v) ? v.join(', ') : v)
       const title = str(data.title) || oneLine(/^#\s+(.+)$/m.exec(rest)?.[1]) || f.replace(/\.md$/, '')

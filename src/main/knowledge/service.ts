@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { AgentId, KnowledgeStatus, Settings } from '../../shared/types'
 import { ollamaUrl, type Extras } from '../commands'
@@ -67,15 +67,20 @@ export class KnowledgeService {
 
   /** The server script in a folder `node` can read. Returns its path, or null when the build has none. */
   installScript(): string | null {
-    if (!existsSync(this.script)) return null
+    let source: Buffer
+    try {
+      source = readFileSync(this.script)
+    } catch {
+      return null
+    }
     const dest = join(this.mcpDir, 'knowledge-mcp.js')
     mkdirSync(this.mcpDir, { recursive: true })
     try {
-      if (statSync(dest).size === statSync(this.script).size && readFileSync(dest, 'utf8') === readFileSync(this.script, 'utf8')) return dest
+      if (readFileSync(dest).equals(source)) return dest
     } catch {
       /* not there yet */
     }
-    writeFileSync(dest, readFileSync(this.script))
+    writeFileSync(dest, source)
     return dest
   }
 

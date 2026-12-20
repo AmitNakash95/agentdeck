@@ -44,7 +44,8 @@ describe('KnowledgeService', () => {
     expect(cfg.args).toEqual(expect.arrayContaining(['--vault', vaultDir, '--project', 'github.com/acme/shop', '--author', 'Amit', '--session', 'fix checkout', '--team', 'Acme']))
     expect(cfg.args[0]).toBe(join(home, 'mcp', 'knowledge-mcp.js'))
     expect(readFileSync(cfg.args[0], 'utf8')).toBe('console.log("server")')
-    const line = agentCommand('claude', '/bin/claude', false, home, 'do it', undefined, e)
+    // On Windows the command is a PowerShell line that starts with "& ".
+    const line = agentCommand('claude', '/bin/claude', false, home, 'do it', undefined, e).replace(/^& /, '')
     expect(line).toMatch(/^'\/bin\/claude' --mcp-config '[^']+' --append-system-prompt ".*knowledge_search.*" 'do it'$/)
     // The same for a local model run through Claude Code.
     expect((await make().extras({ ...who, agent: 'ollama' }))!.flags).toContain('--mcp-config')
@@ -63,7 +64,7 @@ describe('KnowledgeService', () => {
     expect(await make().extras({ ...who, agent: 'shell' })).toBeNull()
     expect(await make(null).extras(who)).toBeNull()
     expect(await new KnowledgeService(() => settings, home, join(home, 'missing.js'), async () => '/n').extras(who)).toBeNull()
-    expect(agentCommand('gemini', '/bin/gemini', false, home, 'hi')).toBe(`'/bin/gemini' --prompt-interactive 'hi'`)
+    expect(agentCommand('gemini', '/bin/gemini', false, home, 'hi').replace(/^& /, '')).toBe(`'/bin/gemini' --prompt-interactive 'hi'`)
     expect(agentCommand('claude', '/bin/claude', false, home)).not.toContain('--mcp-config')
   })
 
