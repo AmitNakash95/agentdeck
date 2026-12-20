@@ -150,7 +150,10 @@ kbd { font: 11px system-ui; opacity: 0.6; margin-inline-start: 6px; letter-spaci
 .pad { padding: 16px; }
 
 /* Layout: the sidebar is the heavier structural layer; content sits on the base. */
-.app { display: grid; grid-template-columns: 264px 1fr; gap: 10px; padding: 10px; height: 100%; -webkit-app-region: drag; }
+.app { display: grid; grid-template-columns: 264px 1fr; gap: 10px; padding: 10px; height: 100%; }
+/* Only the strip above the panels (and the sidebar's top and the toolbar) drag the window. The frame itself must not: dialogs
+   render inside it, and a drag region swallows clicks. */
+.app::before { content: ''; position: fixed; inset: 0 0 auto 0; height: 10px; -webkit-app-region: drag; }
 .sidebar {
   background: var(--sidebar-material);
   backdrop-filter: var(--blur);
@@ -246,7 +249,7 @@ kbd { font: 11px system-ui; opacity: 0.6; margin-inline-start: 6px; letter-spaci
 .patch .file { color: var(--text); font-weight: 700; }
 
 /* Modals: a blocking task, so dim the background and let the sheet materialize (scale + blur together). */
-.modal-bg { position: fixed; inset: 0; background: var(--scrim); backdrop-filter: blur(8px) saturate(120%); display: grid; place-items: center; animation: fade 200ms ease-out; z-index: 10; }
+.modal-bg { -webkit-app-region: no-drag; position: fixed; inset: 0; background: var(--scrim); backdrop-filter: blur(8px) saturate(120%); display: grid; place-items: center; animation: fade 200ms ease-out; z-index: 10; }
 .modal {
   background: var(--sheen), var(--glass-strong);
   backdrop-filter: blur(44px) saturate(190%);
@@ -336,7 +339,7 @@ button.ghost:hover:not(:disabled) { background: rgba(var(--ink), 0.07); }
 
 /* Windows and Linux have a system title bar, so no room is kept for traffic lights and nothing drags the window. */
 html:not([data-platform='darwin']) .sidebar { padding-top: 14px; -webkit-app-region: no-drag; }
-html:not([data-platform='darwin']) .app { -webkit-app-region: no-drag; }
+html:not([data-platform='darwin']) .app::before { display: none; }
 html:not([data-platform='darwin']) .toolbar { -webkit-app-region: no-drag; }
 html[data-platform='win32'] body { font-family: 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif; }
 
