@@ -147,7 +147,7 @@ export class Teams {
     return team
   }
 
-  join(code: string, user: string): Promise<Team> {
+  async join(code: string, user: string): Promise<Team> {
     const i = decodeInvite(code)
     return this.add({ backend: i.kind, url: i.url, token: i.token, team: i.team, user: user.trim() || this.registry.user })
   }

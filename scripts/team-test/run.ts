@@ -267,6 +267,103 @@ if (process.env.SKIP_DOCKER) {
         check(/403|admin/.test(await refused(rita.invite('Tom'))), 'roles: a demoted admin can no longer invite')
         await admin.revoke(await id('Rita'))
       }
+      // Role and API rules in detail: who may change roles, what a bad request gets, and that nothing answers 500 to bad input.
+      {
+        const OWNER = 'test-team-token-0123456789'
+        const raw = async (tok: string | null, method: string, path: string, body?: string | object) => {
+          const r = await fetch(`${server}${path}`, {
+            method,
+            headers: { ...(tok ? { authorization: `Bearer ${tok}` } : {}), 'content-type': 'application/json' },
+            body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body)
+          })
+          const text = await r.text()
+          let json: any
+          try { json = JSON.parse(text) } catch { json = undefined }
+          return { status: r.status, json }
+        }
+        const eve = machine('eve')
+        const eveCode = await admin.invite('Eve')
+        await eve.join(eveCode, 'Eve')
+        const eveToken = decodeInvite(eveCode).token
+        const eveId = (await admin.members()).find((x) => x.name === 'Eve')!.id
+        const role = (tok: string | null, body: unknown) => raw(tok, 'POST', '/v1/members/role', body as object)
+        const unknownId = crypto.randomUUID()
+
+        check((await role(null, { id: eveId, role: 'admin' })).status === 401, 'api: changing a role without a token is 401')
+        check((await role('not-a-token-0123456789', { id: eveId, role: 'admin' })).status === 401, 'api: changing a role with a made-up token is 401')
+        check((await role(eveToken, { id: eveId, role: 'admin' })).status === 403, 'api: a member cannot make themselves admin (403)')
+        check((await raw(OWNER, 'GET', '/v1/members/role')).status === 404, 'api: the role route only answers POST')
+        for (const [label, body] of [
+          ['a role that is not admin or member', { id: eveId, role: 'owner' }],
+          ['a role in capitals', { id: eveId, role: 'ADMIN' }],
+          ['no role', { id: eveId }],
+          ['no id', { role: 'admin' }],
+          ['an id that is not text', { id: 12, role: 'admin' }],
+          ['an id that is far too long', { id: 'x'.repeat(65), role: 'admin' }]
+        ] as const) {
+          const r = await role(OWNER, body)
+          check(r.status === 400, `api: ${label} is refused with 400 (got ${r.status})`)
+        }
+        check((await role(OWNER, { id: unknownId, role: 'admin' })).status === 404, 'api: a member that does not exist is 404')
+        const notUuid = await role(OWNER, { id: 'not-a-uuid', role: 'admin' })
+        check(notUuid.status === 400, `api: an id that is not an id is 400, not a server error (got ${notUuid.status})`)
+        check((await raw(OWNER, 'POST', '/v1/members/role', '{not json')).status === 400, 'api: broken JSON is 400')
+        // The server answers 413 and drops the connection without reading the rest; a client may see either.
+        const huge = await new Promise<number | string>((done) => {
+          const req = request(`${server}/v1/members/role`, { method: 'POST', headers: { authorization: `Bearer ${OWNER}`, 'content-type': 'application/json', connection: 'close' } }, (res) => (res.resume(), done(res.statusCode ?? 0)))
+          req.on('error', () => done('closed'))
+          req.end(JSON.stringify({ id: eveId, role: 'admin', pad: 'x'.repeat(1_100_000) }))
+        })
+        check(huge === 413 || huge === 'closed', `api: a huge body is refused (${huge}) and the server carries on`)
+        check((await raw(OWNER, 'GET', '/v1/whoami')).status === 200, 'api: the server still answers after a huge body')
+
+        check((await role(OWNER, { id: eveId, role: 'admin' })).status === 200 && (await role(OWNER, { id: eveId, role: 'admin' })).status === 200, 'api: making an admin twice is harmless')
+        const who = (await raw(eveToken, 'GET', '/v1/whoami')).json
+        check(who.role === 'admin' && who.owner === false && who.name === 'Eve', 'api: whoami says a promoted admin is admin but not the creator')
+        check((await raw(OWNER, 'GET', '/v1/whoami')).json.owner === true, 'api: whoami says the server token holder is the creator')
+        check((await role(eveToken, { id: eveId, role: 'member' })).status === 403, 'api: an admin cannot demote themselves or anyone: only the creator changes roles')
+        // What an admin can do for the team: invite, list, remove plain members.
+        const sam = await raw(eveToken, 'POST', '/v1/members', { name: 'Sam' })
+        check(sam.status === 200 && typeof sam.json.token === 'string', 'api: a promoted admin can invite')
+        check((await raw(eveToken, 'GET', '/v1/members')).json.some((m: { name: string }) => m.name === 'Sam'), 'api: and list members')
+        check((await raw(eveToken, 'POST', '/v1/members/revoke', { id: sam.json.id })).status === 200, 'api: and remove a plain member')
+        check((await raw(sam.json.token, 'GET', '/v1/whoami')).status === 401, 'api: whose token stops working at once')
+        check((await role(OWNER, { id: sam.json.id, role: 'admin' })).status === 404, 'api: a removed member cannot be made admin (404)')
+        // Demoting takes the powers away at once, and the token keeps working as a member.
+        await role(OWNER, { id: eveId, role: 'member' })
+        check((await raw(eveToken, 'GET', '/v1/members')).status === 403 && (await raw(eveToken, 'GET', '/v1/whoami')).json.role === 'member', 'api: a demoted admin is a member again at once')
+        // A removed admin is locked out and cannot be brought back by the role route.
+        await role(OWNER, { id: eveId, role: 'admin' })
+        check((await raw(OWNER, 'POST', '/v1/members/revoke', { id: eveId })).status === 200, 'api: the creator can remove an admin')
+        check((await raw(eveToken, 'GET', '/v1/whoami')).status === 401 && (await role(OWNER, { id: eveId, role: 'admin' })).status === 404, 'api: a removed admin is locked out for good')
+        check((await admin.members()).find((x) => x.id === eveId)?.revoked === true, 'api: and the list says so')
+
+        // Nothing answers 500 to a bad id or a bad body (the database would reject an id that is not a uuid).
+        const bodies: [string, string, object | string][] = [
+          ['POST', '/v1/members/revoke', { id: 'not-a-uuid' }],
+          ['POST', '/v1/skills/decide', { id: 'not-a-uuid', approve: true }],
+          ['POST', '/v1/skills/remove', { id: 'not-a-uuid' }],
+          ['POST', '/v1/tools/decide', { id: 'not-a-uuid', approve: true }],
+          ['POST', '/v1/tools/remove', { id: 'not-a-uuid' }],
+          ['POST', '/v1/context/decide', { id: 'not-a-uuid', approve: true }],
+          ['POST', '/v1/context/remove', { id: 'not-a-uuid' }],
+          ['POST', '/v1/learnings', { id: 'not-a-uuid', repo, text: 'x', author: 'a', session: 's', agent: 'claude', createdAt: new Date().toISOString() }],
+          ['POST', '/v1/members', {}],
+          ['POST', '/v1/members', { name: 'x'.repeat(201) }],
+          ['PUT', '/v1/presence', 'null'],
+          ['DELETE', '/v1/presence', { not: 'a list' }],
+          ['GET', '/v1/presence?since=yesterday&all=1', '']
+        ]
+        for (const [method, path, body] of bodies) {
+          const r = await raw(OWNER, method, path, body === '' ? undefined : body)
+          check(r.status >= 400 && r.status < 500, `api: ${method} ${path} with bad input is a 4xx, not a crash (got ${r.status})`)
+        }
+        check((await raw(OWNER, 'GET', '/v1/nothing-here')).status === 404, 'api: an unknown route is 404')
+        check((await fetch(`${server}/health`)).status === 200, 'api: /health needs no token')
+        const mcpGet = await fetch(`${server}/mcp`, { headers: { authorization: `Bearer ${OWNER}` } })
+        check(mcpGet.status === 405, 'api: /mcp does not offer a stream (GET is 405)')
+        check((await fetch(`${server}/mcp`, { method: 'POST', body: '{}' })).status === 401, 'api: /mcp without a token is 401')
+      }
       const denied = await dana.invite('Eve').then(() => '', (e: Error) => e.message)
       check(/403|admin/.test(denied), 'invites: a member cannot invite others')
       const m = (await admin.members()).find((x) => x.name === 'Dana')!
