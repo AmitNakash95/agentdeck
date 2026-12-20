@@ -37,6 +37,16 @@ jobs:
       - uses: github/codeql-action/analyze@faf3e3d1797bc5b1e86869552ce4a683cbc8d678 # v4.39.7
         with:
           category: /language:${{ matrix.language }}
+          # Code scanning (the Security tab) needs a public repo; a private one keeps the results here.
+          upload: ${{ github.event.repository.private && 'never' || 'always' }}
+          output: codeql-results
+      - name: Fail on findings (private repo, no Security tab)
+        if: github.event.repository.private
+        run: |
+          n=$(jq '[.runs[].results[]] | length' codeql-results/*.sarif | paste -sd+ | bc)
+          jq -r '.runs[].results[] | "\(.ruleId): \(.message.text) (\(.locations[0].physicalLocation.artifactLocation.uri):\(.locations[0].physicalLocation.region.startLine))"' codeql-results/*.sarif
+          echo "CodeQL findings: $n"
+          test "$n" -eq 0
 
   secrets:
     name: Secret scan (gitleaks, full history)
@@ -81,6 +91,7 @@ jobs:
           output: trivy-config.sarif
           exit-code: '0'
       - uses: github/codeql-action/upload-sarif@faf3e3d1797bc5b1e86869552ce4a683cbc8d678 # v4.39.7
+        if: ${{ !github.event.repository.private }}
         with:
           sarif_file: trivy-config.sarif
           category: trivy-config
@@ -120,6 +131,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          # Public: findings go to the Security tab. Private: printed here, and the job fails on them.
+          advanced-security: ${{ !github.event.repository.private }}
 
   dependency-review:
     name: Dependency review
