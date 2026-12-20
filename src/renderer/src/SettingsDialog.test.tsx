@@ -136,4 +136,57 @@ describe('Settings dialog', () => {
     expect(await screen.findByText('Not supported in an AppImage')).toBeTruthy()
     expect((screen.getByRole('switch', { name: /Open at login/ }) as HTMLInputElement).disabled).toBe(true)
   })
+
+  it('every switch saves its own setting', async () => {
+    const { calls } = open({}, { updateStatus: vi.fn(() => Promise.resolve({ mode: 'auto', state: 'idle', current: '0.1.0' })) })
+    const flip = async (name: RegExp, patch: Partial<Settings>) => {
+      await userEvent.click(screen.getByRole('switch', { name }))
+      expect(calls.setSettings).toHaveBeenCalledWith(patch)
+    }
+    await screen.findByText(/AgentDeck 0.1.0/)
+    await flip(/Open at login/, { openAtLogin: !DEFAULT_SETTINGS.openAtLogin })
+    await flip(/Show in the menu bar/, { tray: !DEFAULT_SETTINGS.tray })
+    await flip(/Check for updates/, { checkUpdates: !DEFAULT_SETTINGS.checkUpdates })
+    await flip(/Download and install updates/, { autoUpdate: !DEFAULT_SETTINGS.autoUpdate })
+    await userEvent.click(tab('Notifications'))
+    await flip(/A session finished/, { notifyDone: !DEFAULT_SETTINGS.notifyDone })
+    await flip(/Someone starts on your project/, { notifyTeam: !DEFAULT_SETTINGS.notifyTeam })
+    await flip(/New team lessons/, { notifyLessons: !DEFAULT_SETTINGS.notifyLessons })
+    await flip(/Tool ideas/, { notifyTools: !DEFAULT_SETTINGS.notifyTools })
+  })
+
+  describe('updates', () => {
+    const status = (u: object) => ({ updateStatus: vi.fn(() => Promise.resolve({ current: '0.1.0', ...u })) })
+    it.each([
+      [{ mode: 'auto', state: 'checking' }, /Checking/],
+      [{ mode: 'auto', state: 'downloading', version: '0.2.0', percent: 40 }, /Downloading 0.2.0 \(40%\)/],
+      [{ mode: 'auto', state: 'none' }, /latest version/],
+      [{ mode: 'auto', state: 'error', error: 'offline' }, /offline/],
+      [{ mode: 'manual', state: 'idle' }, /nothing is installed until you say so/],
+      [{ mode: 'auto', state: 'idle' }, /download by themselves/]
+    ])('says where it stands: %j', async (u, text) => {
+      open({ autoUpdate: true }, status(u))
+      expect(await screen.findByText(text)).toBeTruthy()
+    })
+
+    it('offers the one button that fits: restart, update or check', async () => {
+      const ready = open({}, { ...status({ mode: 'auto', state: 'ready', version: '0.2.0' }), installUpdate: vi.fn(() => Promise.resolve()) })
+      await userEvent.click(await screen.findByRole('button', { name: 'Restart to update' }))
+      expect(ready.calls.installUpdate).toHaveBeenCalled()
+    })
+
+    it('an available update on a copy that cannot update itself says to download it', async () => {
+      open({}, status({ mode: 'manual', state: 'available', version: '0.2.0' }))
+      expect(await screen.findByRole('button', { name: 'Download' })).toBeTruthy()
+      expect(screen.getByText(/0.2.0 is out/)).toBeTruthy()
+    })
+
+    it('checks now when asked', async () => {
+      const checkForUpdates = vi.fn(() => Promise.resolve({ current: '0.1.0', mode: 'auto', state: 'none' }))
+      open({}, { ...status({ mode: 'auto', state: 'idle' }), checkForUpdates })
+      await userEvent.click(await screen.findByRole('button', { name: 'Check now' }))
+      expect(checkForUpdates).toHaveBeenCalled()
+      expect(await screen.findByText(/latest version/)).toBeTruthy()
+    })
+  })
 })
