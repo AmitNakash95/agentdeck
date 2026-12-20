@@ -148,7 +148,17 @@ const minutes = (v) => Math.min(240, Math.max(1, Math.round(Number(v)) || 30))
 const day = (d) => new Date(d).toISOString().slice(0, 10)
 
 /** Builds the /mcp handler. Returns (body, who, headers) => [status, body | undefined]. */
-export function mcp({ pool, teamName, version, kind = 'selfhosted', publicUrl }) {
+export function mcp({ pool, teamName, version, kind = 'selfhosted', publicUrl, acceptRepo = async () => true, repoRefusal = (k) => `${k} is not accepted` }) {
+  /** A repository this team accepts, or a tool error saying it does not. */
+  const accepted = async (key) => {
+    if (!(await acceptRepo(key))) throw new ToolError(`Refused: ${repoRefusal(key)}.`)
+    return key
+  }
+  /** Rows of accepted repositories only (rows from before the admin listed them stay hidden). */
+  const onlyAccepted = async (rows) => {
+    const ok = await Promise.all(rows.map((r) => acceptRepo(r.repo)))
+    return rows.filter((_, i) => ok[i])
+  }
   const sha256 = (t) => createHash('sha256').update(t).digest('hex')
   const isAdmin = (who) => who.role === 'admin'
   const listed = (row) => ({
@@ -191,8 +201,9 @@ export function mcp({ pool, teamName, version, kind = 'selfhosted', publicUrl })
            select repo, 0, 1, created_at from learnings
          ) x group by repo order by max(last) desc limit 200`
       )
-      if (!rows.length) return ok('No projects yet: register a session with start_session or save a lesson.', { projects: [] })
-      const projects = rows.map((r) => ({ repo: r.repo, live_sessions: r.live, lessons: r.lessons }))
+      const kept = await onlyAccepted(rows)
+      if (!kept.length) return ok('No projects yet: register a session with start_session or save a lesson.', { projects: [] })
+      const projects = kept.map((r) => ({ repo: r.repo, live_sessions: r.live, lessons: r.lessons }))
       return ok(projects.map((p) => `- ${p.repo}: ${p.live_sessions} live, ${p.lessons} lessons`).join('\n'), { projects })
     },
 
@@ -201,7 +212,7 @@ export function mcp({ pool, teamName, version, kind = 'selfhosted', publicUrl })
       const { rows } = r
         ? await pool.query('select * from presence where repo = $1 and updated_at >= $2 order by updated_at desc limit 200', [normalizeRepo(need(r, 'repo')), since])
         : await pool.query('select * from presence where updated_at >= $1 order by repo, updated_at desc limit 500', [since])
-      const sessions = rows.map(listed)
+      const sessions = (await onlyAccepted(rows)).map(listed)
       if (!sessions.length) return ok(`No live sessions${r ? ` on ${normalizeRepo(r)}` : ''} in ${teamName}.`, { sessions })
       return ok(
         sessions.map((s) => `- [${s.status}] ${s.title} — ${s.user} (${s.where}) on ${s.repo}${s.branch ? `, branch ${s.branch}` : ''} · id ${s.session_id}`).join('\n'),
@@ -212,6 +223,7 @@ export function mcp({ pool, teamName, version, kind = 'selfhosted', publicUrl })
     async start_session(a, who, client) {
       const key = normalizeRepo(need(a.repo, 'repo'))
       if (!key.includes('/')) throw new ToolError('"repo" should be a git remote URL or host/owner/name')
+      await accepted(key)
       const status = a.status === 'waiting' ? 'waiting' : 'running'
       const id = `mcp-${randomUUID()}`
       const mins = minutes(a.ttl_minutes)
@@ -250,7 +262,7 @@ export function mcp({ pool, teamName, version, kind = 'selfhosted', publicUrl })
     },
 
     async team_lessons({ repo: r }) {
-      const key = normalizeRepo(need(r, 'repo'))
+      const key = await accepted(normalizeRepo(need(r, 'repo')))
       const { rows } = await pool.query('select * from learnings where repo = $1 order by created_at limit 2000', [key])
       const lessons = rows.map((x) => ({ date: day(x.created_at), author: x.author, task: x.session, text: x.text }))
       if (!lessons.length) return ok(`No lessons saved for ${key} yet.`, { repo: key, lessons })
@@ -258,7 +270,7 @@ export function mcp({ pool, teamName, version, kind = 'selfhosted', publicUrl })
     },
 
     async save_lesson(a, who, client) {
-      const key = normalizeRepo(need(a.repo, 'repo'))
+      const key = await accepted(normalizeRepo(need(a.repo, 'repo')))
       await pool.query(
         `insert into learnings (id, repo, text, author, session, agent, created_at) values (gen_random_uuid(), $1, $2, $3, $4, 'mcp', now())`,
         [key, need(a.text, 'text', 4000), who.name, `${optional(a.task, 'task') ?? 'remote agent'} via ${client}`]

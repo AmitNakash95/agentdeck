@@ -17,6 +17,10 @@ export interface TeamBackend {
   removePresence(ids: string[]): Promise<void>
   /** repos 'all': every live session in the team, on any project. */
   listPresence(repos: string[] | 'all', since: string): Promise<Presence[]>
+  /** The repositories this team accepts ('host/owner/name' or 'host/owner/*'); empty: any. Team servers only. */
+  listRepoRules?(): Promise<string[]>
+  addRepoRule?(pattern: string): Promise<string[]>
+  removeRepoRule?(pattern: string): Promise<string[]>
   /** Releases what the backend holds open (an SSH tunnel). */
   close?(): void
 }
@@ -30,7 +34,14 @@ export async function http<T>(url: string, init: RequestInit & { timeoutMs?: num
   })
   const text = await res.text()
   if (!res.ok) {
-    const reason = res.status === 401 || res.status === 403 ? 'the token was rejected' : text.slice(0, 200)
+    // A refusal the server explains (a repository the team does not accept) is shown as it is.
+    let said = ''
+    try {
+      said = String((JSON.parse(text) as { error?: unknown }).error ?? '')
+    } catch {
+      /* not JSON */
+    }
+    const reason = res.status === 401 || (res.status === 403 && !said) ? 'the token was rejected' : (said || text).slice(0, 300)
     throw new Error(`${new URL(url).host} answered ${res.status}: ${reason}`)
   }
   return (text ? JSON.parse(text) : undefined) as T

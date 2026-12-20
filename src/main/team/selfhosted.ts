@@ -82,6 +82,18 @@ export class SelfHostedBackend implements TeamBackend {
     await this.call('/v1/tools/remove', 'POST', { id })
   }
 
+  async listRepoRules(): Promise<string[]> {
+    return (await this.call<{ rules: string[] }>('/v1/repos')).rules
+  }
+
+  async addRepoRule(pattern: string): Promise<string[]> {
+    return (await this.call<{ rules: string[] }>('/v1/repos', 'POST', { pattern })).rules
+  }
+
+  async removeRepoRule(pattern: string): Promise<string[]> {
+    return (await this.call<{ rules: string[] }>('/v1/repos/remove', 'POST', { pattern })).rules
+  }
+
   async listLearnings(repo: string): Promise<Learning[]> {
     if (repo !== 'all') return this.call(`/v1/learnings?repo=${encodeURIComponent(repo)}`)
     // Every lesson, page by page (the server pages by id). Stops on an empty page, or if a page repeats.

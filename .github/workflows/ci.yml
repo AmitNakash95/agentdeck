@@ -90,6 +90,6 @@ jobs:
       - name: ShellCheck
         run: shellcheck -x -P SCRIPTDIR server/setup.sh deploy/preflight.sh deploy/*/deploy.sh
       - name: Server syntax
-        run: node --check server/index.mjs
+        run: for f in server/*.mjs; do node --check "$f"; done
       - name: Server image builds
         run: docker build -t agentdeck-server:ci server

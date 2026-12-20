@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -73,5 +73,18 @@ describe('Team config file', () => {
     const { statSync } = await import('node:fs')
     expect(statSync(join(h, 'teams', 'x', 'config.json')).mode & 0o077).toBe(0)
     expect(JSON.parse(readFileSync(join(h, 'teams', 'x', 'config.json'), 'utf8')).user).toBe('me')
+  })
+})
+
+describe('a repository never seen before', () => {
+  it('goes to Personal, even after the move from one team (old sessions keep that team)', () => {
+    const h = home()
+    mkdirSync(join(h, 'teams', 'abc'), { recursive: true })
+    writeFileSync(join(h, 'teams', 'abc', 'config.json'), JSON.stringify({ backend: 'selfhosted', url: 'https://t.dev', token: 'x'.repeat(20), user: 'a' }))
+    writeFileSync(join(h, 'teams.json'), JSON.stringify({ user: 'a', repoTeams: { '*': 'abc', 'github.com/acme/shop': 'abc' } }))
+    const t = new Teams(h)
+    expect(t.teamFor('github.com/acme/shop')).toBe('abc')
+    expect(t.teamFor('github.com/me/private')).toBe(PERSONAL)
+    expect(t.teamFor('github.com/me/private', true)).toBe('abc')
   })
 })

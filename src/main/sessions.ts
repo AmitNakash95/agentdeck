@@ -14,7 +14,7 @@ import { INSTALL_HINT, resolveAgent } from './agents'
 import { CONTEXT, WORKTREES, contextSlug, loadSessions, saveSessions } from './store'
 import { Team } from './team'
 import { linkDir, shellArgs, unlinkDir, userShell, which } from './platform'
-import type { Teams } from './team/registry'
+import { PERSONAL, type Teams } from './team/registry'
 
 const BACKLOG_LIMIT = 1_000_000 // characters of terminal output kept per session for replay
 const QUIET_MS = 2_500 // no output for this long while alive => "waiting"
@@ -73,7 +73,7 @@ export class SessionManager extends EventEmitter {
     // Sessions saved before repo keys existed get one now.
     for (const s of this.sessions) s.repoKey ??= `local/${basename(s.repo).toLowerCase()}`
     // Sessions from before multiple teams, or whose team was left, belong to the repo's team.
-    for (const s of this.sessions) if (!teams.has(s.teamId)) s.teamId = teams.teamFor(s.repoKey)
+    for (const s of this.sessions) if (!teams.has(s.teamId)) s.teamId = teams.teamFor(s.repoKey, true)
     void Promise.all(this.sessions.map(async (s) => (s.repoKey = await g.repoKey(s.repo).catch(() => s.repoKey)))).then(
       () => this.changed()
     )
@@ -169,6 +169,16 @@ export class SessionManager extends EventEmitter {
       if (!model) throw new Error('Ollama has no models, or is not running. Start it and pull one, e.g. `ollama pull qwen3-coder`.')
     }
     const baseBranch = input.baseBranch || (await g.currentBranch(repo))
+    // The team, checked before anything is created: a repository its team does not accept (the admin's list, or the
+    // repository's .agentdeck.json) is refused when you chose that team, and stays Personal when it was only the default.
+    const key = await g.repoKey(repo)
+    const chosen = this.teams.has(input.teamId) ? input.teamId! : null
+    let teamId = chosen ?? this.teams.teamFor(key)
+    const team = this.teams.get(teamId)
+    await team.refreshRules(10_000)
+    const locked = team.lockReason(key, repo)
+    if (locked && chosen) throw new Error(`Not shared with ${team.name}: ${locked}. Choose Personal or another team.`)
+    if (locked) teamId = PERSONAL
     const id = randomBytes(4).toString('hex')
     let title = input.title.trim().slice(0, 120)
     let branch: string
@@ -190,8 +200,6 @@ export class SessionManager extends EventEmitter {
     await g.excludeInRepo(repo, `/${SESSION_FILE}`)
 
     // Link the shared context folder into the worktree and keep it out of git.
-    const key = await g.repoKey(repo)
-    const teamId = this.teams.has(input.teamId) ? input.teamId! : this.teams.teamFor(key)
     this.teams.assign(key, teamId)
     await g.excludeInRepo(repo, '.agentdeck')
     linkDir(contextDir(teamId, key), join(worktree, '.agentdeck'))
@@ -556,6 +564,9 @@ export class SessionManager extends EventEmitter {
   async addLearning(id: string, text: string): Promise<string> {
     const s = this.get(id)
     const team = this.teams.get(s.teamId)
+    await team.refreshRules()
+    const locked = team.lockReason(s.repoKey, s.repo)
+    if (locked) throw new Error(`Not shared with ${team.name}: ${locked}`)
     await team.addLearning({ repo: s.repoKey, text: text.trim(), session: s.title, agent: s.agent })
     return this.refreshLearnings(team.id, s.repoKey)
   }

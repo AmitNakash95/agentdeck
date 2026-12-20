@@ -124,6 +124,9 @@ if (process.env.SKIP_DOCKER) {
       const all = await admin.allLearnings()
       const danas = all.find((l) => l.repo === repo && l.author === 'Dana')!
       check(!!danas, 'backup: the admin lists every lesson in the team')
+      // Listed by the server itself, not the copies this computer fetched before (the first page once failed silently).
+      const snap = await admin.snapshot()
+      check(snap.complete && !snap.reason, `backup: the whole team is listed by the server (${snap.reason ?? 'complete'})`)
       const edited = { ...danas, text: 'Restored from a backup' }
       const memberReplace = await dana.restore([edited], true).then(() => '', (e: Error) => e.message)
       check(/403|admin/.test(memberReplace) && !(await dana.canReplace()), 'backup: a member cannot overwrite a lesson')
@@ -177,6 +180,49 @@ if (process.env.SKIP_DOCKER) {
         check((await danaS.listTools()).some((t) => t.id === r.id), 'tools: a member cannot retire an approved tool')
         await adminS.removeTool(r.id)
         check(!(await danaS.listTools()).some((t) => t.id === r.id), 'tools: the admin retires it')
+      }
+
+      // Repository lock: once the admin lists repositories, the server refuses every other one, over HTTP and MCP.
+      {
+        const danaS = dana.serverBackend()!
+        const adminS = admin.serverBackend()!
+        const owner = `lockco-${Date.now()}`
+        const mine = `github.com/${owner}/shop`
+        const other = `github.com/someone-${Date.now()}/private`
+        await danaS.addLearning({ id: crypto.randomUUID(), repo: other, text: 'before the lock', author: 'Dana', session: 's', agent: 'claude', createdAt: new Date().toISOString() })
+        const denied = await danaS.addRepoRule!(`github.com/${owner}/*`).then(() => '', (e: Error) => e.message)
+        check(/403|admin/.test(denied), 'repos: a member cannot change the list')
+        check((await adminS.addRepoRule!(`git@github.com:${owner}/*`)).includes(`github.com/${owner}/*`), 'repos: the admin adds an owner (a remote URL is understood)')
+        const bad = await adminS.addRepoRule!('github.com').then(() => '', (e: Error) => e.message)
+        check(/400|host\/owner/.test(bad), 'repos: the server refuses a rule that is not a repository or an owner')
+        check((await danaS.listRepoRules!()).includes(`github.com/${owner}/*`), 'repos: members read the list')
+        const lesson = (repo: string) => ({ id: crypto.randomUUID(), repo, text: 'x', author: 'Dana', session: 's', agent: 'claude' as const, createdAt: new Date().toISOString() })
+        await danaS.addLearning(lesson(mine))
+        check((await danaS.listLearnings(mine)).length === 1, 'repos: a listed repository works as before')
+        const refused = await danaS.addLearning(lesson(other)).then(() => '', (e: Error) => e.message)
+        check(/accepts only the repositories/.test(refused), `repos: a lesson from another repository is refused, saying why (${refused.slice(0, 70)})`)
+        const pres = await danaS
+          .upsertPresence([{ id: `lock-${Date.now()}`, repo: other, user: 'Dana', machine: 'm', title: 't', branch: 'b', agent: 'claude', status: 'running', updatedAt: new Date().toISOString() }])
+          .then(() => '', (e: Error) => e.message)
+        check(/accepts only/.test(pres), 'repos: a session on another repository is refused')
+        const tool = await danaS.shareTool({ type: 'note', name: `n-${Date.now()}`, description: 'd', content: 'c', repoKey: other, repoName: 'p' }).then(() => '', (e: Error) => e.message)
+        check(/accepts only/.test(tool), 'repos: a tool for another repository is refused')
+        check((await danaS.listLearnings(other)).length === 0, 'repos: lessons saved before the lock are hidden')
+        check(!(await adminS.listLearnings('all')).some((l) => l.repo === other), 'repos: and left out of backups')
+        const mcp = async (name: string, args: object) => {
+          const r = await fetch(`${server}/mcp`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: 'Bearer test-team-token-0123456789' },
+            body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } })
+          })
+          return ((await r.json()) as { result: { isError?: boolean; content: { text: string }[] } }).result
+        }
+        const viaMcp = await mcp('save_lesson', { repo: other, text: 'from an agent' })
+        check(viaMcp.isError === true && /Refused/.test(viaMcp.content[0].text), 'repos: an agent over MCP is refused too')
+        check((await mcp('save_lesson', { repo: mine, text: 'from an agent' })).isError !== true, 'repos: and accepted on a listed repository')
+        check((await adminS.removeRepoRule!(`github.com/${owner}/*`)).length === 0, 'repos: removing the last rule opens the team again')
+        await danaS.addLearning(lesson(other))
+        check((await danaS.listLearnings(other)).length === 2, 'repos: then every repository is accepted again')
       }
 
       // Security: a member cannot pose as someone else, date lessons in the future, or touch others' presence rows.
@@ -343,7 +389,8 @@ if (process.env.SKIP_DOCKER) {
         const teams = new Teams(home)
         const acme = teams.all().find((t) => t.id !== PERSONAL)!
         check(teams.all().length === 2 && acme.name === 'Acme' && !existsSync(join(home, 'config.json')), 'teams: the old single team moves into the registry')
-        check(teams.teamFor('github.com/acme/anything') === acme.id, 'teams: sessions from before keep their team')
+        check(teams.teamFor('github.com/acme/anything', true) === acme.id, 'teams: sessions from before keep their team')
+        check(teams.teamFor('github.com/acme/anything') === PERSONAL, 'teams: a new session on a repository never assigned starts Personal')
         check(teams.all()[0].id === PERSONAL, 'teams: Personal is always there, first')
 
         const side = await teams.add(cloudCfg)
@@ -376,7 +423,7 @@ if (process.env.SKIP_DOCKER) {
 
         teams.assign(repo, side.id)
         teams.leave(side.id)
-        check(teams.all().length === 2 && teams.teamFor(repo) === acme.id, 'teams: leaving forgets the team; its repos fall back')
+        check(teams.all().length === 2 && teams.teamFor(repo) === PERSONAL && teams.teamFor(repo, true) === acme.id, 'teams: leaving forgets the team; its repos go back to Personal (old sessions to the old team)')
         await teams.publish([])
         await acmeMate.publish([])
       }

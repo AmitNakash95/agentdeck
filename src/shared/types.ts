@@ -587,6 +587,10 @@ export interface Api {
   /** Your role and the team's name; null for Personal and for Supabase teams. */
   teamInfo(teamId: string): Promise<TeamInfo | null>
   members(teamId: string): Promise<Member[]>
+  /** The repositories a team accepts ('host/owner/name' or 'host/owner/*'); empty: any. Admin changes them. */
+  repoRules(teamId: string): Promise<string[]>
+  addRepoRule(teamId: string, pattern: string): Promise<string[]>
+  removeRepoRule(teamId: string, pattern: string): Promise<string[]>
   /** Creates a member and returns their invite code (shown once). */
   inviteMember(teamId: string, name: string): Promise<string>
   revokeMember(teamId: string, memberId: string): Promise<void>

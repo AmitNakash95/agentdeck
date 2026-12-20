@@ -69,3 +69,11 @@ create table if not exists team_tools (
   decided_at  timestamptz
 );
 create index if not exists team_tools_name on team_tools (repo_key, name, status);
+
+-- Repositories this team accepts: 'host/owner/name', or 'host/owner/*' for every repository of an owner. Empty means
+-- any repository (as before). Once there is one, the server refuses sessions, lessons and tools from any other.
+create table if not exists repo_rules (
+  pattern     text primary key,
+  created_by  text not null,
+  created_at  timestamptz not null default now()
+);

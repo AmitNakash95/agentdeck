@@ -754,7 +754,7 @@ function NewSession({
           <>
             <label>Share with</label>
             <select value={teamId} onChange={(e) => setTeamId(e.target.value)}>
-              <option value="">Same team as last time on this repo</option>
+              <option value="">Last team used on this repo (Personal for a new one)</option>
               {teams.teams.map((t) => (
                 <option key={t.id} value={t.id}>{t.id === 'personal' ? 'Nobody (Personal)' : t.name}</option>
               ))}

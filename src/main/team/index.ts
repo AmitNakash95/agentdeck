@@ -9,6 +9,7 @@ import { LocalBackend } from './local'
 import { SelfHostedBackend } from './selfhosted'
 import { decodeInvite, encodeInvite, shareableUrl } from './invite'
 import { SshTunnel } from './ssh'
+import { lockReason, readPin } from './lock'
 
 export function makeBackend(config: TeamConfig, home: string): TeamBackend {
   if (config.backend === 'local') return new LocalBackend(home)
@@ -40,6 +41,9 @@ export class Team {
   private cacheDir: string
   private lastError: string | undefined
   private published = new Set<string>()
+  /** The repositories this team accepts (its admin's list; empty: any). */
+  rules: string[] = []
+  private rulesAt = 0
 
   /**
    * @param home AgentDeck's home folder (local learnings live there).
@@ -182,6 +186,44 @@ export class Team {
     }
   }
 
+  // Repository lock -----------------------------------------------------------
+
+  /** Reads the team's list of accepted repositories, at most once per maxAge. Keeps the last list when offline. */
+  async refreshRules(maxAge = 60_000): Promise<string[]> {
+    if (!this.backend.listRepoRules || Date.now() - this.rulesAt < maxAge) return this.rules
+    this.rulesAt = Date.now()
+    try {
+      this.rules = await this.backend.listRepoRules()
+    } catch {
+      /* an older server, or offline: keep the last list */
+    }
+    return this.rules
+  }
+
+  /** Why this team may not have a repository (its admin's list, or the repository's .agentdeck.json), or null. */
+  lockReason(key: string, repoDir?: string): string | null {
+    return lockReason(key, repoDir ? readPin(repoDir) : null, {
+      personal: this.config.backend === 'local',
+      name: this.name,
+      url: this.config.url,
+      rules: this.rules
+    })
+  }
+
+  async addRepoRule(pattern: string): Promise<string[]> {
+    if (!this.backend.addRepoRule) throw new Error('Only a team server can lock repositories (Supabase teams have no admin)')
+    this.rules = await this.backend.addRepoRule(pattern)
+    this.rulesAt = Date.now()
+    return this.rules
+  }
+
+  async removeRepoRule(pattern: string): Promise<string[]> {
+    if (!this.backend.removeRepoRule) throw new Error('Only a team server can lock repositories')
+    this.rules = await this.backend.removeRepoRule(pattern)
+    this.rulesAt = Date.now()
+    return this.rules
+  }
+
   // Learnings ---------------------------------------------------------------
 
   private outbox(): Learning[] {
@@ -218,8 +260,9 @@ export class Team {
     for (const l of queued) {
       try {
         await this.attempt(() => this.backend.addLearning(l))
-      } catch {
-        left.push(l)
+      } catch (e) {
+        // Refused for good (the team does not accept that repository): retrying would never succeed.
+        if (!/accepts only the repositories/.test((e as Error).message)) left.push(l)
       }
     }
     if (queued.length !== left.length) this.setOutbox(left)
@@ -332,7 +375,9 @@ export class Team {
   /** Publishes this machine's running sessions and withdraws the ones that stopped. Best effort. */
   async publish(sessions: Session[]): Promise<void> {
     const now = new Date().toISOString()
-    const live = sessions.filter((s) => s.status !== 'exited')
+    await this.refreshRules()
+    // Never published: sessions on a repository this team does not accept (they stay on this computer).
+    const live = sessions.filter((s) => s.status !== 'exited' && !this.lockReason(s.repoKey, s.repo))
     const rows: Presence[] = live.map((s) => ({
       id: s.id,
       repo: s.repoKey,

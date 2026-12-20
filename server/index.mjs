@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs'
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import pg from 'pg'
 import { mcp } from './mcp.mjs'
+import { normalizeRule, refusal, RepoRules, ruleSql } from './repos.mjs'
 
 const { DATABASE_URL, TEAM_TOKEN, PORT = '8787' } = process.env
 if (!DATABASE_URL || !TEAM_TOKEN) {
@@ -22,6 +23,18 @@ if (!tokens.length) {
 const ssl = { require: { rejectUnauthorized: false }, verify: { rejectUnauthorized: true } }[process.env.DATABASE_SSL ?? '']
 const pool = new pg.Pool({ connectionString: DATABASE_URL, max: Number(process.env.DATABASE_POOL ?? 10), ssl })
 await pool.query(readFileSync(new URL('./schema.sql', import.meta.url), 'utf8'))
+const repoRules = new RepoRules(pool)
+/** Refuses a repository this team does not accept (403). */
+async function acceptRepo(key) {
+  if (!(await repoRules.accepts(key))) throw new HttpError(403, refusal(key))
+}
+/** Drops rows of repositories the team no longer accepts (written before its admin listed them). */
+const acceptedOnly = async (rows, keyOf) => {
+  const rules = await repoRules.list()
+  if (!rules.length) return rows
+  const ok = await Promise.all(rows.map((r) => repoRules.accepts(keyOf(r))))
+  return rows.filter((_, i) => ok[i])
+}
 
 const AGENTS = new Set(['claude', 'codex', 'gemini', 'shell', 'mcp'])
 const STATUSES = new Set(['running', 'waiting', 'exited'])
@@ -235,6 +248,28 @@ async function approveSkill(id, by) {
 }
 
 const routes = {
+  // The repositories this team accepts. Everyone may read them (AgentDeck refuses a session before it is shared);
+  // only the admin changes them.
+  'GET /v1/repos': async () => ({ rules: await repoRules.list() }),
+
+  'POST /v1/repos': async (req, _url, who) => {
+    admin(who, 'choose which repositories the team accepts')
+    const { pattern } = await body(req)
+    const rule = normalizeRule(pattern)
+    if (!rule) throw new HttpError(400, 'a repository is host/owner/name (or a remote URL); every repository of an owner is host/owner/*')
+    await pool.query('insert into repo_rules (pattern, created_by) values ($1, $2) on conflict (pattern) do nothing', [rule, who.name])
+    repoRules.forget()
+    return { rules: await repoRules.list() }
+  },
+
+  'POST /v1/repos/remove': async (req, _url, who) => {
+    admin(who, 'choose which repositories the team accepts')
+    const { pattern } = await body(req)
+    await pool.query('delete from repo_rules where pattern = $1', [str(pattern, 'pattern', 300)])
+    repoRules.forget()
+    return { rules: await repoRules.list() }
+  },
+
   // Team skills. Members see approved skills and their own proposals; the admin sees every proposal.
   'GET /v1/skills': async (_req, _url, who) => {
     const { rows } =
@@ -285,6 +320,7 @@ const routes = {
 
   'POST /v1/tools': async (req, _url, who) => {
     const t = toolInput(await body(req))
+    await acceptRepo(t.repoKey)
     const id = randomUUID()
     await pool.query(
       "insert into team_tools (id, repo_key, repo_name, type, name, description, content, sha256, author, author_id, status) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'proposed')",
@@ -343,11 +379,20 @@ const routes = {
     // all=1: every lesson in the team, for backups.
     // Pages by id (after = the last id of the previous page) so a backup is complete however many lessons there are.
     if (url.searchParams.get('all') === '1') {
-      const after = url.searchParams.get('after') ?? ''
-      const { rows } = await pool.query('select * from learnings where id > $1 order by id limit $2', [after.length > 64 ? '' : after, LESSON_PAGE])
+      // The id the previous page ended with; the first page (or anything that is not an id) starts from the lowest.
+      const given = url.searchParams.get('after') ?? ''
+      const after = /^[0-9a-f-]{36}$/i.test(given) ? given : '00000000-0000-0000-0000-000000000000'
+      // Filtered in the query, so every page is full and paging by the last id stays complete.
+      const rules = await repoRules.list()
+      const { exact, like } = ruleSql(rules)
+      const { rows } = await pool.query(
+        `select * from learnings where id > $1::uuid ${rules.length ? 'and (repo = any($3) or repo like any($4))' : ''} order by id limit $2`,
+        rules.length ? [after, LESSON_PAGE, exact, like] : [after, LESSON_PAGE]
+      )
       return rows.map(learningRow)
     }
     const repo = str(url.searchParams.get('repo'), 'repo')
+    if (!(await repoRules.accepts(repo))) return []
     const { rows } = await pool.query('select * from learnings where repo = $1 order by created_at limit 2000', [repo])
     return rows.map(learningRow)
   },
@@ -356,6 +401,7 @@ const routes = {
     const l = await body(req)
     // Overwriting a lesson (restoring a backup over a changed one) is the admin's call; adding is everyone's.
     if (l.replace === true) admin(who, 'overwrite lessons')
+    await acceptRepo(str(l.repo, 'repo'))
     // A member's lessons carry their own name; only the admin restoring a backup keeps the names in it. No dates
     // in the future (they would outrank newer lessons).
     const author = who.role === 'admin' ? str(l.author, 'author', 200) : who.name
@@ -379,6 +425,7 @@ const routes = {
   'PUT /v1/presence': async (req, _url, who) => {
     const rows = await body(req)
     if (!Array.isArray(rows) || rows.length > 500) throw new HttpError(400, 'expected an array of sessions')
+    for (const p of rows) await acceptRepo(str(p?.repo, 'repo'))
     for (const p of rows) {
       await pool.query(
         // A row belongs to whoever created it; others (except the admin) cannot change it. Members appear under
@@ -424,7 +471,7 @@ const routes = {
         : 'select * from presence where repo = any($2) and updated_at >= $1 order by updated_at desc limit 500',
       all ? [since] : [since, repos]
     )
-    return rows.map(presenceRow)
+    return (await acceptedOnly(rows, (r) => r.repo)).map(presenceRow)
   }
 }
 
@@ -433,6 +480,8 @@ setInterval(() => void pool.query(`delete from presence where updated_at < now()
 
 const handleMcp = mcp({
   pool,
+  acceptRepo: (key) => repoRules.accepts(key),
+  repoRefusal: refusal,
   teamName: process.env.TEAM_NAME ?? 'AgentDeck team',
   // For invite codes made over MCP: where members reach this server, and how it is hosted.
   publicUrl: process.env.PUBLIC_URL,

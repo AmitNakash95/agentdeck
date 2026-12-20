@@ -109,8 +109,12 @@ export class Teams {
   }
 
   /** The team new sessions on this repo go to: the one it was last used with. */
-  teamFor(repoKey: string): string {
-    const id = this.registry.repoTeams[repoKey] ?? this.registry.repoTeams['*']
+  /**
+   * The team a repository was last used with, else Personal: a repository never seen before is shared with nobody
+   * until you choose a team. legacy: also the team every repository went to before multiple teams (old sessions).
+   */
+  teamFor(repoKey: string, legacy = false): string {
+    const id = this.registry.repoTeams[repoKey] ?? (legacy ? this.registry.repoTeams['*'] : undefined)
     return this.has(id) ? id! : PERSONAL
   }
 

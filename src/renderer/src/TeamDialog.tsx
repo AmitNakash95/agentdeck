@@ -537,6 +537,8 @@ function Connected({ team, onLeave }: { team: TeamSummary; onLeave: () => void }
 
       {info?.role === 'member' && <p className="muted">Ask your team admin to invite more people.</p>}
 
+      {info && !isSupabase && team.backend !== 'local' && <RepoLock teamId={team.id} admin={info.role === 'admin'} />}
+
       <ConnectAgent teamId={team.id} />
 
       <div className="row">
@@ -547,6 +549,71 @@ function Connected({ team, onLeave }: { team: TeamSummary; onLeave: () => void }
 }
 
 /** Commands that connect any MCP-capable agent (cloud sessions, CI, other machines) to this team's memory. */
+/**
+ * The repositories a team accepts. Once the admin lists one, the team server refuses sessions, lessons and tools from
+ * any other, so a private repository cannot reach this team by a wrong click.
+ */
+function RepoLock({ teamId, admin }: { teamId: string; admin: boolean }) {
+  const [rules, setRules] = useState<string[] | null>(null)
+  const [pattern, setPattern] = useState('')
+  const [error, setError] = useState('')
+  useEffect(() => void window.api.repoRules(teamId).then(setRules), [teamId])
+  const run = async (fn: () => Promise<string[]>) => {
+    setError('')
+    try {
+      setRules(await fn())
+      setPattern('')
+    } catch (e) {
+      setError(cleanError(e))
+    }
+  }
+  if (!rules) return null
+  return (
+    <>
+      <h3>
+        <Icon name="shield" size={15} />
+        Repositories
+      </h3>
+      <p className="muted">
+        {rules.length
+          ? 'This team accepts only these repositories. Sessions, lessons and tools from any other are refused, by the team server too.'
+          : admin
+            ? 'This team accepts any repository. List the ones it should have, and everything else is refused, so a private repository never lands here by mistake.'
+            : 'This team accepts any repository. Your admin can limit it to the team’s own.'}
+      </p>
+      {rules.map((r) => (
+        <div key={r} className="member">
+          <code>{r}</code>
+          <span className="muted">{r.endsWith('/*') ? 'every repository of this owner' : ''}</span>
+          {admin && (
+            <button
+              className="danger"
+              onClick={() =>
+                (rules.length > 1 || confirm('Remove the last one? Then the team accepts any repository again.')) &&
+                void run(() => window.api.removeRepoRule(teamId, r))
+              }
+            >
+              Remove
+            </button>
+          )}
+        </div>
+      ))}
+      {admin && (
+        <form className="row" onSubmit={(e) => (e.preventDefault(), void run(() => window.api.addRepoRule(teamId, pattern.trim())))}>
+          <input
+            value={pattern}
+            onChange={(e) => setPattern(e.target.value)}
+            placeholder="github.com/acme/shop, a remote URL, or github.com/acme/* for all of acme"
+            aria-label="Repository to accept"
+          />
+          <button className="primary" disabled={!pattern.trim()}>Accept</button>
+        </form>
+      )}
+      {error && <div className="error">{error}</div>}
+    </>
+  )
+}
+
 function ConnectAgent({ teamId }: { teamId: string }) {
   const [ep, setEp] = useState<{ url: string; token: string } | null>(null)
   const [show, setShow] = useState(false)
