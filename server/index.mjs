@@ -82,11 +82,11 @@ async function identify(req) {
   if (limited(req)) throw new HttpError(429, 'too many failed sign-ins; try again in a minute')
   const raw = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '').trim()
   const given = Buffer.from(raw)
-  if (tokens.some((t) => t.length === given.length && timingSafeEqual(t, given))) return { role: 'admin', name: 'admin' }
+  if (tokens.some((t) => t.length === given.length && timingSafeEqual(t, given))) return { role: 'admin', name: 'admin', owner: true }
   if (!raw) return failed(req), null
-  const { rows } = await pool.query('select id, name from members where token_hash = $1 and revoked_at is null', [sha256(raw)])
+  const { rows } = await pool.query('select id, name, role from members where token_hash = $1 and revoked_at is null', [sha256(raw)])
   if (!rows[0]) failed(req)
-  return rows[0] ? { role: 'member', name: rows[0].name, id: rows[0].id } : null
+  return rows[0] ? { role: rows[0].role, name: rows[0].name, id: rows[0].id } : null
 }
 
 async function body(req) {
@@ -413,7 +413,7 @@ const routes = {
     return { ok: true }
   },
 
-  'GET /v1/whoami': async (_req, _url, who) => ({ ok: true, role: who.role, name: who.name, team: process.env.TEAM_NAME ?? 'AgentDeck team' }),
+  'GET /v1/whoami': async (_req, _url, who) => ({ ok: true, role: who.role, owner: !!who.owner, name: who.name, team: process.env.TEAM_NAME ?? 'AgentDeck team' }),
 
   // Members: an admin invites people (each gets a personal token, shown once) and can revoke them.
   'POST /v1/members': async (req, _url, who) => {
@@ -428,15 +428,28 @@ const routes = {
   'GET /v1/members': async (_req, _url, who) => {
     admin(who)
     const { rows } = await pool.query(
-      'select id, name, created_at, revoked_at from members order by revoked_at nulls first, created_at desc limit 500'
+      'select id, name, role, created_at, revoked_at from members order by revoked_at nulls first, created_at desc limit 500'
     )
-    return rows.map((r) => ({ id: r.id, name: r.name, createdAt: r.created_at.toISOString(), revoked: !!r.revoked_at }))
+    return rows.map((r) => ({ id: r.id, name: r.name, role: r.role, createdAt: r.created_at.toISOString(), revoked: !!r.revoked_at }))
   },
 
   'POST /v1/members/revoke': async (req, _url, who) => {
     admin(who)
     const { id } = await body(req)
+    // An admin removes members; removing another admin is up to the team's creator.
+    const { rows } = await pool.query('select role from members where id = $1 and revoked_at is null', [str(id, 'id', 64)])
+    if (rows[0]?.role === 'admin' && !who.owner) throw new HttpError(403, "only the team's creator can remove an admin")
     await pool.query('update members set revoked_at = now() where id = $1 and revoked_at is null', [str(id, 'id', 64)])
+    return { ok: true }
+  },
+
+  // Making someone an admin (or a member again) is the creator's call alone: the holder of the server's own admin token.
+  'POST /v1/members/role': async (req, _url, who) => {
+    if (!who.owner) throw new HttpError(403, "only the team's creator can make someone an admin")
+    const { id, role } = await body(req)
+    if (role !== 'admin' && role !== 'member') throw new HttpError(400, "role is 'admin' or 'member'")
+    const { rowCount } = await pool.query('update members set role = $2 where id = $1 and revoked_at is null', [str(id, 'id', 64), role])
+    if (!rowCount) throw new HttpError(404, 'no active member with that id')
     return { ok: true }
   },
 

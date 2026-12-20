@@ -32,6 +32,8 @@ create table if not exists members (
   created_at  timestamptz not null default now(),
   revoked_at  timestamptz
 );
+-- 'admin' members are promoted by the team's creator (the holder of the server's own admin token); everyone else is 'member'.
+alter table members add column if not exists role text not null default 'member' check (role in ('admin', 'member'));
 
 -- Team skills: an agent skill folder (SKILL.md and its files). A member's share waits as 'proposed' until an admin
 -- approves it; approved skills reach every teammate's sessions.
