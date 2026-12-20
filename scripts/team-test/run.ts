@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import type { Session, TeamConfig } from '../../src/shared/types'
 import { normalizeRemote } from '../../src/main/git'
 import { Team } from '../../src/main/team'
+import { workspaceChecks } from './workspace'
 
 let failed = 0
 function check(cond: unknown, msg: string) {
@@ -328,6 +329,9 @@ if (process.env.SKIP_DOCKER) {
       await admin.revoke(m.id)
       check((await rpc('tools/list')).status === 401, "mcp: a removed member's agent is locked out")
     }
+
+    // Workspaces: several teams on this one server, roles and named credentials.
+    await workspaceChecks(server, 'test-team-token-0123456789', check)
 
     // Google Cloud, AWS and Railway run this same server (deploy/gcp, deploy/aws); the app talks to it the same way.
     for (const kind of ['gcp', 'aws', 'railway'] as const) {

@@ -242,6 +242,7 @@ npm run dist           # unsigned, unpacked app for this OS in dist/
 | Linear: tickets, encrypted key, the agent's first message | `src/main/linear.ts`, `src/renderer/src/Linear.tsx` |
 | OS differences (shells, links, lookups) | `src/main/platform.ts` |
 | Team server (Node + Postgres) and its MCP endpoint | `server/index.mjs`, `server/mcp.mjs` |
+| Workspaces: several teams on one server, roles, named expiring credentials ([design](docs/design/workspaces.md)) | `server/workspace.mjs` |
 | Supabase schema | `supabase/schema.sql` |
 | Cloud deploys (Railway, GCP and AWS via Terraform) | `deploy/` |
 | UI (React + xterm.js); the Overview; the icon set | `src/renderer/src/`, `src/renderer/src/Dashboard.tsx`, `src/renderer/src/Icon.tsx` |

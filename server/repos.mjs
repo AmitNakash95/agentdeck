@@ -32,30 +32,29 @@ export function ruleSql(rules) {
   }
 }
 
-/** The rules, read from the database and kept for a few seconds (several server instances may share one database). */
+/** Each team's rules, read from the database and kept for a few seconds (several server instances may share one database). */
 export class RepoRules {
   constructor(pool, ttl = 5_000) {
     this.pool = pool
     this.ttl = ttl
-    this.cached = null
-    this.at = 0
+    this.cached = new Map()
   }
 
-  async list() {
-    if (!this.cached || Date.now() - this.at > this.ttl) {
-      const { rows } = await this.pool.query('select pattern from repo_rules order by pattern')
-      this.cached = rows.map((r) => r.pattern)
-      this.at = Date.now()
-    }
-    return this.cached
+  async list(teamId) {
+    const hit = this.cached.get(teamId)
+    if (hit && Date.now() - hit.at <= this.ttl) return hit.rules
+    const { rows } = await this.pool.query('select pattern from repo_rules where team_id = $1 order by pattern', [teamId])
+    const rules = rows.map((r) => r.pattern)
+    this.cached.set(teamId, { rules, at: Date.now() })
+    return rules
   }
 
-  forget() {
-    this.cached = null
+  forget(teamId) {
+    this.cached.delete(teamId)
   }
 
-  async accepts(key) {
-    return accepts(await this.list(), key)
+  async accepts(key, teamId) {
+    return accepts(await this.list(teamId), key)
   }
 }
 

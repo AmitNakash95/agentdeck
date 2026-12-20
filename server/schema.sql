@@ -77,3 +77,65 @@ create table if not exists repo_rules (
   created_by  text not null,
   created_at  timestamptz not null default now()
 );
+
+-- Workspaces: one server, several teams. Every team's data carries its team_id; rows from before belong to the
+-- 'default' team (named after TEAM_NAME), so nothing changes for a server that never adds a team.
+create table if not exists teams (
+  id          text primary key,
+  name        text not null,
+  created_at  timestamptz not null default now()
+);
+create unique index if not exists teams_name on teams (lower(name));
+
+alter table learnings  add column if not exists team_id text not null default 'default';
+alter table presence   add column if not exists team_id text not null default 'default';
+alter table skills     add column if not exists team_id text not null default 'default';
+alter table team_tools add column if not exists team_id text not null default 'default';
+alter table repo_rules add column if not exists team_id text not null default 'default';
+create index if not exists learnings_team on learnings (team_id, repo, created_at);
+create index if not exists presence_team on presence (team_id, updated_at);
+create index if not exists skills_team on skills (team_id, name, status);
+create index if not exists team_tools_team on team_tools (team_id, repo_key, name, status);
+
+-- A repository rule belongs to one team: the same repository may be listed by different teams.
+do $$ begin
+  perform pg_advisory_xact_lock(7301);
+  if exists (select 1 from pg_index i where i.indrelid = 'repo_rules'::regclass and i.indisprimary and i.indnatts = 1) then
+    alter table repo_rules drop constraint repo_rules_pkey;
+    alter table repo_rules add primary key (team_id, pattern);
+  end if;
+end $$;
+
+-- A person's place in a team. A member with no row here is in no team (the workspace owner needs none).
+create table if not exists team_members (
+  team_id     text not null references teams (id) on delete cascade,
+  member_id   uuid not null references members (id) on delete cascade,
+  role        text not null check (role in ('admin', 'member')),
+  created_at  timestamptz not null default now(),
+  primary key (team_id, member_id)
+);
+create index if not exists team_members_member on team_members (member_id);
+
+-- Named credentials a person's machines and agents sign in with, instead of one token for everything:
+-- 'device' (a computer or phone) and 'agent' (CI, a cloud session; bound to one team). They expire, and each can be
+-- revoked alone. Members' original tokens (members.token_hash) keep working as they are.
+create table if not exists credentials (
+  id          uuid primary key,
+  member_id   uuid not null references members (id) on delete cascade,
+  kind        text not null check (kind in ('device', 'agent')),
+  name        text not null,
+  team_id     text references teams (id) on delete cascade,
+  token_hash  text not null unique,
+  created_at  timestamptz not null default now(),
+  created_by  text not null,
+  expires_at  timestamptz not null,
+  last_seen   timestamptz,
+  revoked_at  timestamptz
+);
+create index if not exists credentials_member on credentials (member_id);
+
+-- One-time steps (so a restart does not repeat them).
+create table if not exists meta (
+  key         text primary key,
+  done_at     timestamptz not null default now()
+);

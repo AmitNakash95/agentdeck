@@ -4,3 +4,4 @@ dist/
 .DS_Store
 scripts/team-test/.out.mjs
 coverage/
+scripts/team-test/.workspace.mjs

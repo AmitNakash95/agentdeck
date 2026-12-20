@@ -6,6 +6,7 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypt
 import pg from 'pg'
 import { mcp } from './mcp.mjs'
 import { normalizeRule, refusal, RepoRules, ruleSql } from './repos.mjs'
+import { DEFAULT_TEAM, DEFAULT_DAYS, expiryFor, KINDS, mayIssue, resolveTeam, ROLES, RuleError, teamId as newTeamId, usable } from './workspace.mjs'
 
 const { DATABASE_URL, TEAM_TOKEN, PORT = '8787' } = process.env
 if (!DATABASE_URL || !TEAM_TOKEN) {
@@ -23,16 +24,40 @@ if (!tokens.length) {
 const ssl = { require: { rejectUnauthorized: false }, verify: { rejectUnauthorized: true } }[process.env.DATABASE_SSL ?? '']
 const pool = new pg.Pool({ connectionString: DATABASE_URL, max: Number(process.env.DATABASE_POOL ?? 10), ssl })
 await pool.query(readFileSync(new URL('./schema.sql', import.meta.url), 'utf8'))
+const TEAM_NAME = process.env.TEAM_NAME ?? 'AgentDeck team'
+// The default team is the one team a server had before workspaces: it carries TEAM_NAME, and it holds every row
+// and every member written before (members are moved into it once).
+await pool.query(
+  `insert into teams (id, name) values ($1, $2)
+   on conflict (id) do update set name = excluded.name
+   where not exists (select 1 from teams t where lower(t.name) = lower(excluded.name) and t.id <> $1)`,
+  [DEFAULT_TEAM, TEAM_NAME]
+)
+{
+  const c = await pool.connect()
+  try {
+    await c.query('begin')
+    await c.query('select pg_advisory_xact_lock(7302)')
+    const done = await c.query("insert into meta (key) values ('members-in-default-team') on conflict do nothing")
+    if (done.rowCount) await c.query("insert into team_members (team_id, member_id, role) select $1, id, 'member' from members on conflict do nothing", [DEFAULT_TEAM])
+    await c.query('commit')
+  } catch (e) {
+    await c.query('rollback')
+    throw e
+  } finally {
+    c.release()
+  }
+}
 const repoRules = new RepoRules(pool)
-/** Refuses a repository this team does not accept (403). */
-async function acceptRepo(key) {
-  if (!(await repoRules.accepts(key))) throw new HttpError(403, refusal(key))
+/** Refuses a repository the request's team does not accept (403). */
+async function acceptRepo(key, who) {
+  if (!(await repoRules.accepts(key, who.teamId))) throw new HttpError(403, refusal(key))
 }
 /** Drops rows of repositories the team no longer accepts (written before its admin listed them). */
-const acceptedOnly = async (rows, keyOf) => {
-  const rules = await repoRules.list()
+const acceptedOnly = async (rows, keyOf, who) => {
+  const rules = await repoRules.list(who.teamId)
   if (!rules.length) return rows
-  const ok = await Promise.all(rows.map((r) => repoRules.accepts(keyOf(r))))
+  const ok = await Promise.all(rows.map((r) => repoRules.accepts(keyOf(r), who.teamId)))
   return rows.filter((_, i) => ok[i])
 }
 
@@ -76,16 +101,68 @@ function failed(req) {
 /** Who owns a presence row: the member's id, or 'admin'. */
 export const ownerOf = (who) => who.id ?? 'admin'
 
-/** Admin tokens come from TEAM_TOKEN; members get their own tokens from an admin (stored hashed). */
-async function identify(req) {
+let teamsCache = null
+const forgetTeams = () => (teamsCache = null)
+/** The workspace's teams, kept for a few seconds (several server instances may share one database). */
+async function allTeams() {
+  if (!teamsCache || Date.now() - teamsCache.at > 5_000) {
+    const { rows } = await pool.query('select id, name from teams order by created_at, id')
+    teamsCache = { at: Date.now(), rows }
+  }
+  return teamsCache.rows
+}
+
+/**
+ * Who is calling, and for which team. Admin tokens come from TEAM_TOKEN (the workspace owner, an admin in every
+ * team). Everyone else is a person: a named credential (device or agent) or the member's original token. The team
+ * is the AgentDeck-Team header, else the person's default (see resolveTeam). lenient: a person in several teams may
+ * leave the team out (for listing their teams); who.teamId is then undefined.
+ */
+async function identify(req, lenient = false) {
   if (limited(req)) throw new HttpError(429, 'too many failed sign-ins; try again in a minute')
   const raw = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '').trim()
   const given = Buffer.from(raw)
-  if (tokens.some((t) => t.length === given.length && timingSafeEqual(t, given))) return { role: 'admin', name: 'admin' }
-  if (!raw) return failed(req), null
-  const { rows } = await pool.query('select id, name from members where token_hash = $1 and revoked_at is null', [sha256(raw)])
-  if (!rows[0]) failed(req)
-  return rows[0] ? { role: 'member', name: rows[0].name, id: rows[0].id } : null
+  let person = null
+  if (tokens.some((t) => t.length === given.length && timingSafeEqual(t, given))) person = { owner: true, name: 'admin' }
+  else if (!raw) return failed(req), null
+  else {
+    const hash = sha256(raw)
+    const cred = (
+      await pool.query(
+        `select c.id, c.kind, c.team_id, c.expires_at, c.revoked_at, m.id as member_id, m.name, m.revoked_at as member_revoked
+         from credentials c join members m on m.id = c.member_id where c.token_hash = $1`,
+        [hash]
+      )
+    ).rows[0]
+    if (cred) {
+      if (usable(cred) && !cred.member_revoked) {
+        person = { name: cred.name, memberId: cred.member_id, credential: cred.id, kind: cred.kind, agentTeam: cred.team_id }
+        void pool.query("update credentials set last_seen = now() where id = $1 and (last_seen is null or last_seen < now() - interval '1 minute')", [cred.id]).catch(() => {})
+      }
+    } else {
+      const { rows } = await pool.query('select id, name from members where token_hash = $1 and revoked_at is null', [hash])
+      if (rows[0]) person = { name: rows[0].name, memberId: rows[0].id, kind: 'legacy' }
+    }
+    if (!person) return failed(req), null
+  }
+  const memberships = person.memberId
+    ? (await pool.query('select team_id as team, role from team_members where member_id = $1', [person.memberId])).rows
+    : []
+  const who = { role: person.owner ? 'admin' : 'member', name: person.name, id: person.memberId, owner: !!person.owner, agent: person.kind === 'agent', credential: person.credential, kind: person.kind ?? 'owner' }
+  try {
+    const { team, role } = resolveTeam({
+      teams: await allTeams(),
+      memberships,
+      owner: who.owner,
+      agentTeam: person.agentTeam ?? undefined,
+      header: req.headers['agentdeck-team']
+    })
+    return { ...who, role, teamId: team.id, teamName: team.name, memberships }
+  } catch (e) {
+    if (!(e instanceof RuleError)) throw e
+    if (lenient) return { ...who, memberships }
+    throw new HttpError(e.status, e.message)
+  }
 }
 
 async function body(req) {
@@ -214,13 +291,13 @@ const toolRow = (r, who) => ({
 })
 
 /** Approving a tool replaces the approved one of the same name on that project, in one transaction. */
-async function approveTool(id, by) {
+async function approveTool(id, by, teamId) {
   const c = await pool.connect()
   try {
     await c.query('begin')
-    const { rows } = await c.query("update team_tools set status = 'approved', decided_by = $2, decided_at = now() where id = $1 returning repo_key, name", [id, by])
+    const { rows } = await c.query("update team_tools set status = 'approved', decided_by = $2, decided_at = now() where id = $1 and team_id = $3 returning repo_key, name", [id, by, teamId])
     if (!rows[0]) throw new HttpError(404, 'no such tool')
-    await c.query("delete from team_tools where repo_key = $1 and name = $2 and status = 'approved' and id <> $3", [rows[0].repo_key, rows[0].name, id])
+    await c.query("delete from team_tools where repo_key = $1 and name = $2 and status = 'approved' and id <> $3 and team_id = $4", [rows[0].repo_key, rows[0].name, id, teamId])
     await c.query('commit')
   } catch (e) {
     await c.query('rollback')
@@ -231,13 +308,13 @@ async function approveTool(id, by) {
 }
 
 /** Approving a skill replaces the approved one of the same name, in one transaction. */
-async function approveSkill(id, by) {
+async function approveSkill(id, by, teamId) {
   const c = await pool.connect()
   try {
     await c.query('begin')
-    const { rows } = await c.query("update skills set status = 'approved', decided_by = $2, decided_at = now() where id = $1 returning name", [id, by])
+    const { rows } = await c.query("update skills set status = 'approved', decided_by = $2, decided_at = now() where id = $1 and team_id = $3 returning name", [id, by, teamId])
     if (!rows[0]) throw new HttpError(404, 'no such skill')
-    await c.query("delete from skills where name = $1 and status = 'approved' and id <> $2", [rows[0].name, id])
+    await c.query("delete from skills where name = $1 and status = 'approved' and id <> $2 and team_id = $3", [rows[0].name, id, teamId])
     await c.query('commit')
   } catch (e) {
     await c.query('rollback')
@@ -250,32 +327,32 @@ async function approveSkill(id, by) {
 const routes = {
   // The repositories this team accepts. Everyone may read them (AgentDeck refuses a session before it is shared);
   // only the admin changes them.
-  'GET /v1/repos': async () => ({ rules: await repoRules.list() }),
+  'GET /v1/repos': async (_req, _url, who) => ({ rules: await repoRules.list(who.teamId) }),
 
   'POST /v1/repos': async (req, _url, who) => {
     admin(who, 'choose which repositories the team accepts')
     const { pattern } = await body(req)
     const rule = normalizeRule(pattern)
     if (!rule) throw new HttpError(400, 'a repository is host/owner/name (or a remote URL); every repository of an owner is host/owner/*')
-    await pool.query('insert into repo_rules (pattern, created_by) values ($1, $2) on conflict (pattern) do nothing', [rule, who.name])
-    repoRules.forget()
-    return { rules: await repoRules.list() }
+    await pool.query('insert into repo_rules (pattern, created_by, team_id) values ($1, $2, $3) on conflict (team_id, pattern) do nothing', [rule, who.name, who.teamId])
+    repoRules.forget(who.teamId)
+    return { rules: await repoRules.list(who.teamId) }
   },
 
   'POST /v1/repos/remove': async (req, _url, who) => {
     admin(who, 'choose which repositories the team accepts')
     const { pattern } = await body(req)
-    await pool.query('delete from repo_rules where pattern = $1', [str(pattern, 'pattern', 300)])
-    repoRules.forget()
-    return { rules: await repoRules.list() }
+    await pool.query('delete from repo_rules where pattern = $1 and team_id = $2', [str(pattern, 'pattern', 300), who.teamId])
+    repoRules.forget(who.teamId)
+    return { rules: await repoRules.list(who.teamId) }
   },
 
   // Team skills. Members see approved skills and their own proposals; the admin sees every proposal.
   'GET /v1/skills': async (_req, _url, who) => {
     const { rows } =
       who.role === 'admin'
-        ? await pool.query('select * from skills order by name, created_at limit 1000')
-        : await pool.query("select * from skills where status = 'approved' or author_id = $1 order by name, created_at limit 1000", [ownerOf(who)])
+        ? await pool.query('select * from skills where team_id = $1 order by name, created_at limit 1000', [who.teamId])
+        : await pool.query("select * from skills where team_id = $1 and (status = 'approved' or author_id = $2) order by name, created_at limit 1000", [who.teamId, ownerOf(who)])
     return rows.map((r) => ({ ...skillRow(r), mine: r.author_id === ownerOf(who) }))
   },
 
@@ -284,10 +361,10 @@ const routes = {
     const s = skillInput(await body(req))
     const id = randomUUID()
     await pool.query(
-      "insert into skills (id, name, description, files, author, author_id, status) values ($1, $2, $3, $4, $5, $6, 'proposed')",
-      [id, s.name, s.description, JSON.stringify(s.files), who.name, ownerOf(who)]
+      "insert into skills (id, name, description, files, author, author_id, status, team_id) values ($1, $2, $3, $4, $5, $6, 'proposed', $7)",
+      [id, s.name, s.description, JSON.stringify(s.files), who.name, ownerOf(who), who.teamId]
     )
-    if (who.role === 'admin') await approveSkill(id, who.name)
+    if (who.role === 'admin') await approveSkill(id, who.name, who.teamId)
     return { id, status: who.role === 'admin' ? 'approved' : 'proposed' }
   },
 
@@ -295,8 +372,8 @@ const routes = {
     admin(who, 'approve skills')
     const { id, approve } = await body(req)
     const sid = str(id, 'id', 64)
-    if (approve === true) await approveSkill(sid, who.name)
-    else await pool.query("delete from skills where id = $1 and status = 'proposed'", [sid])
+    if (approve === true) await approveSkill(sid, who.name, who.teamId)
+    else await pool.query("delete from skills where id = $1 and status = 'proposed' and team_id = $2", [sid, who.teamId])
     return { ok: true }
   },
 
@@ -304,8 +381,8 @@ const routes = {
   'POST /v1/skills/remove': async (req, _url, who) => {
     const { id } = await body(req)
     const sid = str(id, 'id', 64)
-    if (who.role === 'admin') await pool.query('delete from skills where id = $1', [sid])
-    else await pool.query("delete from skills where id = $1 and status = 'proposed' and author_id = $2", [sid, ownerOf(who)])
+    if (who.role === 'admin') await pool.query('delete from skills where id = $1 and team_id = $2', [sid, who.teamId])
+    else await pool.query("delete from skills where id = $1 and status = 'proposed' and author_id = $2 and team_id = $3", [sid, ownerOf(who), who.teamId])
     return { ok: true }
   },
 
@@ -313,20 +390,20 @@ const routes = {
   'GET /v1/tools': async (_req, _url, who) => {
     const { rows } =
       who.role === 'admin'
-        ? await pool.query('select * from team_tools order by repo_key, name, created_at limit 2000')
-        : await pool.query("select * from team_tools where status = 'approved' or author_id = $1 order by repo_key, name, created_at limit 2000", [ownerOf(who)])
+        ? await pool.query('select * from team_tools where team_id = $1 order by repo_key, name, created_at limit 2000', [who.teamId])
+        : await pool.query("select * from team_tools where team_id = $1 and (status = 'approved' or author_id = $2) order by repo_key, name, created_at limit 2000", [who.teamId, ownerOf(who)])
     return rows.map((r) => toolRow(r, who))
   },
 
   'POST /v1/tools': async (req, _url, who) => {
     const t = toolInput(await body(req))
-    await acceptRepo(t.repoKey)
+    await acceptRepo(t.repoKey, who)
     const id = randomUUID()
     await pool.query(
-      "insert into team_tools (id, repo_key, repo_name, type, name, description, content, sha256, author, author_id, status) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'proposed')",
-      [id, t.repoKey, t.repoName, t.type, t.name, t.description, t.content, sha256(t.content), who.name, ownerOf(who)]
+      "insert into team_tools (id, repo_key, repo_name, type, name, description, content, sha256, author, author_id, status, team_id) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'proposed', $11)",
+      [id, t.repoKey, t.repoName, t.type, t.name, t.description, t.content, sha256(t.content), who.name, ownerOf(who), who.teamId]
     )
-    if (who.role === 'admin') await approveTool(id, who.name)
+    if (who.role === 'admin') await approveTool(id, who.name, who.teamId)
     return { id, status: who.role === 'admin' ? 'approved' : 'proposed' }
   },
 
@@ -334,8 +411,8 @@ const routes = {
     admin(who, 'approve tools')
     const { id, approve } = await body(req)
     const tid = str(id, 'id', 64)
-    if (approve === true) await approveTool(tid, who.name)
-    else await pool.query("delete from team_tools where id = $1 and status = 'proposed'", [tid])
+    if (approve === true) await approveTool(tid, who.name, who.teamId)
+    else await pool.query("delete from team_tools where id = $1 and status = 'proposed' and team_id = $2", [tid, who.teamId])
     return { ok: true }
   },
 
@@ -343,12 +420,127 @@ const routes = {
   'POST /v1/tools/remove': async (req, _url, who) => {
     const { id } = await body(req)
     const tid = str(id, 'id', 64)
-    if (who.role === 'admin') await pool.query('delete from team_tools where id = $1', [tid])
-    else await pool.query("delete from team_tools where id = $1 and status = 'proposed' and author_id = $2", [tid, ownerOf(who)])
+    if (who.role === 'admin') await pool.query('delete from team_tools where id = $1 and team_id = $2', [tid, who.teamId])
+    else await pool.query("delete from team_tools where id = $1 and status = 'proposed' and author_id = $2 and team_id = $3", [tid, ownerOf(who), who.teamId])
     return { ok: true }
   },
 
-  'GET /v1/whoami': async (_req, _url, who) => ({ ok: true, role: who.role, name: who.name, team: process.env.TEAM_NAME ?? 'AgentDeck team' }),
+  // Teams of this workspace. Everyone sees the teams they are in; only the workspace owner creates them.
+  'GET /v1/teams': async (_req, _url, who) => {
+    const teams = await allTeams()
+    const mine = who.owner ? teams.map((t) => ({ ...t, role: 'admin' })) : teams.filter((t) => who.memberships.some((m) => m.team === t.id)).map((t) => ({ ...t, role: who.memberships.find((m) => m.team === t.id).role }))
+    return mine.filter((t) => !who.agent || t.id === who.teamId)
+  },
+
+  'POST /v1/teams': async (req, _url, who) => {
+    if (!who.owner) throw new HttpError(403, 'only the workspace owner can create teams')
+    const name = str((await body(req)).name, 'name', 100).trim()
+    const teams = await allTeams()
+    if (teams.some((t) => t.name.toLowerCase() === name.toLowerCase())) throw new HttpError(409, `there is already a team called ${name}`)
+    const id = newTeamId(name, teams.map((t) => t.id))
+    await pool.query('insert into teams (id, name) values ($1, $2)', [id, name])
+    forgetTeams()
+    return { id, name }
+  },
+
+  // A person's place in the team the request is for. A team's admin (or the owner) adds people and sets their role.
+  'POST /v1/teams/members': async (req, _url, who) => {
+    admin(who, 'change who is in the team')
+    const { member_id, role = 'member' } = await body(req)
+    if (!ROLES.has(role)) throw new HttpError(400, 'role: admin or member')
+    const mid = str(member_id, 'member_id', 64)
+    const { rows } = await pool.query('select 1 from members where id::text = $1 and revoked_at is null', [mid])
+    if (!rows[0]) throw new HttpError(404, 'no such person')
+    await pool.query(
+      'insert into team_members (team_id, member_id, role) values ($1, $2, $3) on conflict (team_id, member_id) do update set role = excluded.role',
+      [who.teamId, mid, role]
+    )
+    return { ok: true }
+  },
+
+  'POST /v1/teams/members/remove': async (req, _url, who) => {
+    admin(who, 'change who is in the team')
+    const { member_id } = await body(req)
+    await pool.query('delete from team_members where team_id = $1 and member_id::text = $2', [who.teamId, str(member_id, 'member_id', 64)])
+    return { ok: true }
+  },
+
+  // Named credentials. A person lists their own; a team's admin lists the team's. Tokens are shown once, at creation.
+  'GET /v1/credentials': async (_req, url, who) => {
+    const all = url.searchParams.get('all') === '1'
+    if (all) admin(who, "list the team's credentials")
+    const { rows } = await pool.query(
+      `select c.*, m.name as member_name from credentials c join members m on m.id = c.member_id
+       where ${all ? "c.member_id in (select member_id from team_members where team_id = $1)" : 'c.member_id::text = $1'}
+       order by c.revoked_at nulls first, c.created_at desc limit 500`,
+      [all ? who.teamId : who.id ?? '']
+    )
+    return rows.map((r) => ({
+      id: r.id,
+      memberId: r.member_id,
+      member: r.member_name,
+      kind: r.kind,
+      name: r.name,
+      team: r.team_id ?? undefined,
+      createdAt: r.created_at.toISOString(),
+      createdBy: r.created_by,
+      expiresAt: r.expires_at.toISOString(),
+      lastSeen: r.last_seen?.toISOString(),
+      revoked: !!r.revoked_at,
+      expired: !usable({ expires_at: r.expires_at }),
+      current: r.id === who.credential
+    }))
+  },
+
+  'POST /v1/credentials': async (req, _url, who) => {
+    const { name, kind, days, member_id } = await body(req)
+    if (!KINDS.has(kind)) throw new HttpError(400, 'kind: device or agent')
+    const target = member_id === undefined ? who.id : str(member_id, 'member_id', 64)
+    if (!target) throw new HttpError(400, 'member_id: whose credential this is')
+    if (!mayIssue({ role: who.role, agent: who.agent, ownPerson: !!who.id }, kind, target === who.id))
+      throw new HttpError(403, who.agent ? 'an agent cannot create credentials' : 'you can create agent credentials for yourself; machine credentials and other people\'s come from a team admin')
+    let expires
+    try {
+      expires = expiryFor(kind, days)
+    } catch (e) {
+      throw new HttpError(e.status ?? 400, e.message)
+    }
+    const { rows } = await pool.query(
+      'select 1 from team_members tm join members m on m.id = tm.member_id where tm.team_id = $1 and tm.member_id::text = $2 and m.revoked_at is null',
+      [who.teamId, target]
+    )
+    if (!rows[0]) throw new HttpError(404, 'that person is not in this team')
+    const token = `${kind === 'agent' ? 'ada' : 'add'}_${randomBytes(24).toString('base64url')}`
+    const id = randomUUID()
+    await pool.query(
+      'insert into credentials (id, member_id, kind, name, team_id, token_hash, created_by, expires_at) values ($1, $2, $3, $4, $5, $6, $7, $8)',
+      [id, target, kind, str(name, 'name', 200).trim(), kind === 'agent' ? who.teamId : null, sha256(token), who.name, expires]
+    )
+    return { id, name, kind, token, expiresAt: expires.toISOString(), team: kind === 'agent' ? who.teamName : undefined }
+  },
+
+  // A machine keeps its own credential alive; one that stops being used runs out. Agents are reissued instead.
+  'POST /v1/credentials/renew': async (_req, _url, who) => {
+    if (who.kind !== 'device') throw new HttpError(400, 'only a machine credential renews itself')
+    const expires = expiryFor('device', DEFAULT_DAYS.device)
+    await pool.query('update credentials set expires_at = $2 where id = $1', [who.credential, expires])
+    return { expiresAt: expires.toISOString() }
+  },
+
+  'POST /v1/credentials/revoke': async (req, _url, who) => {
+    const { id } = await body(req)
+    const cid = str(id, 'id', 64)
+    // Your own, or (as a team's admin) one of a person in the team.
+    const { rowCount } = await pool.query(
+      `update credentials set revoked_at = now() where id::text = $1 and revoked_at is null
+       and (member_id::text = $2 or ($3 and member_id in (select member_id from team_members where team_id = $4)))`,
+      [cid, who.id ?? '', who.role === 'admin', who.teamId]
+    )
+    if (!rowCount) throw new HttpError(404, 'no such credential')
+    return { ok: true }
+  },
+
+  'GET /v1/whoami': async (_req, _url, who) => ({ ok: true, role: who.role, name: who.name, team: who.teamName, teamId: who.teamId, owner: who.owner }),
 
   // Members: an admin invites people (each gets a personal token, shown once) and can revoke them.
   'POST /v1/members': async (req, _url, who) => {
@@ -357,25 +549,31 @@ const routes = {
     const token = `adm_${randomBytes(24).toString('base64url')}`
     const id = randomUUID()
     await pool.query('insert into members (id, name, token_hash) values ($1, $2, $3)', [id, str(name, 'name', 200), sha256(token)])
+    await pool.query("insert into team_members (team_id, member_id, role) values ($1, $2, 'member')", [who.teamId, id])
     return { id, name, token }
   },
 
   'GET /v1/members': async (_req, _url, who) => {
     admin(who)
     const { rows } = await pool.query(
-      'select id, name, created_at, revoked_at from members order by revoked_at nulls first, created_at desc limit 500'
+      `select m.id, m.name, m.created_at, m.revoked_at, tm.role from team_members tm join members m on m.id = tm.member_id
+       where tm.team_id = $1 order by m.revoked_at nulls first, m.created_at desc limit 500`,
+      [who.teamId]
     )
-    return rows.map((r) => ({ id: r.id, name: r.name, createdAt: r.created_at.toISOString(), revoked: !!r.revoked_at }))
+    return rows.map((r) => ({ id: r.id, name: r.name, createdAt: r.created_at.toISOString(), revoked: !!r.revoked_at, role: r.role }))
   },
 
   'POST /v1/members/revoke': async (req, _url, who) => {
     admin(who)
     const { id } = await body(req)
-    await pool.query('update members set revoked_at = now() where id = $1 and revoked_at is null', [str(id, 'id', 64)])
+    const mid = str(id, 'id', 64)
+    // The workspace owner revokes a person everywhere; a team's admin takes them out of that team.
+    if (who.owner) await pool.query('update members set revoked_at = now() where id = $1 and revoked_at is null', [mid])
+    else await pool.query('delete from team_members where team_id = $1 and member_id = $2', [who.teamId, mid])
     return { ok: true }
   },
 
-  'GET /v1/learnings': async (_req, url) => {
+  'GET /v1/learnings': async (_req, url, who) => {
     // all=1: every lesson in the team, for backups.
     // Pages by id (after = the last id of the previous page) so a backup is complete however many lessons there are.
     if (url.searchParams.get('all') === '1') {
@@ -383,17 +581,17 @@ const routes = {
       const given = url.searchParams.get('after') ?? ''
       const after = /^[0-9a-f-]{36}$/i.test(given) ? given : '00000000-0000-0000-0000-000000000000'
       // Filtered in the query, so every page is full and paging by the last id stays complete.
-      const rules = await repoRules.list()
+      const rules = await repoRules.list(who.teamId)
       const { exact, like } = ruleSql(rules)
       const { rows } = await pool.query(
-        `select * from learnings where id > $1::uuid ${rules.length ? 'and (repo = any($3) or repo like any($4))' : ''} order by id limit $2`,
-        rules.length ? [after, LESSON_PAGE, exact, like] : [after, LESSON_PAGE]
+        `select * from learnings where team_id = $3 and id > $1::uuid ${rules.length ? 'and (repo = any($4) or repo like any($5))' : ''} order by id limit $2`,
+        rules.length ? [after, LESSON_PAGE, who.teamId, exact, like] : [after, LESSON_PAGE, who.teamId]
       )
       return rows.map(learningRow)
     }
     const repo = str(url.searchParams.get('repo'), 'repo')
-    if (!(await repoRules.accepts(repo))) return []
-    const { rows } = await pool.query('select * from learnings where repo = $1 order by created_at limit 2000', [repo])
+    if (!(await repoRules.accepts(repo, who.teamId))) return []
+    const { rows } = await pool.query('select * from learnings where repo = $1 and team_id = $2 order by created_at limit 2000', [repo, who.teamId])
     return rows.map(learningRow)
   },
 
@@ -401,14 +599,14 @@ const routes = {
     const l = await body(req)
     // Overwriting a lesson (restoring a backup over a changed one) is the admin's call; adding is everyone's.
     if (l.replace === true) admin(who, 'overwrite lessons')
-    await acceptRepo(str(l.repo, 'repo'))
+    await acceptRepo(str(l.repo, 'repo'), who)
     // A member's lessons carry their own name; only the admin restoring a backup keeps the names in it. No dates
     // in the future (they would outrank newer lessons).
     const author = who.role === 'admin' ? str(l.author, 'author', 200) : who.name
     await pool.query(
-      `insert into learnings (id, repo, text, author, session, agent, created_at)
-       values ($1, $2, $3, $4, $5, $6, least($7::timestamptz, now()))
-       on conflict (id) do ${l.replace === true ? 'update set repo = excluded.repo, text = excluded.text, author = excluded.author, session = excluded.session, agent = excluded.agent, created_at = excluded.created_at' : 'nothing'}`,
+      `insert into learnings (id, repo, text, author, session, agent, created_at, team_id)
+       values ($1, $2, $3, $4, $5, $6, least($7::timestamptz, now()), $8)
+       on conflict (id) do ${l.replace === true ? 'update set repo = excluded.repo, text = excluded.text, author = excluded.author, session = excluded.session, agent = excluded.agent, created_at = excluded.created_at where learnings.team_id = excluded.team_id' : 'nothing'}`,
       [
         str(l.id, 'id', 64),
         str(l.repo, 'repo'),
@@ -416,7 +614,8 @@ const routes = {
         author,
         str(l.session, 'session'),
         oneOf(l.agent, AGENTS, 'agent'),
-        time(l.createdAt, 'createdAt')
+        time(l.createdAt, 'createdAt'),
+        who.teamId
       ]
     )
     return { ok: true }
@@ -425,16 +624,16 @@ const routes = {
   'PUT /v1/presence': async (req, _url, who) => {
     const rows = await body(req)
     if (!Array.isArray(rows) || rows.length > 500) throw new HttpError(400, 'expected an array of sessions')
-    for (const p of rows) await acceptRepo(str(p?.repo, 'repo'))
+    for (const p of rows) await acceptRepo(str(p?.repo, 'repo'), who)
     for (const p of rows) {
       await pool.query(
         // A row belongs to whoever created it; others (except the admin) cannot change it. Members appear under
         // their own name.
-        `insert into presence (id, repo, user_name, machine, title, branch, agent, status, updated_at, owner)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, now(), $9)
+        `insert into presence (id, repo, user_name, machine, title, branch, agent, status, updated_at, owner, team_id)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, now(), $9, $11)
          on conflict (id) do update set repo = $2, user_name = $3, machine = $4, title = $5, branch = $6,
-           agent = $7, status = $8, updated_at = now()
-         where presence.owner = $9 or presence.owner is null or $10`,
+           agent = $7, status = $8, updated_at = now(), team_id = $11
+         where presence.owner = $9 or (presence.team_id = $11 and (presence.owner is null or $10))`,
         [
           str(p.id, 'id', 64),
           str(p.repo, 'repo'),
@@ -445,7 +644,8 @@ const routes = {
           oneOf(p.agent, AGENTS, 'agent'),
           oneOf(p.status, STATUSES, 'status'),
           ownerOf(who),
-          who.role === 'admin'
+          who.role === 'admin',
+          who.teamId
         ]
       )
     }
@@ -455,11 +655,11 @@ const routes = {
   'DELETE /v1/presence': async (req, _url, who) => {
     const ids = await body(req)
     if (!Array.isArray(ids) || ids.length > 500 || ids.some((i) => typeof i !== 'string')) throw new HttpError(400, 'expected an array of ids')
-    await pool.query('delete from presence where id = any($1) and (owner = $2 or owner is null or $3)', [ids, ownerOf(who), who.role === 'admin'])
+    await pool.query('delete from presence where id = any($1) and team_id = $4 and (owner = $2 or owner is null or $3)', [ids, ownerOf(who), who.role === 'admin', who.teamId])
     return { ok: true }
   },
 
-  'GET /v1/presence': async (_req, url) => {
+  'GET /v1/presence': async (_req, url, who) => {
     const repos = url.searchParams.getAll('repo')
     const since = time(url.searchParams.get('since') ?? new Date(Date.now() - 60_000).toISOString(), 'since')
     // all=1: every live session in the team, on any project (people and remote agents).
@@ -467,11 +667,11 @@ const routes = {
     if (!repos.length && !all) return []
     const { rows } = await pool.query(
       all
-        ? 'select * from presence where updated_at >= $1 order by updated_at desc limit 500'
-        : 'select * from presence where repo = any($2) and updated_at >= $1 order by updated_at desc limit 500',
-      all ? [since] : [since, repos]
+        ? 'select * from presence where team_id = $2 and updated_at >= $1 order by updated_at desc limit 500'
+        : 'select * from presence where team_id = $3 and repo = any($2) and updated_at >= $1 order by updated_at desc limit 500',
+      all ? [since, who.teamId] : [since, repos, who.teamId]
     )
-    return (await acceptedOnly(rows, (r) => r.repo)).map(presenceRow)
+    return (await acceptedOnly(rows, (r) => r.repo, who)).map(presenceRow)
   }
 }
 
@@ -480,9 +680,8 @@ setInterval(() => void pool.query(`delete from presence where updated_at < now()
 
 const handleMcp = mcp({
   pool,
-  acceptRepo: (key) => repoRules.accepts(key),
+  acceptRepo: (key, teamId) => repoRules.accepts(key, teamId),
   repoRefusal: refusal,
-  teamName: process.env.TEAM_NAME ?? 'AgentDeck team',
   // For invite codes made over MCP: where members reach this server, and how it is hosted.
   publicUrl: process.env.PUBLIC_URL,
   kind: process.env.AGENTDECK_KIND ?? 'selfhosted',
@@ -517,7 +716,7 @@ createServer(async (req, res) => {
     }
     const route = routes[`${req.method} ${url.pathname}`]
     if (!route) return send(404, { error: 'not found' })
-    const who = await identify(req)
+    const who = await identify(req, req.method + ' ' + url.pathname === 'GET /v1/teams')
     if (!who) return send(401, { error: 'invalid token' })
     send(200, await route(req, url, who))
   } catch (e) {

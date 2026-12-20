@@ -148,15 +148,15 @@ const minutes = (v) => Math.min(240, Math.max(1, Math.round(Number(v)) || 30))
 const day = (d) => new Date(d).toISOString().slice(0, 10)
 
 /** Builds the /mcp handler. Returns (body, who, headers) => [status, body | undefined]. */
-export function mcp({ pool, teamName, version, kind = 'selfhosted', publicUrl, acceptRepo = async () => true, repoRefusal = (k) => `${k} is not accepted` }) {
+export function mcp({ pool, version, kind = 'selfhosted', publicUrl, acceptRepo = async () => true, repoRefusal = (k) => `${k} is not accepted` }) {
   /** A repository this team accepts, or a tool error saying it does not. */
-  const accepted = async (key) => {
-    if (!(await acceptRepo(key))) throw new ToolError(`Refused: ${repoRefusal(key)}.`)
+  const accepted = async (key, who) => {
+    if (!(await acceptRepo(key, who.teamId))) throw new ToolError(`Refused: ${repoRefusal(key)}.`)
     return key
   }
   /** Rows of accepted repositories only (rows from before the admin listed them stay hidden). */
-  const onlyAccepted = async (rows) => {
-    const ok = await Promise.all(rows.map((r) => acceptRepo(r.repo)))
+  const onlyAccepted = async (rows, who) => {
+    const ok = await Promise.all(rows.map((r) => acceptRepo(r.repo, who.teamId)))
     return rows.filter((_, i) => ok[i])
   }
   const sha256 = (t) => createHash('sha256').update(t).digest('hex')
@@ -175,7 +175,7 @@ export function mcp({ pool, teamName, version, kind = 'selfhosted', publicUrl, a
   const stamp = 'now() + make_interval(mins => $1) - interval \'60 seconds\''
 
   async function owned(id, who) {
-    const { rows } = await pool.query('select * from presence where id = $1', [need(id, 'session_id', 64)])
+    const { rows } = await pool.query('select * from presence where id = $1 and team_id = $2', [need(id, 'session_id', 64), who.teamId])
     if (!rows[0]) throw new ToolError('No such session (it may have ended or expired). Start a new one with start_session.')
     if (rows[0].owner !== (who.id ?? 'admin') && !isAdmin(who)) throw new ToolError('That session belongs to someone else.')
     return rows[0]
@@ -183,9 +183,13 @@ export function mcp({ pool, teamName, version, kind = 'selfhosted', publicUrl, a
 
   const tools = {
     async team_info(_a, who) {
+      const teamName = who.teamName
       const info = { team: teamName, you: who.name, role: who.role }
       if (!isAdmin(who)) return ok(`${teamName}: you are ${who.name} (member).`, info)
-      const { rows } = await pool.query('select id, name, created_at from members where revoked_at is null order by created_at')
+      const { rows } = await pool.query(
+        'select m.id, m.name, m.created_at from team_members tm join members m on m.id = tm.member_id where tm.team_id = $1 and m.revoked_at is null order by m.created_at',
+        [who.teamId]
+      )
       const members = rows.map((r) => ({ member_id: r.id, name: r.name, since: day(r.created_at) }))
       return ok(
         `${teamName}: you are the admin. Members (${members.length}):\n` + members.map((m) => `- ${m.name} (member_id ${m.member_id}, since ${m.since})`).join('\n'),
@@ -193,26 +197,28 @@ export function mcp({ pool, teamName, version, kind = 'selfhosted', publicUrl, a
       )
     },
 
-    async list_projects() {
+    async list_projects(_a, who) {
       const { rows } = await pool.query(
         `select repo, sum(live)::int as live, sum(lessons)::int as lessons, max(last) as last from (
-           select repo, 1 as live, 0 as lessons, updated_at as last from presence where updated_at >= now() - interval '60 seconds'
+           select repo, 1 as live, 0 as lessons, updated_at as last from presence where team_id = $1 and updated_at >= now() - interval '60 seconds'
            union all
-           select repo, 0, 1, created_at from learnings
-         ) x group by repo order by max(last) desc limit 200`
+           select repo, 0, 1, created_at from learnings where team_id = $1
+         ) x group by repo order by max(last) desc limit 200`,
+        [who.teamId]
       )
-      const kept = await onlyAccepted(rows)
+      const kept = await onlyAccepted(rows, who)
       if (!kept.length) return ok('No projects yet: register a session with start_session or save a lesson.', { projects: [] })
       const projects = kept.map((r) => ({ repo: r.repo, live_sessions: r.live, lessons: r.lessons }))
       return ok(projects.map((p) => `- ${p.repo}: ${p.live_sessions} live, ${p.lessons} lessons`).join('\n'), { projects })
     },
 
-    async list_sessions({ repo: r }) {
+    async list_sessions({ repo: r }, who) {
+      const teamName = who.teamName
       const since = new Date(Date.now() - LIVE_MS)
       const { rows } = r
-        ? await pool.query('select * from presence where repo = $1 and updated_at >= $2 order by updated_at desc limit 200', [normalizeRepo(need(r, 'repo')), since])
-        : await pool.query('select * from presence where updated_at >= $1 order by repo, updated_at desc limit 500', [since])
-      const sessions = (await onlyAccepted(rows)).map(listed)
+        ? await pool.query('select * from presence where team_id = $3 and repo = $1 and updated_at >= $2 order by updated_at desc limit 200', [normalizeRepo(need(r, 'repo')), since, who.teamId])
+        : await pool.query('select * from presence where team_id = $2 and updated_at >= $1 order by repo, updated_at desc limit 500', [since, who.teamId])
+      const sessions = (await onlyAccepted(rows, who)).map(listed)
       if (!sessions.length) return ok(`No live sessions${r ? ` on ${normalizeRepo(r)}` : ''} in ${teamName}.`, { sessions })
       return ok(
         sessions.map((s) => `- [${s.status}] ${s.title} — ${s.user} (${s.where}) on ${s.repo}${s.branch ? `, branch ${s.branch}` : ''} · id ${s.session_id}`).join('\n'),
@@ -223,14 +229,14 @@ export function mcp({ pool, teamName, version, kind = 'selfhosted', publicUrl, a
     async start_session(a, who, client) {
       const key = normalizeRepo(need(a.repo, 'repo'))
       if (!key.includes('/')) throw new ToolError('"repo" should be a git remote URL or host/owner/name')
-      await accepted(key)
+      await accepted(key, who)
       const status = a.status === 'waiting' ? 'waiting' : 'running'
       const id = `mcp-${randomUUID()}`
       const mins = minutes(a.ttl_minutes)
       await pool.query(
-        `insert into presence (id, repo, user_name, machine, title, branch, agent, status, updated_at, owner)
-         values ($2, $3, $4, $5, $6, $7, $8, $9, ${stamp}, $10)`,
-        [mins, id, key, who.name, `remote · ${client}`, need(a.title, 'title'), optional(a.branch, 'branch') ?? '', AGENT_IDS.has(a.agent) ? a.agent : 'mcp', status, who.id ?? 'admin']
+        `insert into presence (id, repo, user_name, machine, title, branch, agent, status, updated_at, owner, team_id)
+         values ($2, $3, $4, $5, $6, $7, $8, $9, ${stamp}, $10, $11)`,
+        [mins, id, key, who.name, `remote · ${client}`, need(a.title, 'title'), optional(a.branch, 'branch') ?? '', AGENT_IDS.has(a.agent) ? a.agent : 'mcp', status, who.id ?? 'admin', who.teamId]
       )
       return ok(
         `Registered "${a.title.trim()}" on ${key} (session_id ${id}). Teammates see it now. Call update_session within ${mins} minutes to keep it listed, and end_session when done.`,
@@ -261,21 +267,21 @@ export function mcp({ pool, teamName, version, kind = 'selfhosted', publicUrl, a
       return ok('Ended. It no longer shows in the team view.')
     },
 
-    async team_lessons({ repo: r }) {
-      const key = await accepted(normalizeRepo(need(r, 'repo')))
-      const { rows } = await pool.query('select * from learnings where repo = $1 order by created_at limit 2000', [key])
+    async team_lessons({ repo: r }, who) {
+      const key = await accepted(normalizeRepo(need(r, 'repo')), who)
+      const { rows } = await pool.query('select * from learnings where repo = $1 and team_id = $2 order by created_at limit 2000', [key, who.teamId])
       const lessons = rows.map((x) => ({ date: day(x.created_at), author: x.author, task: x.session, text: x.text }))
       if (!lessons.length) return ok(`No lessons saved for ${key} yet.`, { repo: key, lessons })
       return ok(`Lessons for ${key} (${lessons.length}):\n\n` + lessons.map((l) => `- ${l.date} ${l.author} (${l.task}): ${l.text}`).join('\n'), { repo: key, lessons })
     },
 
     async save_lesson(a, who, client) {
-      const key = await accepted(normalizeRepo(need(a.repo, 'repo')))
+      const key = await accepted(normalizeRepo(need(a.repo, 'repo')), who)
       await pool.query(
-        `insert into learnings (id, repo, text, author, session, agent, created_at) values (gen_random_uuid(), $1, $2, $3, $4, 'mcp', now())`,
-        [key, need(a.text, 'text', 4000), who.name, `${optional(a.task, 'task') ?? 'remote agent'} via ${client}`]
+        `insert into learnings (id, repo, text, author, session, agent, created_at, team_id) values (gen_random_uuid(), $1, $2, $3, $4, 'mcp', now(), $5)`,
+        [key, need(a.text, 'text', 4000), who.name, `${optional(a.task, 'task') ?? 'remote agent'} via ${client}`, who.teamId]
       )
-      return ok(`Saved. Every new session on ${key} in ${teamName} will see it.`)
+      return ok(`Saved. Every new session on ${key} in ${who.teamName} will see it.`)
     },
 
     async invite_member(a, who, _client, headers) {
@@ -284,10 +290,11 @@ export function mcp({ pool, teamName, version, kind = 'selfhosted', publicUrl, a
       const token = `adm_${randomBytes(24).toString('base64url')}`
       const id = randomUUID()
       await pool.query('insert into members (id, name, token_hash) values ($1, $2, $3)', [id, name, sha256(token)])
+      await pool.query("insert into team_members (team_id, member_id, role) values ($1, $2, 'member')", [who.teamId, id])
       // Without PUBLIC_URL, the Host header (set by the platform's proxy) names the server; X-Forwarded-Host is not
       // trusted, since any client can send it.
       const url = publicUrl || `${headers['x-forwarded-proto'] === 'https' ? 'https' : 'http'}://${headers.host}`
-      const code = 'adk1_' + Buffer.from(JSON.stringify({ u: url, t: token, k: kind, n: teamName })).toString('base64url')
+      const code = 'adk1_' + Buffer.from(JSON.stringify({ u: url, t: token, k: kind, n: who.teamName })).toString('base64url')
       return ok(
         `Invited ${name} (member_id ${id}). Send privately; it works as their password.\nAgentDeck: Team → Add a team → Join a team → ${code}\nMCP token: ${token}`,
         { member_id: id, invite_code: code, token }
@@ -296,7 +303,11 @@ export function mcp({ pool, teamName, version, kind = 'selfhosted', publicUrl, a
 
     async remove_member(a, who) {
       if (!isAdmin(who)) throw new ToolError('Only the team admin can remove members.')
-      const { rowCount } = await pool.query('update members set revoked_at = now() where id = $1 and revoked_at is null', [need(a.member_id, 'member_id', 64)])
+      const mid = need(a.member_id, 'member_id', 64)
+      // The workspace owner removes a person everywhere; a team's admin takes them out of that team.
+      const { rowCount } = who.owner
+        ? await pool.query('update members set revoked_at = now() where id::text = $1 and revoked_at is null', [mid])
+        : await pool.query('delete from team_members where team_id = $1 and member_id::text = $2', [who.teamId, mid])
       return ok(rowCount ? 'Removed. Their code, token and agents stop working now.' : 'No active member with that id.')
     }
   }
@@ -314,9 +325,9 @@ export function mcp({ pool, teamName, version, kind = 'selfhosted', publicUrl, a
         return reply({
           protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
           capabilities: { tools: { listChanged: false } },
-          serverInfo: { name: 'agentdeck', title: `AgentDeck · ${teamName}`, version },
+          serverInfo: { name: 'agentdeck', title: `AgentDeck · ${who.teamName}`, version },
           instructions:
-            `This is ${teamName}'s shared memory and live board. When you start work on a project: call team_lessons and ` +
+            `This is ${who.teamName}'s shared memory and live board. When you start work on a project: call team_lessons and ` +
             'list_sessions, then start_session so teammates see what you are doing; update_session when your status changes ' +
             '(waiting = you need a person) and end_session when done. Save anything that cost you time to discover with save_lesson.'
         })
