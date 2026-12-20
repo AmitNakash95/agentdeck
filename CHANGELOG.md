@@ -17,6 +17,12 @@ First public release.
   reduced motion, increased contrast, always-visible focus rings.
 - Linear: start a session from one of your tickets; the agent gets the ticket as its first message, and the ticket
   can move to In Progress. The API key is kept encrypted by the system keychain.
+- Hand off: one click ends a long conversation and starts a fresh one in the same worktree, briefed on the work so far.
+- Open a pull request from a session (`gh`, or GitHub's compare page); search across sessions (`⌘K`); split view; a
+  right-click menu on every session.
+- Team skills: share agent skills with a team, approved by its admin, synced into every session, in backups.
+- Backups versioned in git: one file committed when it changes and pushed (never to a public GitHub repository).
+- Release workflow: signed builds when certificates are set, Sigstore provenance, checksums, a draft release.
 - Session metrics: duration, time working and waiting for you, prompts, tool calls, tokens (cached share), context
   and lines changed, under each session.
 - Rename sessions (double-click the name); the task is optional when you create one.
