@@ -476,6 +476,9 @@ html[data-platform='win32'] body { font-family: 'Segoe UI Variable', 'Segoe UI',
 .modal { max-height: calc(100vh - 48px); overflow-y: auto; }
 .check-row { display: flex; gap: 8px; align-items: flex-start; margin-top: 10px; font-weight: 500; }
 .check-row input { margin-top: 3px; }
+/* A checkbox or radio keeps its natural size: the field rule (width 100%, padding, inset shadow) must not stretch it. */
+input[type='checkbox']:not(.switch), input[type='radio'] { width: 16px; height: 16px; flex: none; padding: 0; box-shadow: none; accent-color: var(--accent); }
+.check-row { align-items: flex-start; gap: 10px; }
 
 /* The brand mark follows the theme */
 :root[data-theme='light'] .for-dark,
