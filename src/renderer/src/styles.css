@@ -419,3 +419,7 @@ html[data-platform='win32'] body { font-family: 'Segoe UI Variable', 'Segoe UI',
 .modal { max-height: calc(100vh - 48px); overflow-y: auto; }
 .check-row { display: flex; gap: 8px; align-items: flex-start; margin-top: 10px; font-weight: 500; }
 .check-row input { margin-top: 3px; }
+
+/* The brand mark follows the theme */
+:root[data-theme='light'] .for-dark,
+:root:not([data-theme='light']) .for-light { display: none; }

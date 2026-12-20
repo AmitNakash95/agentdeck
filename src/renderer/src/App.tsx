@@ -5,6 +5,7 @@ import { Dashboard } from './Dashboard'
 import { TeamDialog } from './TeamDialog'
 import { SettingsDialog } from './SettingsDialog'
 import mark from '../../../assets/brand/mark.svg'
+import markLight from '../../../assets/brand/mark-light.svg'
 
 const RECENT_KEY = 'agentdeck.recentRepos'
 const recentRepos = (): string[] => JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]')
@@ -144,7 +145,8 @@ export function App() {
     <div className="app">
       <aside className="sidebar">
         <div className="brand">
-          <img src={mark} alt="" />
+          <img className="for-dark" src={mark} alt="" />
+          <img className="for-light" src={markLight} alt="" />
           AgentDeck
           {waiting > 0 && <span className="badge" title="Sessions waiting for you">{waiting}</span>}
         </div>
@@ -268,7 +270,8 @@ export function App() {
           />
         ) : (
           <div className="empty">
-            <img className="hero" src={mark} alt="" />
+            <img className="hero for-dark" src={mark} alt="" />
+            <img className="hero for-light" src={markLight} alt="" />
             <h1>Deal your agents in.</h1>
             <p>Claude, Codex and Gemini side by side, each on its own branch, so nobody steps on anybody. Your team's lessons follow every session.</p>
             <button className="primary" onClick={() => setShowNew(true)}>Deal a session <kbd>{MOD}N</kbd></button>

@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="assets/brand/logo.svg" alt="AgentDeck: Deal your agents in." width="720">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="assets/brand/logo-light.svg">
+    <img src="assets/brand/logo.svg" alt="AgentDeck: Deal your agents in." width="720">
+  </picture>
 </p>
 
 <p align="center">
