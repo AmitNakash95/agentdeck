@@ -11,7 +11,7 @@ interface Entry {
 
 const entries = new Map<string, Entry>()
 
-const DARK = { background: '#0f1115', foreground: '#d8dee9', cursor: '#d8dee9', selectionBackground: '#3b4252' }
+const DARK = { background: '#0b0e15', foreground: '#d8dee9', cursor: '#d8dee9', selectionBackground: '#3b4252' }
 /** ANSI colors chosen to stay readable on white (the defaults make yellow and white text vanish). */
 const LIGHT = {
   background: '#fbfcfd',

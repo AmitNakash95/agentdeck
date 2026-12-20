@@ -120,7 +120,7 @@ function createWindow(visible = !startHidden()): void {
     title: 'AgentDeck',
     // macOS: content under the traffic lights. Windows and Linux: the system's own title bar.
     ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset' as const } : { icon: iconPath(), autoHideMenuBar: true }),
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0f1115' : '#f6f7f9',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#07090f' : '#eef1f8',
     show: visible,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
