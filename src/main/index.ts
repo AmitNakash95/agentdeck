@@ -8,6 +8,14 @@ import { Teams } from './team/registry'
 import { iconPath, kitDir } from './kit'
 import { prerequisites, startLocalServer } from './team/setup'
 
+// Call the app AgentDeck everywhere (menu, About, notifications, taskbar), not "Electron", and keep the data folder
+// it has always used so nothing moves.
+const userData = app.getPath('userData')
+app.setName('AgentDeck')
+app.setPath('userData', userData)
+if (process.platform === 'win32') app.setAppUserModelId('dev.agentdeck.app')
+app.setAboutPanelOptions({ applicationName: 'AgentDeck', copyright: 'MIT License', website: 'https://github.com/AmitNakash95/agentdeck' })
+
 let win: BrowserWindow | null = null
 const teams = new Teams(HOME)
 const sessions = new SessionManager(teams)

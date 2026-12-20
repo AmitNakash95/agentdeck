@@ -10,7 +10,7 @@
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "rebuild": "electron-rebuild -f -w node-pty",
-    "postinstall": "electron-rebuild -f -w node-pty",
+    "postinstall": "electron-rebuild -f -w node-pty && node scripts/dev-app-name.mjs",
     "dist": "electron-vite build && electron-builder --dir",
     "smoke": "node scripts/smoke.mjs",
     "test:team": "node scripts/team-test/run.mjs",
