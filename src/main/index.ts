@@ -1,10 +1,10 @@
 import { join } from 'node:path'
 import { BrowserWindow, Notification, app, clipboard, dialog, ipcMain, shell, nativeTheme } from 'electron'
-import type { AppCommand, LoginSupport, Session, Settings, ToolDraft } from '../shared/types'
+import type { AppCommand, LoginSupport, Session, Settings, ToolDraft, ToolImportChoice } from '../shared/types'
 import { ZOOM, linuxAutostart, loadSettings, sanitize, saveSettings } from './settings'
 import { AppTray } from './tray'
 import { installMenu } from './menu'
-import { BackupScheduler, apply as applyImport, collect, count, incomplete, preview, review, snapshot, stamp, writePrivate } from './backup'
+import { BackupScheduler, readBackupFile, setToolSource, apply as applyImport, collect, count, incomplete, preview, review, snapshot, stamp, writePrivate } from './backup'
 import { writeBackup } from '../shared/lessons'
 import { NOTE_SETTING, TeamWatch, sessionNote, toolNote, type Note } from './notify'
 import { ToolFinder } from './tools'
@@ -36,6 +36,7 @@ const teams = new Teams(HOME)
 const sessions = new SessionManager(teams)
 const finder = new ToolFinder(() => sessions.list())
 sessions.onContext = (key) => finder.deliver(key)
+setToolSource(() => finder.exportState())
 let scanning: ReturnType<typeof setTimeout> | undefined
 /** Looks for team-tool ideas in the background; runs at most once per minute. */
 function scanTools(delay = 60_000): void {
@@ -211,7 +212,7 @@ ipcMain.handle('lessons:export', async () => {
   if (res.canceled || !res.filePath) return null
   const b = await collect(teams)
   writePrivate(res.filePath, writeBackup(b))
-  return { file: res.filePath, lessons: count(b), incomplete: incomplete(b) }
+  return { file: res.filePath, lessons: count(b), tools: b.tools?.accepted.length ?? 0, incomplete: incomplete(b) }
 })
 // The renderer names a backup only by the file the person picked here: it cannot make the app read other files.
 let openedBackup = ''
@@ -238,6 +239,15 @@ ipcMain.handle('lessons:apply', async (_e, file: string, mapping: Record<string,
   const r = await applyImport(teams, path, mapping ?? {}, picked)
   await sessions.refreshAllLearnings().catch(() => undefined)
   return r
+})
+ipcMain.handle('tools:reviewImport', (_e, file: string) => {
+  const { plan: _plan, ...review } = finder.planImport(readBackupFile(pickedBackup(file)).tools ?? { accepted: [], dismissed: [] })
+  return review
+})
+ipcMain.handle('tools:applyImport', (_e, file: string, choices: Record<string, string>) => {
+  const allowed = ['add', 'skip', 'keep', 'replace', 'both']
+  const picked = Object.fromEntries(Object.entries(choices ?? {}).filter(([, c]) => allowed.includes(c))) as Record<string, ToolImportChoice>
+  return finder.applyImport(readBackupFile(pickedBackup(file)).tools ?? { accepted: [], dismissed: [] }, picked)
 })
 ipcMain.handle('backup:status', () => backups.current(settings))
 ipcMain.handle('backup:now', () => backups.run(settings))

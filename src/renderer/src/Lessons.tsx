@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import type { BackupStatus, ImportPreview, ImportReview, Settings, TeamSummary } from '../../shared/types'
+import { Ticks } from './Tools'
+import type { BackupStatus, ImportPreview, ImportReview, Settings, TeamSummary, TeamTool, ToolImportChoice, ToolImportReview } from '../../shared/types'
 
 type Choice = 'keep' | 'replace' | 'both'
 
@@ -41,12 +42,12 @@ export function LessonsSection({
 
   return (
     <section aria-labelledby="s-lessons">
-      <h3 id="s-lessons">Lessons</h3>
+      <h3 id="s-lessons">Lessons and tools</h3>
       <div className="setting">
         <span className="setting-text">
           <span className="setting-label">Backup</span>
           <span className="setting-hint">
-            Every lesson from every team in one Markdown file. People and AI agents can read it as is; AgentDeck can import it later.
+            Every lesson from every team, and the tools you use, in one Markdown file. People and AI agents can read it as is; AgentDeck can import it later.
           </span>
         </span>
         <span className="row">
@@ -57,7 +58,7 @@ export function LessonsSection({
                 const r = await window.api.exportLessons()
                 if (r)
                   setNote(
-                    `Saved ${plural(r.lessons, 'lesson')} to ${r.file}` +
+                    `Saved ${plural(r.lessons, 'lesson')}${r.tools ? ` and ${plural(r.tools, 'tool')}` : ''} to ${r.file}` +
                       (r.incomplete.length ? `. Not complete: ${r.incomplete.join('; ')}.` : '')
                   )
               })
@@ -136,6 +137,8 @@ export function ImportFlow({ preview, onDone }: { preview: ImportPreview; onDone
   const [mapping, setMapping] = useState<Record<string, string>>({})
   const [reviews, setReviews] = useState<ImportReview[] | null>(null)
   const [choices, setChoices] = useState<Record<string, Choice>>({})
+  const [toolReview, setToolReview] = useState<ToolImportReview | null>(null)
+  const [toolChoices, setToolChoices] = useState<Record<string, ToolImportChoice>>({})
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [result, setResult] = useState('')
@@ -176,7 +179,7 @@ export function ImportFlow({ preview, onDone }: { preview: ImportPreview; onDone
   if (result) {
     return (
       <>
-        <h2>Lessons imported</h2>
+        <h2>Imported</h2>
         <p>{result}</p>
         <div className="row end">
           <button className="primary" autoFocus onClick={onDone}>
@@ -212,18 +215,36 @@ export function ImportFlow({ preview, onDone }: { preview: ImportPreview; onDone
               </select>
             </label>
           ))}
+          {preview.tools > 0 && (
+            <div className="setting">
+              <span className="setting-text">
+                <span className="setting-label">Tools</span>
+                <span className="setting-hint">{plural(preview.tools, 'tool')} in the backup: you choose which to add on the next step</span>
+              </span>
+            </div>
+          )}
         </div>
         {error && <div className="error">{error}</div>}
         <div className="row end">
           <button onClick={onDone}>Cancel</button>
           <button
             className="primary"
-            disabled={busy || !Object.values(mapping).some(Boolean)}
+            disabled={busy || (!Object.values(mapping).some(Boolean) && preview.tools === 0)}
             onClick={() =>
               void guard(async () => {
                 const r = await window.api.reviewImport(preview.file, mapping)
                 setReviews(r)
                 setChoices(Object.fromEntries(r.flatMap((x) => x.conflicts.map((c) => [c.id, 'keep' as Choice]))))
+                if (preview.tools > 0) {
+                  const t = await window.api.reviewToolImport(preview.file)
+                  setToolReview(t)
+                  setToolChoices(
+                    Object.fromEntries([
+                      ...t.added.map((x) => [x.id, 'add' as ToolImportChoice]),
+                      ...t.conflicts.map((c) => [c.id, 'keep' as ToolImportChoice])
+                    ])
+                  )
+                }
               })
             }
           >
@@ -236,9 +257,10 @@ export function ImportFlow({ preview, onDone }: { preview: ImportPreview; onDone
 
   const added = reviews.reduce((n, r) => n + r.added, 0)
   const unchanged = reviews.reduce((n, r) => n + r.unchanged, 0)
+  const toolsChanging = Object.values(toolChoices).some((c) => c === 'add' || c === 'replace' || c === 'both')
   return (
     <>
-      <h2>Import lessons</h2>
+      <h2>Import</h2>
       <ul className="import-summary">
         {reviews.map((r) => (
           <li key={r.from + r.to}>
@@ -246,6 +268,12 @@ export function ImportFlow({ preview, onDone }: { preview: ImportPreview; onDone
             {r.conflicts.length ? `, ${plural(r.conflicts.length, 'conflict')}` : ''}
           </li>
         ))}
+        {toolReview && (
+          <li>
+            <strong>Tools</strong>: {plural(toolReview.added.length, 'new tool')}, {toolReview.unchanged} already here
+            {toolReview.conflicts.length ? `, ${plural(toolReview.conflicts.length, 'conflict')}` : ''}
+          </li>
+        )}
       </ul>
       {conflicts.length > 0 && (
         <>
@@ -307,20 +335,35 @@ export function ImportFlow({ preview, onDone }: { preview: ImportPreview; onDone
           </div>
         </>
       )}
+      {toolReview && (toolReview.added.length > 0 || toolReview.conflicts.length > 0) && (
+        <ToolsImport review={toolReview} choices={toolChoices} setChoices={setToolChoices} />
+      )}
       {error && <div className="error">{error}</div>}
       <div className="row end">
         <button onClick={() => setReviews(null)}>Back</button>
         <button
           className="primary"
-          disabled={busy || (added === 0 && !Object.values(choices).some((c) => c !== 'keep'))}
+          disabled={busy || (added === 0 && !Object.values(choices).some((c) => c !== 'keep') && !toolsChanging)}
           onClick={() =>
             void guard(async () => {
-              const r = await window.api.applyImport(preview.file, mapping, choices)
-              const parts = [`${plural(r.added, 'lesson')} added`]
-              if (r.replaced) parts.push(`${r.replaced} replaced`)
-              if (r.kept) parts.push(`${r.kept} kept as they were`)
-              if (unchanged) parts.push(`${unchanged} already there`)
-              setResult(parts.join(', ') + '. Sessions on these projects pick them up now.')
+              const sentences: string[] = []
+              if (reviews.length) {
+                const r = await window.api.applyImport(preview.file, mapping, choices)
+                const parts = [`${plural(r.added, 'lesson')} added`]
+                if (r.replaced) parts.push(`${r.replaced} replaced`)
+                if (r.kept) parts.push(`${r.kept} kept as they were`)
+                if (unchanged) parts.push(`${unchanged} already there`)
+                sentences.push(parts.join(', ') + '.')
+              }
+              if (toolReview) {
+                const r = await window.api.applyToolImport(preview.file, toolChoices)
+                const parts = [`${plural(r.added, 'tool')} added`]
+                if (r.replaced) parts.push(`${r.replaced} replaced`)
+                if (r.kept) parts.push(`${r.kept} kept as they were`)
+                if (toolReview.unchanged) parts.push(`${toolReview.unchanged} already here`)
+                sentences.push(parts.join(', ') + '.')
+              }
+              setResult(`${sentences.join(' ')} Sessions on these projects pick them up now.`)
             })
           }
         >
@@ -328,5 +371,80 @@ export function ImportFlow({ preview, onDone }: { preview: ImportPreview; onDone
         </button>
       </div>
     </>
+  )
+}
+
+/** The backup's tools: new ones to tick, changed ones to settle. Scripts are shown, because they run on this computer. */
+function ToolsImport({
+  review,
+  choices,
+  setChoices
+}: {
+  review: ToolImportReview
+  choices: Record<string, ToolImportChoice>
+  setChoices: (c: Record<string, ToolImportChoice>) => void
+}) {
+  const label = (t: TeamTool) => (t.type === 'command' ? `.agentdeck/bin/${t.name}` : 'Note')
+  return (
+    <section className="tools-import" aria-labelledby="ti-head">
+      <h3 id="ti-head">Tools</h3>
+      <p className="muted">
+        A command is a script that runs on this computer when an agent uses it. Read any you did not write before adding it.
+      </p>
+      {review.added.map((t) => (
+        <div key={t.id} className="ti-row">
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={choices[t.id] === 'add'}
+              onChange={(e) => setChoices({ ...choices, [t.id]: e.target.checked ? 'add' : 'skip' })}
+            />
+            <span>
+              <code>{label(t)}</code> · {t.repoName}
+              <span className="muted">
+                {' · '}
+                <Ticks text={t.type === 'command' ? t.description : t.content} />
+              </span>
+            </span>
+          </label>
+          {t.type === 'command' && (
+            <details>
+              <summary>Script</summary>
+              <pre className="ti-code">{t.content}</pre>
+            </details>
+          )}
+        </div>
+      ))}
+      {review.conflicts.map((c) => (
+        <fieldset key={c.id} className="conflict">
+          <legend>
+            <code>{label(c.current)}</code> · {c.current.repoName}
+          </legend>
+          <div className="versions">
+            <div>
+              <span className="muted">Current</span>
+              <pre className="ti-code">{c.current.content}</pre>
+            </div>
+            <div>
+              <span className="muted">Backup</span>
+              <pre className="ti-code">{c.backup.content}</pre>
+            </div>
+          </div>
+          <div className="tabs" role="radiogroup" aria-label="Which version to keep">
+            {(
+              [
+                ['keep', 'Keep current'],
+                ['replace', 'Use backup'],
+                ['both', 'Keep both']
+              ] as [ToolImportChoice, string][]
+            ).map(([v, text]) => (
+              <button key={v} role="radio" aria-checked={choices[c.id] === v} className={choices[c.id] === v ? 'on' : ''} onClick={() => setChoices({ ...choices, [c.id]: v })}>
+                {text}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+      ))}
+    </section>
   )
 }

@@ -85,6 +85,20 @@ export interface TeamTool extends ToolDraft {
   acceptedAt: number
 }
 
+/** What importing a backup's tools would do. Tools are yours, not a team's: they go to this computer. */
+export interface ToolImportReview {
+  /** Not here yet: added only if you tick them (a script runs on your computer when an agent uses it). */
+  added: TeamTool[]
+  unchanged: number
+  /** The same tool (or a command with the same name on the project), different now. */
+  conflicts: { id: string; current: TeamTool; backup: TeamTool }[]
+  /** Dismissed ideas in the backup; they are always merged, so they are not suggested again. */
+  dismissed: number
+}
+
+/** Per tool id: 'add' or 'skip' for a new one; 'keep', 'replace' or 'both' for a conflict. */
+export type ToolImportChoice = 'add' | 'skip' | 'keep' | 'replace' | 'both'
+
 export interface ToolsView {
   suggestions: ToolSuggestion[]
   accepted: TeamTool[]
@@ -175,6 +189,8 @@ export interface ImportPreview {
   file: string
   exportedAt: string
   teams: BackupFileTeam[]
+  /** Tools in the backup (none in a backup from before tools were saved). */
+  tools: number
 }
 
 /** What importing one backup team into one of your teams would do. */
@@ -201,13 +217,16 @@ export interface BackupStatus {
 
 export interface Api {
   /** Saves every lesson in every team to a Markdown backup chosen in a save dialog. null when cancelled. */
-  exportLessons(): Promise<{ file: string; lessons: number; incomplete: string[] } | null>
+  exportLessons(): Promise<{ file: string; lessons: number; tools: number; incomplete: string[] } | null>
   /** Picks a backup file and lists the teams in it. null when cancelled. */
   openBackup(): Promise<ImportPreview | null>
   /** Compares each mapped backup team (backup team id → your team id) with what that team has now. */
   reviewImport(file: string, mapping: Record<string, string>): Promise<ImportReview[]>
   /** Imports: new lessons always; each conflict as decided (keyed by lesson id). */
   applyImport(file: string, mapping: Record<string, string>, choices: Record<string, 'keep' | 'replace' | 'both'>): Promise<{ added: number; replaced: number; kept: number }>
+  /** Compares the backup's tools with the ones you use now. */
+  reviewToolImport(file: string): Promise<ToolImportReview>
+  applyToolImport(file: string, choices: Record<string, ToolImportChoice>): Promise<{ added: number; replaced: number; kept: number }>
   backupStatus(): Promise<BackupStatus>
   backupNow(): Promise<BackupStatus>
   chooseBackupDir(): Promise<string | null>

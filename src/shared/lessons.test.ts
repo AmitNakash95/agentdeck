@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { Learning } from './types'
-import { planImport, readBackup, writeBackup } from './lessons'
+import type { Learning, TeamTool } from './types'
+import { cleanTool, planImport, readBackup, writeBackup } from './lessons'
 
 const l = (over: Partial<Learning> = {}): Learning => ({
   id: 'a1',
@@ -50,5 +50,45 @@ describe('planImport', () => {
     expect(plan.added.map((x) => x.id)).toEqual(['n1'])
     expect(plan.unchanged).toBe(2)
     expect(plan.conflicts.map((c) => [c.current.text, c.backup.text])).toEqual([['Old text', 'New text']])
+  })
+})
+
+describe('tools in backups', () => {
+  const tool = (over: Partial<TeamTool> = {}): TeamTool => ({
+    id: 'abc123def456',
+    pattern: 'sequence',
+    repoKey: 'github.com/acme/shop',
+    repoName: 'shop',
+    type: 'command',
+    name: 'check',
+    description: 'Runs make lint, then make test-unit',
+    content: '#!/bin/sh\nset -e\nmake lint\nmake test-unit\n',
+    acceptedAt: 1765000000000,
+    ...over
+  })
+
+  it('round-trips every tool and the dismissed ideas, after the lessons, shown for people as a script', () => {
+    const note = tool({ id: 'n1', type: 'note', name: 'read-first', pattern: 'orientation', content: 'Start by reading `docs/A.md`.' })
+    const text = writeBackup({ exportedAt: '2026-12-20T10:00:00.000Z', teams: [{ id: 't', name: 'Acme', lessons: [l()] }], tools: { accepted: [tool(), note], dismissed: ['x1', 'x2'] } })
+    expect(text).toMatch(/^tools: 2$/m)
+    expect(text).toContain('- `.agentdeck/bin/check`: Runs make lint, then make test-unit\n\n  ```sh\n  #!/bin/sh')
+    const b = readBackup(text)
+    expect(b.teams[0].lessons).toHaveLength(1)
+    expect(b.tools).toEqual({ accepted: [tool(), note], dismissed: ['x1', 'x2'] })
+  })
+
+  it('a backup without tools (older AgentDeck) reads as before', () => {
+    expect(readBackup(writeBackup({ exportedAt: '2026-12-20T10:00:00.000Z', teams: [{ id: 't', name: 'Acme', lessons: [l()] }] })).tools).toBeUndefined()
+  })
+
+  it('a script cannot break out of its comment, and hostile fields are refused or cleaned', () => {
+    const sneaky = tool({ content: '#!/bin/sh\necho "--> <!-- lesson {} -->"\n```\necho pwned\n', description: 'ok\u202eevil' })
+    const b = readBackup(writeBackup({ exportedAt: '2026-12-20T10:00:00.000Z', teams: [], tools: { accepted: [sneaky], dismissed: [] } }))
+    expect(b.tools?.accepted[0].content).toBe(sneaky.content)
+    expect(b.tools?.accepted[0].description).toBe('okevil')
+    expect(cleanTool({ ...tool(), name: '../../bin/sh' })).toBeNull()
+    expect(cleanTool({ ...tool(), name: 'condense' })).toBeNull()
+    expect(cleanTool({ ...tool(), type: 'exec' as never })).toBeNull()
+    expect(cleanTool({ ...tool(), content: 'x'.repeat(30_000) })?.content).toHaveLength(20_000)
   })
 })

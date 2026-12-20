@@ -184,4 +184,37 @@ describe('ToolFinder', () => {
     expect(existsSync(join(projectDir, 'TOOLS.md'))).toBe(false)
     expect(finder.scan().suggestions).toEqual([])
   })
+
+  it('imports tools: only the ones you tick, conflicts as you choose, dismissed ideas merged', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'adk-timport-'))
+    const { ToolFinder } = await import('./index')
+    const context = join(root, 'context')
+    const projectDir = join(context, 'personal', 'github-com-acme-shop')
+    mkdirSync(projectDir, { recursive: true })
+    const finder = new ToolFinder(() => [], join(root, 'tools.json'), context)
+    const base = { pattern: 'sequence' as const, repoKey: 'github.com/acme/shop', repoName: 'shop', type: 'command' as const, description: 'd', acceptedAt: 1 }
+    const mine = { ...base, id: 'c1', name: 'check', content: 'make lint\n' }
+    finder.applyImport({ accepted: [mine], dismissed: [] }, { c1: 'add' })
+    const incoming = {
+      accepted: [
+        { ...mine },
+        { ...base, id: 'c2', name: 'check', content: 'make lint\nmake test\n' },
+        { ...base, id: 'c3', name: 'seed', content: 'npm run seed\n' },
+        { ...base, id: 'c4', name: 'unwanted', content: 'echo unwanted\n' }
+      ],
+      dismissed: ['d1']
+    }
+    const review = finder.planImport(incoming)
+    expect([review.unchanged, review.added.map((t) => t.id), review.conflicts.map((c) => c.id)]).toEqual([1, ['c3', 'c4'], ['c2']])
+    const r = finder.applyImport(incoming, { c2: 'both', c3: 'add', c4: 'skip' })
+    expect(r).toEqual({ added: 2, replaced: 0, kept: 0 })
+    expect(finder.exportState().accepted.map((t) => t.name).sort()).toEqual(['check', 'check-2', 'seed'])
+    expect(existsSync(join(projectDir, 'bin', 'unwanted'))).toBe(false)
+    expect(readFileSync(join(projectDir, 'bin', 'check-2'), 'utf8')).toContain('make test')
+    expect(finder.exportState().dismissed).toEqual(['d1'])
+    // No choice keeps the current version.
+    expect(finder.applyImport({ accepted: [{ ...mine, content: 'other\n' }], dismissed: [] }, {})).toEqual({ added: 0, replaced: 0, kept: 1 })
+    expect(finder.applyImport({ accepted: [{ ...mine, content: 'other\n' }], dismissed: [] }, { c1: 'replace' }).replaced).toBe(1)
+    expect(readFileSync(join(projectDir, 'bin', 'check'), 'utf8')).toBe('other\n')
+  })
 })

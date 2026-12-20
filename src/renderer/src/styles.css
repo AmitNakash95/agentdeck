@@ -454,3 +454,11 @@ button.ghost:hover { background: rgba(var(--ink), 0.05); }
 .tools-line { display: flex; align-items: center; gap: 10px; width: 100%; max-width: 860px; margin: -8px 0 18px; padding: 10px 14px; text-align: start; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); background: color-mix(in srgb, var(--accent) 7%, transparent); }
 .tools-line .chev { margin-inline-start: auto; }
 .dot.ideas { background: var(--accent); }
+
+.tools-import { margin-top: 14px; display: flex; flex-direction: column; gap: 8px; }
+.tools-import h3 { margin: 0; font-size: 14px; }
+.tools-import > p { margin: 0; font-size: 12.5px; }
+.ti-row details { margin: 2px 0 0 26px; font-size: 12.5px; }
+.ti-code { margin: 4px 0 0; padding: 8px 10px; border-radius: 8px; background: rgba(var(--ink), 0.04); font: 11.5px/1.5 ui-monospace, 'SF Mono', Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-all; max-height: 220px; overflow: auto; }
+.ti-row .check-row { display: flex; align-items: flex-start; gap: 10px; text-align: start; font-size: 13px; }
+.ti-row .check-row input { flex: none; width: auto; margin: 3px 0 0; }

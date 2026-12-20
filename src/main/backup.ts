@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { closeSync, fchmodSync, fstatSync, mkdirSync, openSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { planImport, readBackup, writeBackup, type Backup } from '../shared/lessons'
-import type { BackupStatus, ImportPreview, ImportReview, Learning, Settings } from '../shared/types'
+import type { BackupStatus, ImportPreview, ImportReview, Learning, Settings, TeamTool } from '../shared/types'
 import type { Teams } from './team/registry'
 
 const MAX_FILE = 50 * 1024 * 1024
@@ -10,7 +10,13 @@ const PREFIX = 'agentdeck-lessons-'
 const SNAPSHOT = 'agentdeck-snapshot-'
 const DAY = 24 * 60 * 60 * 1000
 
-/** Every lesson of every team you are in, newest file format. Teams that cannot be reached use their last copy. */
+let toolSource: (() => { accepted: TeamTool[]; dismissed: string[] }) | undefined
+/** Where backups get the tools you accepted (the app's ToolFinder). */
+export function setToolSource(fn: typeof toolSource): void {
+  toolSource = fn
+}
+
+/** Every lesson of every team you are in, and your tools, newest file format. Teams that cannot be reached use their last copy. */
 export async function collect(teams: Teams): Promise<Backup> {
   const all = await Promise.all(
     teams.all().map(async (t) => ({
@@ -22,7 +28,7 @@ export async function collect(teams: Teams): Promise<Backup> {
       ))
     }))
   )
-  return { exportedAt: new Date().toISOString(), teams: all }
+  return { exportedAt: new Date().toISOString(), teams: all, ...(toolSource ? { tools: toolSource() } : {}) }
 }
 
 export const count = (b: Backup) => b.teams.reduce((n, t) => n + t.lessons.length, 0)
@@ -52,7 +58,8 @@ export function preview(file: string): ImportPreview {
       id: t.id,
       name: t.name,
       count: t.lessons.length
-    }))
+    })),
+    tools: b.tools?.accepted.length ?? 0
   }
 }
 

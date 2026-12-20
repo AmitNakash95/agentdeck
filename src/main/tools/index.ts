@@ -1,6 +1,8 @@
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { Session, TeamTool, ToolDraft, ToolsView, ToolSuggestion } from '../../shared/types'
+import { randomBytes } from 'node:crypto'
+import type { Session, TeamTool, ToolDraft, ToolImportChoice, ToolImportReview, ToolsView, ToolSuggestion } from '../../shared/types'
+import { TOOL_NAME } from '../../shared/lessons'
 import { CONTEXT, HOME, contextSlug } from '../store'
 import { detect, type SessionLog } from './detect'
 import { claudeFiles, codexFiles, readSteps } from './reader'
@@ -45,7 +47,7 @@ fi
 exit $code
 `
 
-const NAME = /^[a-z0-9][a-z0-9-]{0,39}$/
+const NAME = TOOL_NAME
 
 export class ToolFinder {
   private state: State
@@ -201,6 +203,65 @@ export class ToolFinder {
       if (notes.some((t) => t.pattern === 'heavy')) write('condense', CONDENSE)
       writeFileSync(join(dir, 'TOOLS.md'), toolsMarkdown(commands, notes))
     }
+  }
+
+  /** What a backup holds: every tool you accepted and every idea you dismissed. */
+  exportState(): { accepted: TeamTool[]; dismissed: string[] } {
+    return { accepted: this.state.accepted.map((t) => ({ ...t })), dismissed: [...this.state.dismissed] }
+  }
+
+  planImport(incoming: { accepted: TeamTool[]; dismissed: string[] }): ToolImportReview & { plan: Map<string, TeamTool | null> } {
+    const review: ToolImportReview & { plan: Map<string, TeamTool | null> } = { added: [], unchanged: 0, conflicts: [], dismissed: incoming.dismissed.length, plan: new Map() }
+    const sameTool = (a: TeamTool, b: TeamTool) => a.type === b.type && a.name === b.name && a.repoKey === b.repoKey && a.content.trim() === b.content.trim()
+    for (const t of incoming.accepted) {
+      const current =
+        this.state.accepted.find((x) => x.id === t.id) ??
+        this.state.accepted.find((x) => x.repoKey === t.repoKey && x.type === t.type && (t.type === 'command' ? x.name === t.name : x.content.trim() === t.content.trim()))
+      if (current && sameTool(current, { ...t, name: current.type === 'note' ? current.name : t.name })) review.unchanged++
+      else if (current) review.conflicts.push({ id: t.id, current, backup: t })
+      else review.added.push(t)
+      review.plan.set(t.id, current ?? null)
+    }
+    return review
+  }
+
+  /** Adds the tools you ticked and settles each conflict as you chose (keep is the default); merges dismissed ideas. */
+  applyImport(incoming: { accepted: TeamTool[]; dismissed: string[] }, choices: Record<string, ToolImportChoice>) {
+    const review = this.planImport(incoming)
+    const result = { added: 0, replaced: 0, kept: 0 }
+    const touched = new Set<string>()
+    const unique = (t: TeamTool): TeamTool => {
+      let name = t.name
+      for (let n = 2; this.state.accepted.some((x) => x.repoKey === t.repoKey && x.type === 'command' && x.name === name); n++) name = `${t.name.slice(0, 36)}-${n}`
+      return { ...t, name }
+    }
+    for (const t of review.added) {
+      if (choices[t.id] !== 'add') continue
+      this.state.accepted.push(t.type === 'command' ? unique(t) : t)
+      touched.add(t.repoKey)
+      result.added++
+    }
+    for (const c of review.conflicts) {
+      const choice = choices[c.id]
+      if (choice === 'replace') {
+        this.state.accepted = this.state.accepted.map((x) => (x === c.current ? { ...c.backup, id: c.current.id } : x))
+        result.replaced++
+      } else if (choice === 'both') {
+        this.state.accepted.push(unique({ ...c.backup, id: `${c.backup.id.slice(0, 50)}-${randomBytes(3).toString('hex')}` }))
+        result.added++
+      } else {
+        result.kept++
+        continue
+      }
+      touched.add(c.backup.repoKey)
+      touched.add(c.current.repoKey)
+    }
+    this.state.dismissed = [...new Set([...this.state.dismissed, ...incoming.dismissed])]
+    const skip = new Set([...this.state.dismissed, ...this.state.accepted.map((t) => t.id)])
+    this.suggestions = this.suggestions.filter((s) => !skip.has(s.id))
+    this.save()
+    for (const key of touched) this.deliver(key)
+    return result
   }
 
   /** Delivers every project's tools again (after a session's context folder appears). */

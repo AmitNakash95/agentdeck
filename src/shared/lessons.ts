@@ -1,4 +1,4 @@
-import { AGENTS, type Learning } from './types'
+import { AGENTS, type Learning, type TeamTool, type ToolPattern } from './types'
 
 /**
  * The lessons backup: one Markdown file. An AI agent reads it as plain notes (team → project → lesson, with a short
@@ -21,10 +21,15 @@ export interface BackupTeam {
 export interface Backup {
   exportedAt: string
   teams: BackupTeam[]
+  /** Tools you accepted, and the ideas you dismissed (so they are not suggested again). Added in AgentDeck 0.2. */
+  tools?: { accepted: TeamTool[]; dismissed: string[] }
 }
 
 const META = /^<!-- lesson (\{.*\}) -->$/
 const TEAM = /^## (.+?) <!-- team (\{.*\}) -->$/
+const TOOL = /^<!-- tool (\{.*\}) -->$/
+const DISMISSED = /^<!-- tools-dismissed (\[.*\]) -->$/
+const TOOLS_HEADING = '## Tools <!-- tools -->'
 
 /** Collapses lines and escapes so a value cannot close the HTML comment it sits in. */
 const safeJson = (v: unknown) => JSON.stringify(v).replace(/--/g, '-\\u002d').replace(/>/g, '\\u003e')
@@ -39,6 +44,7 @@ export function writeBackup(b: Backup): string {
     `teams: ${b.teams.length}`,
     `lessons: ${count}`,
     `complete: ${b.teams.every((t) => t.complete !== false)}`,
+    ...(b.tools ? [`tools: ${b.tools.accepted.length}`] : []),
     '---',
     '',
     '# AgentDeck lessons',
@@ -72,7 +78,63 @@ export function writeBackup(b: Backup): string {
       }
     }
   }
+  if (b.tools && (b.tools.accepted.length || b.tools.dismissed.length)) out.push(...writeTools(b.tools))
   return out.join('\n')
+}
+
+/**
+ * Tools, after every team (an older AgentDeck reading the file skips this part). People and agents read the
+ * description and the script; AgentDeck restores each tool from its comment, which holds all of it.
+ */
+function writeTools(tools: NonNullable<Backup['tools']>): string[] {
+  const out = [
+    TOOLS_HEADING,
+    '',
+    'Tools accepted in AgentDeck, made from work that agents kept repeating on each project. Commands are scripts run from the',
+    "repository root as `.agentdeck/bin/<name>`; notes are lines agents read first. Importing one asks first: a script runs on",
+    'your computer when an agent uses it.',
+    ''
+  ]
+  const byRepo = new Map<string, TeamTool[]>()
+  for (const t of [...tools.accepted].sort((a, c) => a.acceptedAt - c.acceptedAt)) byRepo.set(t.repoKey, [...(byRepo.get(t.repoKey) ?? []), t])
+  for (const [repo, list] of [...byRepo].sort(([a], [c]) => a.localeCompare(c))) {
+    out.push(`### ${oneLine(repo)}`, '')
+    for (const t of list) {
+      out.push(t.type === 'command' ? `- \`.agentdeck/bin/${t.name}\`: ${oneLine(t.description)}` : `- Note: ${oneLine(t.content)}`)
+      if (t.type === 'command') {
+        const fence = '`'.repeat(Math.max(3, ...[...t.content.matchAll(/`+/g)].map((m) => m[0].length + 1)))
+        out.push('', `  ${fence}sh`, ...t.content.replace(/\n$/, '').split('\n').map((l) => (l ? `  ${l}` : '')), `  ${fence}`, '')
+      }
+      out.push(`  <!-- tool ${safeJson(t)} -->`, '')
+    }
+  }
+  if (tools.dismissed.length) out.push(`<!-- tools-dismissed ${safeJson(tools.dismissed)} -->`, '')
+  return out
+}
+
+const PATTERNS: ToolPattern[] = ['sequence', 'heavy', 'fixloop', 'orientation', 'risky']
+const TOOL_ID = /^[\w.:-]{1,64}$/
+export const TOOL_NAME = /^[a-z0-9][a-z0-9-]{0,39}$/
+
+/** A tool from a file: every field checked and bounded, the same rules as accepting one in the app. Null if unusable. */
+export function cleanTool(raw: Partial<TeamTool>): TeamTool | null {
+  const id = typeof raw.id === 'string' && TOOL_ID.test(raw.id) ? raw.id : ''
+  const type = raw.type === 'command' || raw.type === 'note' ? raw.type : null
+  const name = typeof raw.name === 'string' && TOOL_NAME.test(raw.name) && raw.name !== 'condense' ? raw.name : ''
+  const content = typeof raw.content === 'string' ? raw.content.replace(CONTROL_KEEP_TABS, '').slice(0, 20_000) : ''
+  const repoKey = oneLine(cut(raw.repoKey, 500))
+  if (!id || !type || !name || !content.trim() || !repoKey) return null
+  return {
+    id,
+    type,
+    name,
+    content,
+    repoKey,
+    repoName: oneLine(cut(raw.repoName, 200)) || repoKey.split('/').pop() || repoKey,
+    pattern: PATTERNS.includes(raw.pattern as ToolPattern) ? (raw.pattern as ToolPattern) : 'sequence',
+    description: oneLine(cut(raw.description, 300)),
+    acceptedAt: typeof raw.acceptedAt === 'number' && Number.isFinite(raw.acceptedAt) ? raw.acceptedAt : Date.now()
+  }
 }
 
 const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim()
@@ -80,6 +142,8 @@ const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim()
 /** Control characters other than tab and newline: never useful in a lesson, and a way to hide text from people. */
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g
+// eslint-disable-next-line no-control-regex
+const CONTROL_KEEP_TABS = /[\u0000-\u0008\u000b-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g
 const cut = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(CONTROL, '').slice(0, max) : '')
 
 /**
@@ -115,6 +179,8 @@ export function readBackup(text: string): Backup {
   const exportedAt = /^exported: (.+)$/m.exec(text)?.[1]?.trim() ?? ''
 
   const teams: BackupTeam[] = []
+  const tools: NonNullable<Backup['tools']> = { accepted: [], dismissed: [] }
+  let inTools = false
   let team: BackupTeam | undefined
   let repo = ''
   let item: string[] | undefined
@@ -131,6 +197,23 @@ export function readBackup(text: string): Backup {
     item = undefined
   }
   for (const raw of lines) {
+    if (raw === TOOLS_HEADING) {
+      inTools = true
+      item = undefined
+      continue
+    }
+    if (inTools) {
+      const t = TOOL.exec(raw.trim())
+      const d = DISMISSED.exec(raw.trim())
+      if (t) {
+        const tool = cleanTool(JSON.parse(t[1]) as Partial<TeamTool>)
+        if (tool && !tools.accepted.some((x) => x.id === tool.id)) tools.accepted.push(tool)
+      } else if (d) {
+        const ids = JSON.parse(d[1]) as unknown[]
+        tools.dismissed = ids.filter((x): x is string => typeof x === 'string' && TOOL_ID.test(x)).slice(0, 5000)
+      }
+      continue
+    }
     const indented = raw.startsWith('  ')
     const line = indented ? raw.slice(2) : raw
     if (item && indented && META.test(line.trim())) {
@@ -153,7 +236,7 @@ export function readBackup(text: string): Backup {
     } else if (raw.startsWith('### ')) repo = raw.slice(4).trim()
     else if (raw.startsWith('- ') && repo) item = [raw.slice(2)]
   }
-  return { exportedAt, teams }
+  return { exportedAt, teams, ...(inTools ? { tools } : {}) }
 }
 
 export type ImportChoice = 'keep' | 'replace' | 'both'

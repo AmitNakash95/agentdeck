@@ -154,8 +154,8 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 - **Use it** puts the script in the project's `.agentdeck/bin` and a line in `.agentdeck/TOOLS.md`, which agents read first. No model, no upload; at most two ideas per project at a time. Sharing them with the team, with an admin's approval, is next.
 
 **Your data**
-- **Lesson backups**: export every lesson from every team as one Markdown file that people and AI agents can read as is. Or schedule daily or weekly backups into a folder; the newest 30 are kept. A backup that misses a team (offline, older server) says so, and is retried.
-- **Import** asks about each lesson that changed since the backup: keep current, use the backup's, or keep both. AgentDeck keeps a private snapshot before anything that would lose history.
+- **Backups of lessons and tools**: export every lesson from every team, and every tool you use, as one Markdown file that people and AI agents can read as is. Or schedule daily or weekly backups into a folder; the newest 30 are kept. A backup that misses a team (offline, older server) says so, and is retried.
+- **Import** asks about each lesson or tool that changed since the backup: keep current, use the backup's, or keep both. Tools from a backup are added only if you tick them, with their scripts shown, since a script runs on your computer. AgentDeck keeps a private snapshot before anything that would lose history.
 
 **Comfort**
 - **Menu bar / tray icon** with the sessions waiting for you; closing the window keeps agents running. **Open at login**, quietly into the menu bar or tray.
