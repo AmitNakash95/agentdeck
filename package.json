@@ -1,6 +1,6 @@
 {
   "name": "agentdeck",
-  "version": "0.1.0-rc.1",
+  "version": "0.1.0-rc.2",
   "description": "Run Claude Code, Codex and Gemini side by side, each in its own git worktree, and share what they learn with your team.",
   "license": "MIT",
   "main": "out/main/index.js",
@@ -162,7 +162,6 @@
     "node": ">=22"
   },
   "overrides": {
-    "semver": "7.8.6",
-    "tar": "8.1.12"
+    "semver": "7.8.6"
   }
 }
