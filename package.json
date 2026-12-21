@@ -22,7 +22,8 @@
     "dist:mac": "electron-vite build && electron-builder --mac",
     "dist:linux": "electron-vite build && electron-builder --linux",
     "dist:win": "electron-vite build && electron-builder --win",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "coverage:badge": "vitest run --coverage && node scripts/coverage-badge.mjs"
   },
   "dependencies": {
     "electron-updater": "6.8.11",
