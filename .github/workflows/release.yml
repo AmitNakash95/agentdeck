@@ -121,4 +121,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
-        run: gh release create "$TAG" dist/* --repo "$REPO" --draft --verify-tag --title "AgentDeck $TAG" --generate-notes
+        run: |
+          # A tag with a suffix (v0.1.0-rc.1) is a pre-release: never offered to users by the in-app updater.
+          pre=""; case "$TAG" in *-*) pre="--prerelease" ;; esac
+          gh release create "$TAG" dist/* --repo "$REPO" --draft $pre --verify-tag --title "AgentDeck $TAG" --generate-notes

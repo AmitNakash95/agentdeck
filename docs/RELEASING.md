@@ -6,8 +6,9 @@
    attests the build provenance with Sigstore. Then it opens a **draft** release with the files and `SHA256SUMS.txt`.
 4. Read the draft, then publish it.
 
-A release candidate works the same: set `package.json` to `0.1.0-rc.1`, merge, tag `v0.1.0-rc.1`. A tag with a suffix makes a
-pre-release, which the in-app updater never offers. For the final release set the version back to `0.1.0` and tag `v0.1.0`.
+A release candidate works the same: set `package.json` to `0.1.0-rc.1`, merge, tag `v0.1.0-rc.1`. A tag with a
+suffix makes a draft marked as a pre-release, which the in-app updater never offers (a normal release it would offer to everyone).
+For the final release set the version back to `0.1.0` and tag `v0.1.0`.
 
 ## Signing (optional, set once as repository secrets)
 
