@@ -22,7 +22,7 @@ const shot = join(home, 'launch.png')
 // Runs inside the window. Throws (so the app logs it) the moment something is not as it should be.
 const driver = `(async () => {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms))
-  const until = async (fn, what) => { for (let i = 0; i < 60; i++) { const v = fn(); if (v) return v; await wait(100) } throw new Error('E2E-FAIL: ' + what) }
+  const until = async (fn, what, tries = 60) => { for (let i = 0; i < tries; i++) { const v = fn(); if (v) return v; await wait(100) } throw new Error('E2E-FAIL: ' + what) }
   const $ = (sel) => document.querySelector(sel)
   const byText = (sel, text) => [...document.querySelectorAll(sel)].find((e) => e.textContent.trim() === text)
   await until(() => $('button[aria-label="Settings"]'), 'the main window did not render')
@@ -38,7 +38,7 @@ const driver = `(async () => {
   }
   byText('[role=tab]', 'General').click()
   await until(() => byText('[role=tab]', 'General').getAttribute('aria-selected') === 'true', 'General did not select again: ' + [...document.querySelectorAll('[role=tab]')].map((t) => t.textContent + ':' + t.getAttribute('aria-selected')).join(' '))
-  const diag = await until(() => byText('button', 'Copy diagnostics'), 'Copy diagnostics is missing: ' + $('#settings-pane').textContent.slice(0, 300))
+  const diag = await until(() => byText('button', 'Copy diagnostics'), 'Copy diagnostics is missing: ' + $('#settings-pane').textContent.slice(0, 300), 300) // the Updates row waits for the main process, which can take several seconds right after launch
   diag.click()
   await until(() => $('#settings-pane').textContent.includes('Copied. Paste it into your issue'), 'Copy diagnostics did not copy')
   console.log('E2E-OK diagnostics')

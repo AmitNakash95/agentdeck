@@ -68,7 +68,7 @@ Base URL for links below: `https://github.com/AmitNakash95/agentdeck`.
 | No home-grown crypto algorithms | Met | See above |
 | Uses crypto for password or token storage safely | Met | Tokens stored server-side only as SHA-256 hashes (tokens are random, not passwords) |
 | Delivery resists man-in-the-middle attacks | Met | Releases are served over HTTPS from GitHub; `SHA256SUMS.txt` is signed with Sigstore and releases carry build provenance (`docs/RELEASING.md`, "Verifying a download") |
-| Publicly known vulnerabilities fixed within 60 days | Met | Dependabot weekly and `npm audit` on production dependencies in CI (currently 0 vulnerabilities); the one remaining advisory is in a build-only dev dependency |
+| Publicly known vulnerabilities fixed within 60 days | Met | Dependabot weekly and `npm audit` on production dependencies in CI (currently 0 vulnerabilities); none remain, including the build-only tooling (npm overrides move `tar`, `node-gyp`, `minimatch` and `@electron/asar` to patched versions) |
 | No unfixed critical vulnerabilities | Met | `npm audit` is clean for production dependencies |
 | Secrets not leaked | Met | gitleaks over the full history in CI; GitHub secret scanning and push protection (**check** they are on under Settings, Code security) |
 
