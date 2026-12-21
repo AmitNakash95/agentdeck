@@ -528,6 +528,7 @@ button.ghost:hover { background: rgba(var(--ink), 0.05); }
 .tools-line .chev { margin-inline-start: auto; }
 .dot.ideas { background: var(--accent); }
 
+.savers { display: flex; flex-direction: column; gap: 14px; max-width: 860px; }
 .tools-import { margin-top: 14px; display: flex; flex-direction: column; gap: 8px; }
 .tools-import h3 { margin: 0; font-size: 14px; }
 .tools-import > p { margin: 0; font-size: 12.5px; }

@@ -31,7 +31,7 @@ export function Savers() {
   if (!view) return <div className="panel">{error ? <div className="error">{error}</div> : <p className="muted small">Reading…</p>}</div>
   const name = (id: string) => view.catalog.find((s) => s.id === id)?.title ?? id
   return (
-    <>
+    <div className="savers">
       {error && <div className="error">{error}</div>}
       <section className="panel" aria-labelledby="ts-h">
         <header>
@@ -149,7 +149,7 @@ export function Savers() {
           </div>
         </section>
       ))}
-    </>
+    </div>
   )
 }
 
