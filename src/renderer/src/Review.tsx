@@ -69,36 +69,7 @@ export function ReviewDialog({ onClose, onChanged }: { onClose: () => void; onCh
     <div className="modal-bg" onClick={onClose}>
       <div className="modal review" role="dialog" aria-modal="true" aria-labelledby="review-title" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.key === 'Escape' && onClose()}>
         <h2 id="review-title">Review lessons</h2>
-        <p className="muted">
-          Lessons an AI agent writes are kept here as suggestions. No session reads one until a person approves it. Lessons you save yourself are approved at once.
-        </p>
-
-        {view && view.tally.length > 0 && (
-          <table className="tally" aria-label="What each agent suggested">
-            <thead>
-              <tr>
-                <th>Agent</th>
-                <th>Suggested</th>
-                <th>Approved</th>
-                <th>Edited</th>
-                <th>Rejected</th>
-                <th>Waiting</th>
-              </tr>
-            </thead>
-            <tbody>
-              {view.tally.map((t) => (
-                <tr key={t.agent}>
-                  <td>{t.agent}</td>
-                  <td>{t.suggested}</td>
-                  <td>{t.approved}</td>
-                  <td>{t.edited}</td>
-                  <td>{t.rejected}</td>
-                  <td>{t.pending}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+        <p className="muted">Lessons an AI agent writes wait here until a person approves them. No session reads one before that.</p>
 
         <div className="tabs" role="tablist">
           <button role="tab" aria-selected={tab === 'suggested'} className={tab === 'suggested' ? 'on' : ''} onClick={() => setTab('suggested')}>
@@ -211,6 +182,32 @@ export function ReviewDialog({ onClose, onChanged }: { onClose: () => void; onCh
         {view && tab === 'history' && (
           <div className="review-list" role="tabpanel">
             <p className="muted">Every decision on your projects, newest first. It is only ever added to: nothing here can be edited or deleted.</p>
+            {view.tally.length > 0 && (
+              <table className="tally" aria-label="What each agent suggested">
+                <thead>
+                  <tr>
+                    <th>Agent</th>
+                    <th>Suggested</th>
+                    <th>Approved</th>
+                    <th>Edited</th>
+                    <th>Rejected</th>
+                    <th>Waiting</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {view.tally.map((t) => (
+                    <tr key={t.agent}>
+                      <td>{t.agent}</td>
+                      <td>{t.suggested}</td>
+                      <td>{t.approved}</td>
+                      <td>{t.edited}</td>
+                      <td>{t.rejected}</td>
+                      <td>{t.pending}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
             {projects.length > 1 && (
               <select aria-label="Project" value={only} onChange={(e) => setOnly(e.target.value)}>
                 <option value="">All projects</option>

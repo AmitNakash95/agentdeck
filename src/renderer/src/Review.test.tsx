@@ -32,14 +32,17 @@ describe('Review lessons', () => {
   it('says no session reads a suggestion until a person approves it, and shows who suggested each', async () => {
     open()
     expect(await screen.findByText('Lesson a')).toBeTruthy()
-    expect(screen.getByText(/No session reads one until a person approves it/)).toBeTruthy()
+    expect(screen.getByText(/No session reads one before that/)).toBeTruthy()
     expect(screen.getByText(/Claude Code for dana · Fix login · acme\/app · Personal · 2026-12-20/)).toBeTruthy()
     expect(screen.getByText(/Remote agent \(MCP\) for dana · migrate via Claude/)).toBeTruthy()
     expect(screen.getByRole('tab', { name: 'Suggested (2)' })).toBeTruthy()
   })
 
-  it('shows what each agent suggested and what happened to it', async () => {
+  it('keeps the list free of numbers, and shows what each agent suggested under History', async () => {
     open()
+    await screen.findByText('Lesson a')
+    expect(screen.queryByRole('table')).toBeNull()
+    await userEvent.click(screen.getByRole('tab', { name: 'History' }))
     const table = await screen.findByRole('table', { name: 'What each agent suggested' })
     expect(within(table).getAllByRole('row')[1].textContent).toBe('Claude Code31111')
   })
