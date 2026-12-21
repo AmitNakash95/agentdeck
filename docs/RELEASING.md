@@ -41,4 +41,8 @@ The repository must be public for the app to read its releases.
 ```bash
 gh attestation verify AgentDeck-0.2.0-arm64.dmg --repo AmitNakash95/agentdeck
 shasum -a 256 -c SHA256SUMS.txt --ignore-missing
+# The checksums themselves are signed with Sigstore (keyless, by this repository's Release workflow):
+cosign verify-blob SHA256SUMS.txt --bundle SHA256SUMS.txt.sigstore.json \
+  --certificate-identity-regexp '^https://github.com/AmitNakash95/agentdeck/\.github/workflows/release\.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```

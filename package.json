@@ -44,6 +44,7 @@
     "electron": "45.8.2",
     "electron-builder": "26.18.0",
     "electron-vite": "6.0.0",
+    "fast-check": "5.0.1",
     "jsdom": "31.3.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
@@ -162,6 +163,8 @@
     "node": ">=22"
   },
   "overrides": {
-    "semver": "7.8.6"
+    "semver": "7.8.6",
+    "tar": "8.1.12",
+    "node-gyp": "13.2.0"
   }
 }
