@@ -69,3 +69,4 @@ First public release.
 - Tests and checks: unit coverage above 98% on the tested scope, `npm run smoke:app` (launches the built app), 190 checks in `npm run test:team` (role rules for creator, admin and member). See `docs/testing-and-fresh-install.md`.
 - Settings → General → Report a problem: copies your version, system, which agent tools are installed and the state of teams and updates (no names, paths, addresses or keys) to paste into an issue.
 - Releases: the checksums file is signed with Sigstore (keyless) next to the build provenance attestation; the team server image is pinned by digest; the install-time `tar` and `node-gyp` build tools are updated, which clears the high advisory.
+- Releases also publish the team server as a container image (`ghcr.io/amitnakash95/agentdeck-server`, with build provenance) and attach the build provenance as `provenance.intoto.jsonl`.
