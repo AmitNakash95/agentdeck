@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { writeBackup } from '../shared/lessons'
-import { DEFAULT_SETTINGS, type Learning, type Settings } from '../shared/types'
+import { DEFAULT_SETTINGS, type Decision, type Learning, type Settings } from '../shared/types'
 import {
   apply,
   BackupScheduler,
@@ -66,6 +66,8 @@ interface FakeTeam {
   fail?: string
   partial?: string
   restored: { lessons: Learning[]; replace: boolean }[]
+  history?: Decision[]
+  restoredHistory?: Decision[][]
 }
 
 const team = (id: string, name: string, lessons: Learning[], over: Partial<FakeTeam> = {}): FakeTeam => ({ id, name, lessons, restored: [], ...over })
@@ -83,6 +85,14 @@ function fakeTeams(...list: FakeTeam[]): Teams {
     canReplace: async () => t.replace ?? false,
     restore: async (lessons: Learning[], replace: boolean) => {
       t.restored.push({ lessons, replace })
+    },
+    decisions: async () => {
+      if (t.fail) throw new Error(t.fail)
+      return t.history ?? []
+    },
+    restoreDecisions: async (list: Decision[]) => {
+      ;(t.restoredHistory ??= []).push(list)
+      return list.length
     }
   })
   const byId = new Map(list.map((t) => [t.id, wrap(t)]))
@@ -181,6 +191,44 @@ describe('backup files', () => {
     const p = preview(file)
     expect(p).toMatchObject({ file, exportedAt: '2026-12-20T10:00:00.000Z', teams: [{ id: 't1', name: 'Acme', count: 2 }], tools: 0 })
     expect(p.skills).toEqual([{ key: 0, teamId: 't1', teamName: 'Acme', name: 'notes', description: 'Notes', author: 'Sam', files: skill.files }])
+  })
+})
+
+describe('the decision history in a backup', () => {
+  const entry = (id: string, patch: Partial<Decision> = {}): Decision => ({ id, repo: 'github.com/acme/shop', kind: 'approved', subject: 'a', text: 'Use pnpm', actor: 'Amit', by: 'person', agent: 'claude', at: '2026-12-02T10:00:00.000Z', ...patch })
+
+  it('is collected from every team, whole, and left out when there is none', async () => {
+    const t1 = team('t1', 'Acme', [lesson('a', 'Use pnpm')], { history: [entry('d1'), entry('d2', { kind: 'edited', before: 'Use npm' })] })
+    const out = await collect(fakeTeams(t1, team('t2', 'Side', [])))
+    expect(out.decisions?.map((d) => [d.id, d.teamId])).toEqual([['d1', 't1'], ['d2', 't1']])
+    expect((await collect(fakeTeams(team('t2', 'Side', [])))).decisions).toBeUndefined()
+    // a team that cannot be listed does not stop the backup
+    expect((await collect(fakeTeams(team('t3', 'Down', [], { fail: 'offline' })))).decisions).toBeUndefined()
+  })
+
+  it('is restored with the team it was mapped to, and only that team’s entries', async () => {
+    const file = join(tmp(), 'b.md')
+    writeFileSync(
+      file,
+      writeBackup({
+        exportedAt: '2026-12-20T10:00:00.000Z',
+        teams: [{ id: 'old1', name: 'Acme', lessons: [lesson('a', 'Use pnpm')] }, { id: 'old2', name: 'Other', lessons: [] }],
+        decisions: [{ ...entry('d1'), teamId: 'old1' }, { ...entry('d2'), teamId: 'old2' }]
+      })
+    )
+    const mine = team('t1', 'Acme', [], { replace: true })
+    await apply(fakeTeams(mine), file, { old1: 't1' }, {})
+    expect(mine.restoredHistory).toEqual([[expect.objectContaining({ id: 'd1', teamId: 'old1' })]])
+  })
+
+  it('keeps a lesson’s status through a file, and nothing else can make one up', async () => {
+    const file = join(tmp(), 'b.md')
+    writeFileSync(file, writeBackup({ exportedAt: '2026-12-20T10:00:00.000Z', teams: [{ id: 'old1', name: 'Acme', lessons: [{ ...lesson('a', 'Agent note'), status: 'suggested' }, lesson('b', 'Fine')] }] }))
+    const text = readFileSync(file, 'utf8')
+    expect(text).toContain('suggested, not approved')
+    expect(readBackupFile(file).teams[0].lessons.map((l) => l.status)).toEqual(['suggested', undefined])
+    writeFileSync(file, text.replace('"status":"suggested"', '"status":"approved-by-admin"'))
+    expect(readBackupFile(file).teams[0].lessons.map((l) => l.status)).toEqual([undefined, undefined])
   })
 })
 

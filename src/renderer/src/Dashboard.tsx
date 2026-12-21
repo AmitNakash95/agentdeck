@@ -1,5 +1,6 @@
 import { Icon, type IconName } from './Icon'
 import { useEffect, useMemo, useState } from 'react'
+import { REVIEW_CHANGED, ReviewDialog } from './Review'
 import { AGENTS, needsYou, sessionState, type ActivityEvent, type Insights, type Presence, type Session, type TeamsView } from '../../shared/types'
 
 /**
@@ -23,6 +24,7 @@ export function Dashboard({
   const [now, setNow] = useState(Date.now())
   const [ideas, setIdeas] = useState(0)
   const [feed, setFeed] = useState<ActivityEvent[]>([])
+  const [reviewing, setReviewing] = useState(false)
   useEffect(() => {
     const load = () => (
       void window.api.insights().then(setInsights),
@@ -57,6 +59,18 @@ export function Dashboard({
           </p>
         </div>
       </header>
+
+      {!!insights?.suggested && (
+        <div className="review-banner" role="status">
+          <span>
+            <strong>{insights.suggested}</strong> suggested lesson{insights.suggested === 1 ? '' : 's'} waiting for you. No session reads {insights.suggested === 1 ? 'it' : 'them'} until you approve.
+          </span>
+          <button className="primary" onClick={() => setReviewing(true)}>
+            Review
+          </button>
+        </div>
+      )}
+      {reviewing && <ReviewDialog onClose={() => setReviewing(false)} onChanged={() => (void window.api.insights().then(setInsights), window.dispatchEvent(new Event(REVIEW_CHANGED)))} />}
 
       {ideas > 0 && onTools && (
         <button className="tools-line" onClick={onTools}>
@@ -191,7 +205,10 @@ export function Dashboard({
             ))}
           </Panel>
 
-          <Panel icon="bulb" title="Recently learned" note="Lessons every new session on these projects starts with">
+          <Panel icon="bulb" title="Recently learned" note="Approved lessons every new session on these projects starts with">
+            <div className="row end">
+              <button onClick={() => setReviewing(true)}>Review and history</button>
+            </div>
             {!insights?.lessons.length && <Empty>No lessons yet. "Save learning" on a session adds one.</Empty>}
             {insights?.lessons.slice(0, 8).map((l) => (
               <div key={l.id} className="lesson">

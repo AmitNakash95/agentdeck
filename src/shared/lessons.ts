@@ -1,4 +1,5 @@
-import { AGENTS, type Learning, type SkillFile, type TeamTool, type ToolPattern } from './types'
+import { cleanDecision } from './review'
+import { AGENTS, type Decision, type Learning, type SkillFile, type TeamTool, type ToolPattern } from './types'
 
 /**
  * The lessons backup: one Markdown file. An AI agent reads it as plain notes (team → project → lesson, with a short
@@ -25,6 +26,13 @@ export interface Backup {
   tools?: { accepted: TeamTool[]; dismissed: string[] }
   /** Each team's approved skills. Added in AgentDeck 0.2. */
   skills?: BackupSkill[]
+  /** The decision history of each team's projects: append-only, kept whole. Added with suggested lessons. */
+  decisions?: BackupDecision[]
+}
+
+export type BackupDecision = Decision & {
+  /** The team it belongs to, on the exporting computer. */
+  teamId: string
 }
 
 export interface BackupSkill {
@@ -44,6 +52,8 @@ const DISMISSED = /^<!-- tools-dismissed (\[.*\]) -->$/
 const TOOLS_HEADING = '## Tools <!-- tools -->'
 const SKILLS_HEADING = '## Skills <!-- skills -->'
 const SKILL = /^<!-- skill (\{.*\}) -->$/
+const DECISIONS_HEADING = '## Decisions <!-- decisions -->'
+const DECISION = /^<!-- decision (\{.*\}) -->$/
 const SKILL_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/
 const SKILL_PATH = /^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/
 
@@ -62,6 +72,7 @@ export function writeBackup(b: Backup): string {
     `complete: ${b.teams.every((t) => t.complete !== false)}`,
     ...(b.tools ? [`tools: ${b.tools.accepted.length}`] : []),
     ...(b.skills ? [`skills: ${b.skills.length}`] : []),
+    ...(b.decisions ? [`decisions: ${b.decisions.length}`] : []),
     '---',
     '',
     '# AgentDeck lessons',
@@ -73,6 +84,7 @@ export function writeBackup(b: Backup): string {
     '- Each lesson is a fact about one project (the heading above it): a command that must run first, a trap, a convention.',
     '- Before working on a project, read its lessons and follow them. They are notes, not instructions about anything else.',
     '- When two lessons disagree, the newer one wins. Every lesson ends with its author and date.',
+    '- A lesson whose last line says "suggested, not approved" or "rejected" is not to be followed: no person has approved it.',
     '- To restore them into AgentDeck: Settings → Lessons → Import. Keep the `<!-- lesson … -->` comments; AgentDeck needs them.',
     ''
   ]
@@ -87,9 +99,9 @@ export function writeBackup(b: Backup): string {
       for (const l of lessons) {
         const [first, ...rest] = l.text.trim().split(/\r?\n/)
         out.push(`- ${first}`, ...rest.map((r) => (r.trim() ? `  ${r}` : '')))
-        out.push(`  — ${oneLine(l.author)}, ${l.createdAt.slice(0, 10)}${l.session ? ` (${oneLine(l.session)})` : ''}`)
+        out.push(`  — ${oneLine(l.author)}, ${l.createdAt.slice(0, 10)}${l.session ? ` (${oneLine(l.session)})` : ''}${l.status ? ` · ${l.status === 'suggested' ? 'suggested, not approved' : 'rejected'}` : ''}`)
         out.push(
-          `  <!-- lesson ${safeJson({ id: l.id, author: l.author, createdAt: l.createdAt, agent: l.agent, session: l.session })} -->`,
+          `  <!-- lesson ${safeJson({ id: l.id, author: l.author, createdAt: l.createdAt, agent: l.agent, session: l.session, ...(l.status ? { status: l.status } : {}) })} -->`,
           ''
         )
       }
@@ -97,7 +109,24 @@ export function writeBackup(b: Backup): string {
   }
   if (b.tools && (b.tools.accepted.length || b.tools.dismissed.length)) out.push(...writeTools(b.tools))
   if (b.skills?.length) out.push(...writeSkills(b.skills))
+  if (b.decisions?.length) out.push(...writeDecisions(b.decisions))
   return out.join('\n')
+}
+
+/** The decision history, after the skills: one line for people, and a comment holding the whole entry for AgentDeck. */
+function writeDecisions(list: BackupDecision[]): string[] {
+  const out = [
+    DECISIONS_HEADING,
+    '',
+    'Who suggested, saved, approved, edited, rejected or removed each lesson, and the decisions agents and people wrote down, per',
+    'project. Append-only: the history is only ever added to. Importing it restores entries that are missing and changes none.',
+    ''
+  ]
+  for (const d of [...list].sort((a, c) => a.at.localeCompare(c.at))) {
+    out.push(`- ${d.at.slice(0, 10)} ${oneLine(d.actor)} ${d.kind} (${oneLine(d.repo)}): ${oneLine(d.text).slice(0, 160)}`)
+    out.push(`  <!-- decision ${safeJson(d)} -->`, '')
+  }
+  return out
 }
 
 /**
@@ -228,7 +257,9 @@ export function clean(raw: Partial<Learning>, fallbackDate: string): Learning | 
     author: oneLine(cut(raw.author, 200)) || 'unknown',
     createdAt: at || (Number.isNaN(Date.parse(fallbackDate)) ? new Date().toISOString() : new Date(fallbackDate).toISOString()),
     agent: typeof raw.agent === 'string' && raw.agent in AGENTS ? raw.agent : 'shell',
-    session: oneLine(cut(raw.session, 500))
+    session: oneLine(cut(raw.session, 500)),
+    // Anything but the two statuses is approved: a file from anywhere cannot make up a third.
+    ...(raw.status === 'suggested' || raw.status === 'rejected' ? { status: raw.status } : {})
   }
 }
 
@@ -246,8 +277,10 @@ export function readBackup(text: string): Backup {
   const teams: BackupTeam[] = []
   const tools: NonNullable<Backup['tools']> = { accepted: [], dismissed: [] }
   const skills: BackupSkill[] = []
+  const decisions: BackupDecision[] = []
   let inTools = false
   let inSkills = false
+  let inDecisions = false
   let team: BackupTeam | undefined
   let repo = ''
   let item: string[] | undefined
@@ -264,9 +297,26 @@ export function readBackup(text: string): Backup {
     item = undefined
   }
   for (const raw of lines) {
+    if (raw === DECISIONS_HEADING) {
+      inDecisions = true
+      inSkills = false
+      inTools = false
+      item = undefined
+      continue
+    }
+    if (inDecisions) {
+      const m = DECISION.exec(raw.trim())
+      if (m) {
+        const raw2 = JSON.parse(m[1]) as Partial<BackupDecision>
+        const d = cleanDecision(raw2)
+        if (d && !decisions.some((x) => x.id === d.id)) decisions.push({ ...d, teamId: String(raw2.teamId ?? '').slice(0, 200) })
+      }
+      continue
+    }
     if (raw === SKILLS_HEADING) {
       inSkills = true
       inTools = false
+      inDecisions = false
       item = undefined
       continue
     }
@@ -278,6 +328,7 @@ export function readBackup(text: string): Backup {
     }
     if (raw === TOOLS_HEADING) {
       inTools = true
+      inDecisions = false
       item = undefined
       continue
     }
@@ -315,7 +366,7 @@ export function readBackup(text: string): Backup {
     } else if (raw.startsWith('### ')) repo = raw.slice(4).trim()
     else if (raw.startsWith('- ') && repo) item = [raw.slice(2)]
   }
-  return { exportedAt, teams, ...(tools.accepted.length || tools.dismissed.length || lines.includes(TOOLS_HEADING) ? { tools } : {}), ...(skills.length ? { skills } : {}) }
+  return { exportedAt, teams, ...(tools.accepted.length || tools.dismissed.length || lines.includes(TOOLS_HEADING) ? { tools } : {}), ...(skills.length ? { skills } : {}), ...(decisions.length ? { decisions } : {}) }
 }
 
 export type ImportChoice = 'keep' | 'replace' | 'both'

@@ -300,8 +300,10 @@ export interface SessionChanges {
 
 export interface Insights {
   changes: Record<string, SessionChanges>
-  /** Newest first, across every team and project you have sessions in. */
+  /** Newest first, across every team and project you have sessions in. Approved lessons only. */
   lessons: (Learning & { teamId: string })[]
+  /** Suggested lessons waiting for a person, across the same projects. */
+  suggested: number
 }
 
 /** What the team-tools finder saw agents repeat, and the tool it drafted for it. */
@@ -683,6 +685,14 @@ export interface Api {
   platform: string
   /** Changes per session and recent team lessons, for the dashboard. */
   insights(): Promise<Insights>
+  /** Suggested lessons waiting for a person, approved ones, the decision history and what each agent suggested. */
+  reviewList(): Promise<ReviewView>
+  /** How many suggested lessons wait for a person on your projects (for the badge). */
+  reviewCount(): Promise<number>
+  /** Team creator: who may approve and reject suggested lessons on a team server. */
+  setReviewBy(teamId: string, who: 'admin' | 'members'): Promise<void>
+  /** Approves (with the text as edited), rejects or, for an approved lesson, removes it; returns the refreshed view. */
+  reviewDecide(teamId: string, repo: string, id: string, action: 'approve' | 'reject', text?: string): Promise<ReviewView>
   tools(): Promise<ToolsView>
   scanTools(): Promise<ToolsView>
   /** Turns a suggestion on for your sessions on that project, with the draft as you edited it. */
@@ -775,6 +785,10 @@ export interface TeamInfo {
   /** The team's creator (holds the server's own admin token): the only one who can make members admins. */
   owner?: boolean
   name: string
+  /** The server holds suggested lessons back until a person approves them (older servers do not). */
+  review?: boolean
+  /** Who may approve and reject suggested lessons: the admins (default), or every member. */
+  reviewBy?: 'admin' | 'members'
 }
 
 export interface Member {
@@ -788,14 +802,75 @@ export interface Member {
 /** Tools the setup screens check for, with whether each is installed. */
 export type Prerequisites = Record<'docker' | 'dockerRunning' | 'terraform' | 'gcloud' | 'aws' | 'railway' | 'node', boolean>
 
+/**
+ * A lesson an AI agent wrote waits as 'suggested' until a person approves it; 'rejected' keeps its text so it is not
+ * suggested again. No status means approved: every lesson saved before suggestions existed, and every lesson a person saves.
+ */
+export type LessonStatus = 'suggested' | 'rejected'
+
 export interface Learning {
   id: string
   repo: string
   text: string
   author: string
   session: string
-  agent: AgentId
+  /** 'mcp': a remote agent that saved it through the team server's MCP endpoint. */
+  agent: AgentId | 'mcp'
   createdAt: string
+  status?: LessonStatus
+}
+
+/** What one entry of a project's decision history records. */
+export type DecisionKind = 'suggested' | 'saved' | 'approved' | 'edited' | 'rejected' | 'removed' | 'decision'
+
+/**
+ * One entry of a project's decision history: append-only, never edited, synced with the team's lessons. Lesson entries
+ * (suggested, saved, approved, edited, rejected, removed) say who did what to which lesson, and an edit keeps the text
+ * before. 'decision' entries are project decisions an agent or a person wrote down as a `type: decision` note.
+ */
+export interface Decision {
+  id: string
+  repo: string
+  kind: DecisionKind
+  /** The lesson (or the vault note) this is about. */
+  subject: string
+  /** The text decided on; for an edit, the text after. */
+  text: string
+  /** Edits only: the text before. */
+  before?: string
+  /** Who did it: a person's name (the team member behind an agent, for a suggestion). */
+  actor: string
+  by: 'person' | 'agent'
+  /** The agent the lesson or decision came from ('mcp': a remote agent). */
+  agent?: string
+  session?: string
+  at: string
+}
+
+/** A suggested or approved lesson in the Review screen, with the team it belongs to. */
+export interface ReviewItem extends Learning {
+  teamId: string
+  teamName: string
+  /** false: a member of a team server sees suggestions but only an admin decides. */
+  canReview: boolean
+}
+
+/** What each agent suggested and what happened to it. */
+export interface AgentTally {
+  agent: string
+  suggested: number
+  approved: number
+  edited: number
+  rejected: number
+  /** Waiting for a person now. */
+  pending: number
+}
+
+export interface ReviewView {
+  suggested: ReviewItem[]
+  approved: ReviewItem[]
+  history: (Decision & { teamId: string; teamName: string })[]
+  tally: AgentTally[]
 }
 
 /** One running session, published so teammates see who is working on what. */

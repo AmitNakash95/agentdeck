@@ -32,6 +32,8 @@ export class KnowledgeService {
   private seen: Set<string>
   /** Notes already shared with a team (by id). */
   private shared: Set<string>
+  /** Decision notes already written to the project's decision history (by id). */
+  private audited: Set<string>
   private readonly stateFile: string
   private readonly mcpDir: string
 
@@ -44,7 +46,7 @@ export class KnowledgeService {
   ) {
     this.stateFile = join(home, 'knowledge-state.json')
     this.mcpDir = join(home, 'mcp')
-    let st: { seen?: string[]; shared?: string[] } = {}
+    let st: { seen?: string[]; shared?: string[]; audited?: string[] } = {}
     try {
       st = JSON.parse(readFileSync(this.stateFile, 'utf8')) as typeof st
     } catch {
@@ -52,6 +54,7 @@ export class KnowledgeService {
     }
     this.seen = new Set(st.seen ?? [])
     this.shared = new Set(st.shared ?? [])
+    this.audited = new Set(st.audited ?? [])
   }
 
   get enabled(): boolean {
@@ -142,10 +145,10 @@ export class KnowledgeService {
 
   private persist(): void {
     mkdirSync(dirname(this.stateFile), { recursive: true })
-    writeFileSync(this.stateFile, JSON.stringify({ seen: [...this.seen].slice(-50_000), shared: [...this.shared].slice(-50_000) }))
+    writeFileSync(this.stateFile, JSON.stringify({ seen: [...this.seen].slice(-50_000), shared: [...this.shared].slice(-50_000), audited: [...this.audited].slice(-50_000) }))
   }
 
-  /** Team lessons for a project become notes (once each); returns how many were added. */
+  /** Approved team lessons for a project become notes (once each); returns how many were added. Suggested ones wait for a person. */
   async importLessons(team: string, lessons: LessonLike[]): Promise<number> {
     const v = this.vault()
     if (!v || v.check()) return 0
@@ -181,6 +184,21 @@ export class KnowledgeService {
     const v = this.vault()
     if (!v || v.check()) return []
     return v.notes().filter((n) => n.type === 'lesson' && n.project && n.status === 'active' && !n.source.startsWith('agentdeck-') && !!n.agent && !this.shared.has(n.id))
+  }
+
+  /**
+   * Project decisions: `type: decision` notes (an agent's knowledge_save, or yours) not yet written to the project's
+   * decision history. Each is recorded once, as it was when first seen; later edits to the note are not.
+   */
+  pendingDecisions(): Note[] {
+    const v = this.vault()
+    if (!v || v.check()) return []
+    return v.notes().filter((n) => n.type === 'decision' && n.project && n.status === 'active' && !this.audited.has(n.id))
+  }
+
+  markAudited(id: string): void {
+    this.audited.add(id)
+    this.persist()
   }
 
   /** Remember a note went to the team; `lessonId` is the team lesson it became, so it is not imported back as a second note. */

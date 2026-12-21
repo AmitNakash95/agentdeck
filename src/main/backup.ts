@@ -24,8 +24,9 @@ export function setSkillSource(fn: typeof skillSource): void {
 
 /** Every lesson of every team you are in, and your tools, newest file format. Teams that cannot be reached use their last copy. */
 export async function collect(teams: Teams): Promise<Backup> {
+  const list = teams.all()
   const all = await Promise.all(
-    teams.all().map(async (t) => ({
+    list.map(async (t) => ({
       id: t.id,
       name: t.name,
       ...(await t.snapshot().then(
@@ -35,7 +36,9 @@ export async function collect(teams: Teams): Promise<Backup> {
     }))
   )
   const skills = skillSource ? await skillSource().catch(() => []) : []
-  return { exportedAt: new Date().toISOString(), teams: all, ...(toolSource ? { tools: toolSource() } : {}), ...(skills.length ? { skills } : {}) }
+  // The decision history of every team, whole: it is append-only, so a backup is a faithful copy.
+  const decisions = (await Promise.all(list.map(async (t) => (await t.decisions('all').catch(() => [])).map((d) => ({ ...d, teamId: t.id }))))).flat()
+  return { exportedAt: new Date().toISOString(), teams: all, ...(toolSource ? { tools: toolSource() } : {}), ...(skills.length ? { skills } : {}), ...(decisions.length ? { decisions } : {}) }
 }
 
 export const count = (b: Backup) => b.teams.reduce((n, t) => n + t.lessons.length, 0)
@@ -123,6 +126,8 @@ export async function apply(
     }
     await team.restore(fresh, false)
     await team.restore(replace, true)
+    // The history of the lessons restored (and of the project) comes back with them; an entry already there is left alone.
+    await team.restoreDecisions((b.decisions ?? []).filter((d) => d.teamId === src.id))
     result.added += fresh.length
     result.replaced += replace.length
   }

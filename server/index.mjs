@@ -7,6 +7,7 @@ import pg from 'pg'
 import { mcp } from './mcp.mjs'
 import { normalizeRule, refusal, RepoRules, ruleSql } from './repos.mjs'
 import { ContextError, TEAM_SCOPE, contextInput, contextRow } from './context.mjs'
+import { decisionRow, norm, record, verdict } from './review.mjs'
 
 const { DATABASE_URL, TEAM_TOKEN, PORT = '8787' } = process.env
 if (!DATABASE_URL || !TEAM_TOKEN) {
@@ -40,6 +41,12 @@ const acceptedOnly = async (rows, keyOf, applies = () => true) => {
 const AGENTS = new Set(['claude', 'codex', 'gemini', 'shell', 'mcp'])
 const STATUSES = new Set(['running', 'waiting', 'exited'])
 const MAX_BODY = 1_000_000
+
+/** Who may approve and reject suggested lessons: 'admin' (the default) or 'members'. Set by the team's creator. */
+async function reviewBy() {
+  const { rows } = await pool.query("select value from team_settings where key = 'review_by'")
+  return rows[0]?.value === 'members' ? 'members' : 'admin'
+}
 
 function admin(who, what = 'manage members') {
   if (who.role !== 'admin') throw new HttpError(403, `only the team admin can ${what}`)
@@ -125,6 +132,7 @@ const time = (v, name) => {
   return v
 }
 
+// No status key for an approved lesson: the same shape as before suggestions existed.
 const learningRow = (r) => ({
   id: r.id,
   repo: r.repo,
@@ -132,8 +140,10 @@ const learningRow = (r) => ({
   author: r.author,
   session: r.session,
   agent: r.agent,
-  createdAt: r.created_at.toISOString()
+  createdAt: r.created_at.toISOString(),
+  ...(r.status ? { status: r.status } : {})
 })
+const DECISION_KINDS = new Set(['suggested', 'saved', 'approved', 'edited', 'rejected', 'removed', 'decision'])
 const presenceRow = (r) => ({
   id: r.id,
   repo: r.repo,
@@ -419,7 +429,17 @@ const routes = {
     return { ok: true }
   },
 
-  'GET /v1/whoami': async (_req, _url, who) => ({ ok: true, role: who.role, owner: !!who.owner, name: who.name, team: process.env.TEAM_NAME ?? 'AgentDeck team' }),
+  'GET /v1/whoami': async (_req, _url, who) => ({ ok: true, role: who.role, owner: !!who.owner, name: who.name, team: process.env.TEAM_NAME ?? 'AgentDeck team', review: true, reviewBy: await reviewBy() }),
+
+  // Who approves suggested lessons: the admins (default) or every member. Opening it up is the creator's call alone,
+  // like making someone an admin.
+  'POST /v1/settings/review': async (req, _url, who) => {
+    if (!who.owner) throw new HttpError(403, "only the team's creator can change who approves lessons")
+    const { reviewBy: value } = await body(req)
+    oneOf(value, new Set(['admin', 'members']), 'reviewBy')
+    await pool.query(`insert into team_settings (key, value) values ('review_by', $1) on conflict (key) do update set value = excluded.value`, [value])
+    return { ok: true, reviewBy: value }
+  },
 
   // Members: an admin invites people (each gets a personal token, shown once) and can revoke them.
   'POST /v1/members': async (req, _url, who) => {
@@ -460,6 +480,9 @@ const routes = {
   },
 
   'GET /v1/learnings': async (_req, url) => {
+    // review=1: suggested and rejected lessons too (the app's Review screen). Without it only approved lessons are sent, so an
+    // AgentDeck from before suggestions existed never puts a suggestion into a session.
+    const only = url.searchParams.get('review') === '1' ? '' : 'and status is null'
     // all=1: every lesson in the team, for backups.
     // Pages by id (after = the last id of the previous page) so a backup is complete however many lessons there are.
     if (url.searchParams.get('all') === '1') {
@@ -470,7 +493,7 @@ const routes = {
       const rules = await repoRules.list()
       const { exact, like } = ruleSql(rules)
       const { rows } = await pool.query(
-        `select * from learnings where id > $1::uuid ${rules.length ? 'and (repo = any($3) or repo like any($4))' : ''} order by id limit $2`,
+        `select * from learnings where id > $1::uuid ${only} ${rules.length ? 'and (repo = any($3) or repo like any($4))' : ''} order by id limit $2`,
         rules.length ? [after, LESSON_PAGE, exact, like] : [after, LESSON_PAGE]
       )
       return rows.map(learningRow)
@@ -478,7 +501,7 @@ const routes = {
     const repo = str(url.searchParams.get('repo'), 'repo')
     if (!(await repoRules.accepts(repo))) return []
     // The newest 2000 (oldest first), so a busy repository never loses its latest lessons.
-    const { rows } = await pool.query('select * from (select * from learnings where repo = $1 order by created_at desc limit 2000) recent order by created_at', [repo])
+    const { rows } = await pool.query(`select * from (select * from learnings where repo = $1 ${only} order by created_at desc limit 2000) recent order by created_at`, [repo])
     return rows.map(learningRow)
   },
 
@@ -490,20 +513,117 @@ const routes = {
     // A member's lessons carry their own name; only the admin restoring a backup keeps the names in it. No dates
     // in the future (they would outrank newer lessons).
     const author = who.role === 'admin' ? str(l.author, 'author', 200) : who.name
-    await pool.query(
-      `insert into learnings (id, repo, text, author, session, agent, created_at)
-       values ($1, $2, $3, $4, $5, $6, least($7::timestamptz, now()))
-       on conflict (id) do ${l.replace === true ? 'update set repo = excluded.repo, text = excluded.text, author = excluded.author, session = excluded.session, agent = excluded.agent, created_at = excluded.created_at' : 'nothing'}`,
-      [
-        uid(l.id),
-        str(l.repo, 'repo'),
-        str(l.text, 'text', 4000),
-        author,
-        str(l.session, 'session'),
-        oneOf(l.agent, AGENTS, 'agent'),
-        time(l.createdAt, 'createdAt')
-      ]
+    // Suggested: kept, but no session reads it until an admin approves. Only a restore may bring back a rejected one.
+    const status = l.status === undefined || l.status === null ? null : oneOf(l.status, new Set(l.replace === true ? ['suggested', 'rejected'] : ['suggested']), 'status')
+    const lesson = {
+      id: uid(l.id),
+      repo: str(l.repo, 'repo'),
+      text: str(l.text, 'text', 4000),
+      author,
+      session: str(l.session, 'session'),
+      agent: oneOf(l.agent, AGENTS, 'agent'),
+      createdAt: time(l.createdAt, 'createdAt')
+    }
+    // A suggestion sent again (an outbox retry) is stored already: nothing to check or add.
+    if (status === 'suggested' && l.replace !== true && !(await pool.query('select 1 from learnings where id = $1', [lesson.id])).rowCount) {
+      const v = await verdict(pool, lesson)
+      if (v !== 'ok') return { ok: true, skipped: v }
+    }
+    const { rowCount } = await pool.query(
+      `insert into learnings (id, repo, text, author, session, agent, created_at, status)
+       values ($1, $2, $3, $4, $5, $6, least($7::timestamptz, now()), $8)
+       on conflict (id) do ${l.replace === true ? 'update set repo = excluded.repo, text = excluded.text, author = excluded.author, session = excluded.session, agent = excluded.agent, created_at = excluded.created_at, status = excluded.status' : 'nothing'}`,
+      [lesson.id, lesson.repo, lesson.text, lesson.author, lesson.session, lesson.agent, lesson.createdAt, status]
     )
+    // The history: who saved or suggested it. Written here, from the token, so it cannot be made up by the sender.
+    if (rowCount && l.replace !== true)
+      await record(pool, { repo: lesson.repo, kind: status ? 'suggested' : 'saved', subject: lesson.id, text: lesson.text, actor: author, by: status ? 'agent' : 'person', agent: lesson.agent, session: lesson.session })
+    return { ok: true }
+  },
+
+  // An admin decides a suggested lesson: approve it (optionally with its text edited), or reject it. Rejecting an approved
+  // lesson removes it from every session. The text before an edit is kept in the history, which cannot be changed.
+  'POST /v1/learnings/decide': async (req, _url, who) => {
+    if (who.role !== 'admin' && (await reviewBy()) !== 'members') throw new HttpError(403, 'only the team admin can approve or reject suggested lessons')
+    const { id, action, text } = await body(req)
+    oneOf(action, new Set(['approve', 'reject']), 'action')
+    const edited = text === undefined || text === null ? null : str(text, 'text', 4000)
+    const db = await pool.connect()
+    try {
+      await db.query('begin')
+      const { rows } = await db.query('select * from learnings where id = $1 for update', [uid(id)])
+      const row = rows[0]
+      if (!row) throw new HttpError(404, 'no lesson with that id')
+      await acceptRepo(row.repo)
+      let kind = null
+      if (action === 'reject') {
+        if (row.status !== 'rejected') kind = row.status ? 'rejected' : 'removed'
+      } else if (edited !== null && norm(edited) !== norm(row.text)) kind = 'edited'
+      else if (row.status) kind = 'approved'
+      if (kind) {
+        await db.query('update learnings set status = $2, text = $3 where id = $1', [row.id, action === 'reject' ? 'rejected' : null, action === 'approve' && edited !== null ? edited : row.text])
+        await record(db, {
+          repo: row.repo,
+          kind,
+          subject: row.id,
+          text: action === 'approve' && edited !== null ? edited : row.text,
+          ...(kind === 'edited' ? { before: row.text } : {}),
+          actor: who.name,
+          by: 'person',
+          agent: row.agent,
+          session: row.session
+        })
+      }
+      await db.query('commit')
+      return { ok: true, kind }
+    } catch (e) {
+      await db.query('rollback').catch(() => {})
+      throw e
+    } finally {
+      db.release()
+    }
+  },
+
+  'GET /v1/decisions': async (_req, url) => {
+    const given = url.searchParams.get('since')
+    const since = given ? time(given, 'since') : '1970-01-01T00:00:00Z'
+    if (url.searchParams.get('all') === '1') {
+      const after = url.searchParams.get('after') ?? ''
+      const from = /^[0-9a-f-]{36}$/i.test(after) ? after : '00000000-0000-0000-0000-000000000000'
+      const rules = await repoRules.list()
+      const { exact, like } = ruleSql(rules)
+      const { rows } = await pool.query(
+        `select * from decisions where id > $1::uuid and created_at >= $2 ${rules.length ? 'and (repo = any($4) or repo like any($5))' : ''} order by id limit $3`,
+        rules.length ? [from, since, LESSON_PAGE, exact, like] : [from, since, LESSON_PAGE]
+      )
+      return rows.map(decisionRow)
+    }
+    const repo = str(url.searchParams.get('repo'), 'repo')
+    if (!(await repoRules.accepts(repo))) return []
+    const { rows } = await pool.query('select * from (select * from decisions where repo = $1 and created_at >= $2 order by created_at desc limit 2000) recent order by created_at', [repo, since])
+    return rows.map(decisionRow)
+  },
+
+  // Project decisions an agent or a person wrote down. Lesson entries are written by the server itself; only the admin
+  // restoring a backup may send those, with their names.
+  'POST /v1/decisions': async (req, _url, who) => {
+    const d = await body(req)
+    await acceptRepo(str(d.repo, 'repo'))
+    const kind = oneOf(d.kind, DECISION_KINDS, 'kind')
+    if (kind !== 'decision' && who.role !== 'admin') throw new HttpError(403, 'only the team admin can add this kind of entry')
+    await record(pool, {
+      id: uid(d.id),
+      repo: str(d.repo, 'repo'),
+      kind,
+      subject: str(d.subject, 'subject', 200),
+      text: typeof d.text === 'string' ? str(d.text, 'text', 4000) : '',
+      before: d.before === undefined ? undefined : str(d.before, 'before', 4000),
+      actor: who.role === 'admin' ? str(d.actor, 'actor', 200) : who.name,
+      by: oneOf(d.by, new Set(['person', 'agent']), 'by'),
+      agent: d.agent === undefined ? undefined : str(d.agent, 'agent', 40),
+      session: d.session === undefined ? undefined : str(d.session, 'session'),
+      at: time(d.at, 'at')
+    })
     return { ok: true }
   },
 

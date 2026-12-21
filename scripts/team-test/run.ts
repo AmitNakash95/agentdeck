@@ -6,7 +6,7 @@ import { createHmac } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { Session, TeamConfig } from '../../src/shared/types'
+import type { Learning, Session, TeamConfig } from '../../src/shared/types'
 import { normalizeRemote } from '../../src/main/git'
 import { Team } from '../../src/main/team'
 
@@ -134,6 +134,123 @@ if (process.env.SKIP_DOCKER) {
       check((await admin.learnings(repo)).find((l) => l.id === danas.id)?.text === 'Restored from a backup' && (await admin.canReplace()), 'backup: the admin can')
       await dana.restore([{ ...danas, text: 'ignored' }], false)
       check((await admin.learnings(repo)).find((l) => l.id === danas.id)?.text === 'Restored from a backup', 'backup: adding never overwrites')
+
+      // Suggested lessons: an agent's lesson is kept but not read until an admin approves it; the history cannot be changed.
+      {
+        const danaS = dana.serverBackend()!
+        const adminS = admin.serverBackend()!
+        const proj = `github.com/acme/review-${Date.now()}`
+        const as = (token: string, path: string, init: RequestInit = {}) => fetch(`${server}${path}`, { ...init, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' } })
+        const OWNER = 'test-team-token-0123456789'
+        const input = (text: string, session = 'Fix login') => ({ repo: proj, text, session, agent: 'claude' as const })
+        const first = await dana.suggestLesson(input('Use the staging key for tests'))
+        const sid = 'learning' in first ? first.learning.id : ''
+        check('learning' in first, 'review: a member’s agent suggests a lesson')
+        const seen = await admin.learnings(proj)
+        check(seen.find((l) => l.id === sid)?.status === 'suggested', 'review: the app sees it as suggested')
+        check(!Team.render(proj, seen).includes('staging key'), 'review: and LEARNINGS.md leaves it out')
+        // An AgentDeck from before suggestions asks without review=1 and never sees it.
+        const old = (await (await as(OWNER, `/v1/learnings?repo=${encodeURIComponent(proj)}`)).json()) as { id: string }[]
+        const oldAll = (await (await as(OWNER, '/v1/learnings?all=1')).json()) as { id: string }[]
+        check(!old.some((l) => l.id === sid) && !oldAll.some((l) => l.id === sid), 'review: an older app never receives a suggestion')
+        check((await danaS.whoami()).review === true, 'review: the server says it holds suggestions back')
+        // Who may decide.
+        const denied = await dana.decide(proj, sid, 'approve').then(() => '', (e: Error) => e.message)
+        check(/403|admin/.test(denied) && !(await dana.canReview()) && (await admin.canReview()), 'review: a member cannot approve (not even their own agent’s lesson); the admin can')
+        const deniedReject = await danaS.decideLearning(sid, 'reject').then(() => '', (e: Error) => e.message)
+        check(/403|admin/.test(deniedReject), 'review: nor reject')
+        check((await admin.learnings(proj)).find((l) => l.id === sid)?.status === 'suggested', 'review: a refused decision changes nothing')
+        // Same text again, and the limit.
+        check((await dana.suggestLesson(input('  use the STAGING key for tests '))).hasOwnProperty('skipped'), 'review: the same text twice is kept once')
+        const sess = Array.from({ length: 6 }, (_, i) => input(`Limit lesson ${i}`, 'Limit session'))
+        const outcomes = []
+        for (const l of sess) outcomes.push(await dana.suggestLesson(l))
+        check(outcomes.slice(0, 5).every((o) => 'learning' in o) && JSON.stringify(outcomes[5]) === '{"skipped":"limit"}', 'review: the sixth suggestion of one agent session is declined')
+        // Approve, edit, reject, remove.
+        await admin.decide(proj, sid, 'approve')
+        check(!(await admin.learnings(proj)).find((l) => l.id === sid)?.status && ((await (await as(OWNER, `/v1/learnings?repo=${encodeURIComponent(proj)}`)).json()) as { id: string }[]).some((l) => l.id === sid), 'review: approved, it reaches every session and older apps too')
+        const second = (await dana.suggestLesson(input('Agent wrote this'))) as { learning: { id: string } }
+        await admin.decide(proj, second.learning.id, 'approve', 'A person fixed this')
+        const third = (await dana.suggestLesson(input('Bad advice from an agent'))) as { learning: { id: string } }
+        await admin.decide(proj, third.learning.id, 'reject')
+        await admin.decide(proj, sid, 'reject') // removing an approved lesson
+        const after = await admin.learnings(proj)
+        check(after.find((l) => l.id === second.learning.id)?.text === 'A person fixed this', 'review: edit then approve keeps the edited text')
+        check(after.find((l) => l.id === third.learning.id)?.status === 'rejected' && after.find((l) => l.id === sid)?.status === 'rejected', 'review: reject keeps the text; removing an approved lesson takes it out of sessions')
+        check(!Team.render(proj, after).includes('staging key') && Team.render(proj, after).includes('A person fixed this'), 'review: LEARNINGS.md has only what is approved')
+        check(JSON.stringify(await dana.suggestLesson(input('Bad advice from an agent'))) === '{"skipped":"rejected"}', 'review: rejected text is not suggested again')
+        // The history.
+        const log = await admin.decisions(proj)
+        const kinds = (id: string) => log.filter((d) => d.subject === id).map((d) => `${d.kind}:${d.actor}:${d.by}`)
+        check(kinds(sid).join() === 'suggested:Dana:agent,approved:admin:person,removed:admin:person', `review: the history says who suggested, approved and removed (${kinds(sid).join()})`)
+        const edit = log.find((d) => d.subject === second.learning.id && d.kind === 'edited')
+        check(edit?.before === 'Agent wrote this' && edit.text === 'A person fixed this' && edit.agent === 'claude', 'review: an edit keeps the text before and after')
+        check((await dana.decisions(proj)).length === log.length, 'review: every member reads the same history')
+        // Never editable.
+        let refusedSql = ''
+        try {
+          compose('exec', '-T', 'db', 'psql', '-U', 'agentdeck', '-d', 'agentdeck', '-c', "update decisions set text = 'forged'")
+        } catch (e) {
+          refusedSql = String((e as { stderr?: Buffer }).stderr ?? e)
+        }
+        check(/append-only/.test(refusedSql), 'review: the database refuses to change the history')
+        refusedSql = ''
+        try {
+          compose('exec', '-T', 'db', 'psql', '-U', 'agentdeck', '-d', 'agentdeck', '-c', 'delete from decisions')
+        } catch (e) {
+          refusedSql = String((e as { stderr?: Buffer }).stderr ?? e)
+        }
+        check(/append-only/.test(refusedSql), 'review: nor delete from it')
+        check((await danaS.whoami()).reviewBy === 'admin', 'review: by default only admins and the creator approve')
+        check((await as(OWNER, '/v1/settings/review', { method: 'POST', body: JSON.stringify({ reviewBy: 'everyone' }) })).status === 400, 'review: an unknown choice is 400')
+        // The creator opens approving to every member: they can decide (under their own name), and it can be closed again.
+        await adminS.setReviewBy('members')
+        check((await dana.info())?.reviewBy === 'members' && (await dana.canReview()), 'review: when the creator allows it, a member may approve')
+        const open1 = (await dana.suggestLesson(input('Member approves this'))) as { learning: { id: string } }
+        await dana.decide(proj, open1.learning.id, 'approve')
+        check((await admin.decisions(proj)).some((d) => d.subject === open1.learning.id && d.kind === 'approved' && d.actor === 'Dana' && d.by === 'person'), 'review: the history names the member who approved')
+        check(/403|creator/.test(await danaS.setReviewBy('admin').then(() => '', (e: Error) => e.message)), 'review: a member still cannot change the setting')
+        await adminS.setReviewBy('admin')
+        const closed = (await dana.suggestLesson(input('Member cannot approve this'))) as { learning: { id: string } }
+        check(/403|admin/.test(await dana.decide(proj, closed.learning.id, 'approve').then(() => '', (e: Error) => e.message)) && !(await dana.canReview()), 'review: closed again, a member cannot')
+        // Project decisions: a member records one under their own name; only the admin may send lesson entries (a restore).
+        const note = { id: crypto.randomUUID(), repo: proj, kind: 'decision' as const, subject: 'note-1', text: 'We chose Postgres', actor: 'Forged Name', by: 'agent' as const, agent: 'claude', at: new Date().toISOString() }
+        await dana.record(note)
+        await dana.record(note)
+        const stored = (await admin.decisions(proj)).filter((d) => d.id === note.id)
+        check(stored.length === 1 && stored[0].actor === 'Dana', 'review: a decision is recorded once, under the signed-in member’s own name')
+        const lessonEntry = { ...note, id: crypto.randomUUID(), kind: 'approved' as const }
+        check(/403|admin/.test(await danaS.addDecision(lessonEntry).then(() => '', (e: Error) => e.message)), 'review: a member cannot write a lesson entry')
+        await adminS.addDecision({ ...lessonEntry, actor: 'Restored Person' })
+        check((await admin.decisions(proj)).some((d) => d.id === lessonEntry.id && d.actor === 'Restored Person'), 'review: the admin can restore one, keeping its names')
+        check((await admin.decisions('all')).some((d) => d.id === lessonEntry.id), 'review: the whole team’s history lists, for backups')
+        check((await admin.decisions('all', new Date(Date.now() + 60_000).toISOString())).length === 0, 'review: and lists from a time on')
+        // Bad input.
+        const bad = async (path: string, body: unknown, token = OWNER) => (await as(token, path, { method: 'POST', body: JSON.stringify(body) })).status
+        const full = (patch: object) => ({ id: crypto.randomUUID(), ...input('x'), author: 'a', createdAt: new Date().toISOString(), ...patch })
+        check((await bad('/v1/learnings', full({ status: 'approved' }))) === 400, 'review: a status other than suggested is refused')
+        check((await bad('/v1/learnings', full({ status: 'rejected' }))) === 400, 'review: a rejected lesson cannot be created from nothing')
+        check((await bad('/v1/learnings/decide', { id: 'nope', action: 'approve' })) === 400, 'review: a decision on an id that is not a uuid is 400, not 500')
+        check((await bad('/v1/learnings/decide', { id: crypto.randomUUID(), action: 'approve' })) === 404, 'review: an unknown lesson is 404')
+        check((await bad('/v1/learnings/decide', { id: sid, action: 'delete' })) === 400, 'review: an unknown action is 400')
+        check((await bad('/v1/learnings/decide', { id: sid, action: 'approve', text: 'x'.repeat(4001) })) === 400, 'review: a huge edit is 400')
+        check((await bad('/v1/decisions', { ...note, id: 'nope' })) === 400 && (await bad('/v1/decisions', { ...note, id: crypto.randomUUID(), kind: 'wrong' })) === 400, 'review: a history entry with a bad id or kind is 400')
+        check((await bad('/v1/decisions', { ...note, id: crypto.randomUUID(), by: 'robot' })) === 400, 'review: and with a bad actor type')
+        check((await (await as(OWNER, '/v1/decisions?repo=')).status) === 400 && (await as(OWNER, '/v1/decisions?all=1&since=yesterday')).status === 400, 'review: listing needs a project, and a real date')
+        check((await as('wrong-token-0123456789', '/v1/decisions?all=1')).status === 401, 'review: the history needs a token')
+        // Approving an approved lesson changes nothing and writes nothing.
+        const n = (await admin.decisions(proj)).length
+        await admin.decide(proj, second.learning.id, 'approve')
+        check((await admin.decisions(proj)).length === n, 'review: approving what is approved again writes nothing')
+        // A suggestion sent again (an outbox retry) is stored once and counted once.
+        const resend = (await dana.suggestLesson(input('Retry me', 'Retry session'))) as { learning: Learning }
+        await danaS.addLearning(resend.learning)
+        check((await admin.decisions(proj)).filter((d) => d.subject === resend.learning.id).length === 1 && (await admin.learnings(proj)).filter((l) => l.id === resend.learning.id).length === 1, 'review: a suggestion sent twice is stored once')
+        // A backup keeps the status.
+        const { writeBackup, readBackup } = await import('../../src/shared/lessons')
+        const back = readBackup(writeBackup({ exportedAt: new Date().toISOString(), teams: [{ id: 't', name: 'T', lessons: await admin.allLearnings() }], decisions: (await admin.decisions('all')).map((d) => ({ ...d, teamId: 't' })) }))
+        check(back.teams[0].lessons.some((l) => l.status === 'rejected') && back.teams[0].lessons.some((l) => l.status === 'suggested') && (back.decisions?.length ?? 0) > 5, 'review: a backup keeps every status and the whole history')
+      }
 
       // Skills: a member's share waits for the admin; approving replaces the old version; members cannot approve.
       {
@@ -447,8 +564,19 @@ if (process.env.SKIP_DOCKER) {
       await desk.publish([])
 
       // Lessons both ways.
-      await call('save_lesson', { repo: repoUrl, text: 'Seed data lives in db/seed.sql', task: 'CI fix' })
-      check((await admin.learnings(key)).some((l) => l.text.includes('db/seed.sql') && l.author === 'Cloud agent'), 'mcp: a remote lesson reaches the app')
+      const saved = await call('save_lesson', { repo: repoUrl, text: 'Seed data lives in db/seed.sql', task: 'CI fix' })
+      const suggestion = (await admin.learnings(key)).find((l) => l.text.includes('db/seed.sql') && l.author === 'Cloud agent')
+      check(suggestion?.status === 'suggested' && suggestion.agent === ('mcp' as never) && /suggestion/.test(saved.content[0].text), 'mcp: a remote agent’s lesson reaches the app as a suggestion')
+      check(!(await call('team_lessons', { repo: key })).content[0].text.includes('db/seed.sql'), 'mcp: and no agent reads it until a person approves it')
+      check(((await call('list_projects')).structuredContent.projects.find((p: { repo: string }) => p.repo === key)?.lessons ?? 0) === 0, 'mcp: it is not counted as a lesson of the project yet')
+      const again = await call('save_lesson', { repo: repoUrl, text: '  seed DATA lives in db/seed.sql ', task: 'CI fix' })
+      check(/already saved/.test(again.content[0].text), 'mcp: the same suggestion twice is kept once')
+      let limited = ''
+      for (let i = 0; i < 6; i++) limited = (await call('save_lesson', { repo: repoUrl, text: `Unique suggestion number ${i}`, task: 'CI fix' })).content[0].text
+      check(/limit of suggestions/.test(limited), 'mcp: an agent session is held to 5 suggestions')
+      await admin.decide(key, suggestion!.id, 'approve')
+      check((await call('team_lessons', { repo: key })).content[0].text.includes('db/seed.sql'), 'mcp: once approved, agents read it')
+      await admin.decide(key, suggestion!.id, 'reject')
       await admin.addLearning({ repo: key, text: 'Run make db-up before tests', session: 's', agent: 'claude' })
       check((await call('team_lessons', { repo: `https://github.com/acme/${key.split('/').pop()}` })).content[0].text.includes('make db-up'), "mcp: the agent reads the app's lessons (any remote URL form)")
 
@@ -511,6 +639,35 @@ if (process.env.SKIP_DOCKER) {
         { backend: 'cloud', user: '', url: 'http://127.0.0.1:18789', token: jwt('test-jwt-secret-at-least-32-characters-long') },
         { backend: 'cloud', user: '', url: 'http://127.0.0.1:18789', token: jwt('not-the-project-secret-at-least-32-chars') }
       )
+
+      // Supabase: suggestions, approving through the update policy, and a history that can only be added to.
+      {
+        const cfg = { backend: 'cloud' as const, user: 'Amit', url: 'http://127.0.0.1:18789', token: jwt('test-jwt-secret-at-least-32-characters-long') }
+        const a = machine('cloud-review', cfg)
+        const proj = `github.com/acme/cloud-review-${Date.now()}`
+        const input = (text: string, session = 'Fix login') => ({ repo: proj, text, session, agent: 'claude' as const })
+        const r = await a.suggestLesson(input('Use the staging key'))
+        const id = 'learning' in r ? r.learning.id : ''
+        check((await a.learnings(proj)).find((l) => l.id === id)?.status === 'suggested' && !Team.render(proj, await a.learnings(proj)).includes('staging key'), 'cloud review: a suggestion is stored as suggested and left out of LEARNINGS.md')
+        check(await a.canReview(), 'cloud review: anyone with the project key may review (Supabase has no admin)')
+        await a.decide(proj, id, 'approve', 'Use the staging key, never production')
+        const approved = (await a.learnings(proj)).find((l) => l.id === id)
+        check(!approved?.status && approved?.text === 'Use the staging key, never production' && Team.render(proj, await a.learnings(proj)).includes('never production'), 'cloud review: approving with an edit changes the lesson and starts it reaching sessions')
+        const rej = (await a.suggestLesson(input('Bad advice'))) as { learning: { id: string } }
+        await a.decide(proj, rej.learning.id, 'reject')
+        check(JSON.stringify(await a.suggestLesson(input('Bad advice'))) === '{"skipped":"rejected"}', 'cloud review: rejected text is not suggested again')
+        const six = []
+        for (let i = 0; i < 6; i++) six.push(await a.suggestLesson(input(`Cloud limit ${i}`, 'Limit session')))
+        check(six.slice(0, 5).every((o) => 'learning' in o) && JSON.stringify(six[5]) === '{"skipped":"limit"}', 'cloud review: the sixth suggestion of an agent session is declined')
+        const log = await a.decisions(proj)
+        check(log.filter((d) => d.subject === id).map((d) => d.kind).join() === 'suggested,edited' && log.find((d) => d.kind === 'edited')?.before === 'Use the staging key', 'cloud review: the history keeps who did what, and the text before an edit')
+        const hdr = { apikey: cfg.token, authorization: `Bearer ${cfg.token}`, 'content-type': 'application/json', prefer: 'return=representation' }
+        const patch = await fetch(`${cfg.url}/rest/v1/decisions?id=eq.${log[0].id}`, { method: 'PATCH', headers: hdr, body: JSON.stringify({ text: 'forged' }) })
+        const del = await fetch(`${cfg.url}/rest/v1/decisions?id=eq.${log[0].id}`, { method: 'DELETE', headers: hdr })
+        const changed = async (res: Response) => (res.ok ? ((await res.json()) as unknown[]).length > 0 : false)
+        check(!(await changed(patch)) && !(await changed(del)) && (await a.decisions(proj)).find((d) => d.id === log[0].id)?.text === log[0].text, 'cloud review: Supabase refuses to change or delete a history entry')
+        check(!(await changed(await fetch(`${cfg.url}/rest/v1/learnings?id=eq.${id}`, { method: 'DELETE', headers: hdr }))) && (await a.learnings(proj)).some((l) => l.id === id), 'cloud review: and to delete a lesson')
+      }
 
       // Several teams on one machine: a team server and a Supabase project, sharing one repo.
       {

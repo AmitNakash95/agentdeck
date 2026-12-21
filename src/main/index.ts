@@ -579,6 +579,10 @@ async function teamsChanged() {
   return teams.view()
 }
 ipcMain.handle('sessions:insights', () => sessions.insights())
+ipcMain.handle('review:count', () => sessions.reviewCount())
+ipcMain.handle('review:by', (_e, id: string, who: 'admin' | 'members') => teams.get(id).setReviewBy(who === 'members' ? 'members' : 'admin'))
+ipcMain.handle('review:list', () => sessions.review())
+ipcMain.handle('review:decide', (_e, teamId: string, repo: string, id: string, action: 'approve' | 'reject', text?: string) => sessions.decide(teamId, repo, id, action, text))
 ipcMain.handle('tools:list', () => finder.view())
 ipcMain.handle('tools:scan', () => finder.scan())
 ipcMain.handle('tools:accept', (_e, id: string, draft: ToolDraft) => finder.accept(String(id), draft))

@@ -1,4 +1,4 @@
-import type { Learning, Presence } from '../../shared/types'
+import type { Decision, Learning, Presence } from '../../shared/types'
 import { http, type TeamBackend } from './backend'
 
 /**
@@ -50,6 +50,30 @@ export class CloudBackend implements TeamBackend {
     await this.call('learnings?on_conflict=id', 'POST', toDbLearning(l), replace ? 'resolution=merge-duplicates' : 'resolution=ignore-duplicates')
   }
 
+  async decideLearning(id: string, action: 'approve' | 'reject', text?: string): Promise<void> {
+    // The row comes back so a refused change (no update policy yet: see the upgrade SQL in supabase/schema.sql) is not silent.
+    const patch = action === 'approve' ? { status: null, ...(text !== undefined ? { text } : {}) } : { status: 'rejected' }
+    const done = await this.call<unknown[]>(`learnings?id=eq.${encodeURIComponent(id)}`, 'PATCH', patch, 'return=representation')
+    if (!done?.length) throw new Error('Supabase did not change the lesson: run the upgrade SQL from supabase/schema.sql (the "suggested lessons" block) once')
+  }
+
+  async listDecisions(repo: string, since?: string): Promise<Decision[]> {
+    const filter = (repo === 'all' ? '' : `repo=eq.${encodeURIComponent(repo)}&`) + (since ? `created_at=gte.${encodeURIComponent(since)}&` : '')
+    const rows: DbDecision[] = []
+    for (let after = ''; ; ) {
+      const page = await this.call<DbDecision[]>(`decisions?${filter}${after ? `id=gt.${encodeURIComponent(after)}&` : ''}order=id.asc&limit=1000`)
+      if (!page.length) break
+      rows.push(...page)
+      after = page[page.length - 1].id
+    }
+    return rows.map(fromDbDecision).sort((a, b) => a.at.localeCompare(b.at))
+  }
+
+  async addDecision(d: Decision): Promise<void> {
+    // Insert only: the policies in supabase/schema.sql give no way to change or delete an entry.
+    await this.call('decisions?on_conflict=id', 'POST', toDbDecision(d), 'resolution=ignore-duplicates')
+  }
+
   async upsertPresence(rows: Presence[]): Promise<void> {
     if (rows.length) await this.call('presence?on_conflict=id', 'POST', rows.map(toDbPresence), 'resolution=merge-duplicates')
   }
@@ -76,6 +100,8 @@ interface DbLearning {
   session: string
   agent: Learning['agent']
   created_at: string
+  /** null or absent: approved. */
+  status?: Learning['status'] | null
 }
 const toDbLearning = (l: Learning): DbLearning => ({
   id: l.id,
@@ -84,9 +110,51 @@ const toDbLearning = (l: Learning): DbLearning => ({
   author: l.author,
   session: l.session,
   agent: l.agent,
-  created_at: l.createdAt
+  created_at: l.createdAt,
+  // Only when there is one: a Supabase project without the upgrade (no status column) keeps accepting approved lessons.
+  ...(l.status ? { status: l.status } : {})
 })
-const fromDbLearning = (r: DbLearning): Learning => ({ ...r, createdAt: r.created_at })
+const fromDbLearning = ({ status, ...r }: DbLearning): Learning => ({ ...r, createdAt: r.created_at, ...(status ? { status } : {}) })
+
+interface DbDecision {
+  id: string
+  repo: string
+  kind: Decision['kind']
+  subject: string
+  text: string
+  before_text: string | null
+  actor: string
+  actor_type: Decision['by']
+  agent: string | null
+  session: string | null
+  created_at: string
+}
+const toDbDecision = (d: Decision): DbDecision => ({
+  id: d.id,
+  repo: d.repo,
+  kind: d.kind,
+  subject: d.subject,
+  text: d.text,
+  before_text: d.before ?? null,
+  actor: d.actor,
+  actor_type: d.by,
+  agent: d.agent ?? null,
+  session: d.session ?? null,
+  created_at: d.at
+})
+const fromDbDecision = (r: DbDecision): Decision => ({
+  id: r.id,
+  repo: r.repo,
+  kind: r.kind,
+  subject: r.subject,
+  text: r.text,
+  ...(r.before_text ? { before: r.before_text } : {}),
+  actor: r.actor,
+  by: r.actor_type,
+  ...(r.agent ? { agent: r.agent } : {}),
+  ...(r.session ? { session: r.session } : {}),
+  at: r.created_at
+})
 
 interface DbPresence extends Omit<Presence, 'updatedAt' | 'user'> {
   user_name: string

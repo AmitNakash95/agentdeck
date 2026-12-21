@@ -100,7 +100,10 @@ describe('a team with a lock', () => {
       upsertPresence: async (rows) => void sent.push(rows),
       removePresence: async () => undefined,
       listPresence: async () => [],
-      listRepoRules: async () => rules
+      listRepoRules: async () => rules,
+      decideLearning: async () => undefined,
+      listDecisions: async () => [],
+      addDecision: async () => undefined
     }
     t.backend = backend
     return { t, sent, lessons }

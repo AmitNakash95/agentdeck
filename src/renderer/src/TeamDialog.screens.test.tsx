@@ -344,3 +344,34 @@ describe('Team dialog: small paths', () => {
     expect(screen.getByText('Dana', { selector: 'span' })).toBeTruthy()
   })
 })
+
+describe('Team screen: who approves suggested lessons', () => {
+  const open2 = (info: Record<string, unknown>, api: Record<string, unknown> = {}) =>
+    open({ teamInfo: vi.fn(() => Promise.resolve({ ok: true, name: 'Amit', team: 'Acme', ...info })), members: vi.fn(() => Promise.resolve([])), repoRules: vi.fn(() => Promise.resolve([])), mcpEndpoint: vi.fn(() => Promise.resolve(null)), ...api }, { name: 'team', id: 't1' })
+
+  it('the creator chooses between admins only (the default) and every member', async () => {
+    const setReviewBy = vi.fn(() => Promise.resolve())
+    open2({ role: 'admin', owner: true }, { setReviewBy })
+    const select = (await screen.findByLabelText('Who approves suggested lessons')) as HTMLSelectElement
+    expect(select.value).toBe('admin')
+    expect(screen.getByText(/Only the admins and the creator can approve/)).toBeTruthy()
+    await userEvent.selectOptions(select, 'members')
+    expect(setReviewBy).toHaveBeenCalledWith('t1', 'members')
+    expect(await screen.findByText(/Every member of this team can approve/)).toBeTruthy()
+  })
+
+  it('shows why it could not be changed, and keeps the old choice', async () => {
+    open2({ role: 'admin', owner: true, reviewBy: 'members' }, { setReviewBy: vi.fn(() => Promise.reject(new Error('403: only the team’s creator can change who approves lessons'))) })
+    const select = (await screen.findByLabelText('Who approves suggested lessons')) as HTMLSelectElement
+    expect(select.value).toBe('members')
+    await userEvent.selectOptions(select, 'admin')
+    expect(await screen.findByText(/only the team’s creator can change/)).toBeTruthy()
+    expect(screen.getByText(/Every member of this team can approve/)).toBeTruthy()
+  })
+
+  it('an admin or a member sees the rule but cannot change it', async () => {
+    open2({ role: 'admin', owner: false })
+    expect(await screen.findByText('Only the team’s creator can change this.')).toBeTruthy()
+    expect(screen.queryByLabelText('Who approves suggested lessons')).toBeNull()
+  })
+})
