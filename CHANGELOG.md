@@ -32,6 +32,11 @@ First public release.
 - Agent dropdown with a default agent and a model per session; Ollama runs local models through Claude Code.
 - Safe handoff: the agent is asked to stop and exits by itself before the fresh conversation starts (or stop it right away).
 - Team tools: share with a team, admin approval, per-member Trust pinned to sha256, retire everywhere.
+- Token savers (opt-in): small read-only scripts for shorter agent answers, switched on per project or, by a team admin, for a
+  whole team: `ad-pr` (a pull request's state, failing checks and unresolved comments through `gh`), `ad-map` and `ad-show`
+  (a compact repository map; a function or line range instead of a whole file), `ad-linear` (an issue or your open ones).
+  Off by default, delivered to `.agentdeck/bin` and `TOOLS.md` like team tools; no telemetry, no new network calls. Team
+  servers get `GET`/`POST /v1/savers` (ids only; the server adds its table when it starts, so update the team server to get them).
 - Update notices from GitHub releases: AgentDeck says when a new version is out and updates when you click (or by
   itself, if you allow it in Settings). Checksum-verified, never a downgrade.
 - Team activity feed in the Overview.

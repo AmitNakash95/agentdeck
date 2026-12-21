@@ -3,6 +3,7 @@ import { Icon, type IconName } from './Icon'
 import { TeamSkills } from './Skills'
 import { InitialContextPanel } from './InitialContext'
 import { TeamTools } from './TeamTools'
+import { Savers } from './Savers'
 import { AGENTS, type ToolDraft, type ToolsView, type ToolSuggestion } from '../../shared/types'
 
 /** `code` spans in suggestion text. */
@@ -48,7 +49,7 @@ const ago = (t?: number) => {
 export function ToolsPanel() {
   const [view, setView] = useState<ToolsView | null>(null)
   const [busy, setBusy] = useState(false)
-  const [sub, setSub] = useState<'ideas' | 'team' | 'skills' | 'context'>('ideas')
+  const [sub, setSub] = useState<'ideas' | 'team' | 'savers' | 'skills' | 'context'>('ideas')
   const [error, setError] = useState('')
   useEffect(() => {
     void window.api.tools().then((v) => (v.scannedAt ? setView(v) : scan()))
@@ -104,6 +105,7 @@ export function ToolsPanel() {
           [
             ['ideas', 'Ideas'],
             ['team', 'Team tools'],
+            ['savers', 'Token savers'],
             ['skills', 'Skills'],
             ['context', 'Initial context']
           ] as const
@@ -166,6 +168,7 @@ export function ToolsPanel() {
         </>
       )}
       {sub === 'team' && <TeamTools mine={view?.accepted ?? []} version={view?.accepted.length ?? 0} />}
+      {sub === 'savers' && <Savers />}
       {sub === 'skills' && <TeamSkills />}
       {sub === 'context' && <InitialContextPanel />}
       {sub === 'ideas' && <p className="muted tools-foot">A tool you accept is on for your sessions only, until you share it with a team.</p>}

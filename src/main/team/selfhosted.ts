@@ -108,6 +108,16 @@ export class SelfHostedBackend implements TeamBackend {
     await this.call('/v1/context/remove', 'POST', { id })
   }
 
+  /** The token savers (built into the app) this team's admin switched on for everyone. */
+  async listSavers(): Promise<string[]> {
+    return (await this.call<{ savers: string[] }>('/v1/savers')).savers
+  }
+
+  /** Admin only: switches one saver on or off for the whole team. */
+  async setSaver(id: string, on: boolean): Promise<string[]> {
+    return (await this.call<{ savers: string[] }>('/v1/savers', 'POST', { id, on })).savers
+  }
+
   async listRepoRules(): Promise<string[]> {
     return (await this.call<{ rules: string[] }>('/v1/repos')).rules
   }

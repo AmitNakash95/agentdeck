@@ -1,10 +1,12 @@
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { createHash, randomBytes } from 'node:crypto'
-import { usesClaude, type Session, type SharedTool, type TeamTool, type TeamToolsView, type ToolDraft, type ToolImportChoice, type ToolImportReview, type ToolsView, type ToolSuggestion } from '../../shared/types'
+import { randomBytes } from 'node:crypto'
+import { usesClaude, type SaversView, type Session, type SharedTool, type TeamTool, type TeamToolsView, type ToolDraft, type ToolImportChoice, type ToolImportReview, type ToolsView, type ToolSuggestion } from '../../shared/types'
 import { TOOL_NAME } from '../../shared/lessons'
 import { CONTEXT, HOME, contextSlug } from '../store'
+import { SAVER_COMMANDS, SAVER_IDS, SAVERS, saverInfo, saversMarkdown, saversOf, type Saver } from '../savers'
 import { detect, type SessionLog } from './detect'
+import { sha256 } from './hash'
 import { claudeFiles, codexFiles, readSteps } from './reader'
 
 /** Suggestions shown per project at a time: few and specific, like notifications. */
@@ -28,9 +30,24 @@ interface State {
   known: Record<string, Known>
   /** Team commands you trusted: tool id → the sha256 of the exact content you read. */
   trusted?: Record<string, string>
+  /** Token savers: yours per project, the ids each team admin switched on (last seen), and the ones you turned off here. */
+  savers?: { projects: Record<string, { name: string; ids: string[] }>; teams: Record<string, string[]>; optOut: string[] }
 }
 
-export const sha256 = (text: string) => createHash('sha256').update(text).digest('hex')
+/** Saver switches as saved on disk, with anything damaged dropped: only known shapes and ids of the right type survive. */
+function cleanSavers(raw: unknown): NonNullable<State['savers']> {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const ids = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
+  const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
+  const projects: Record<string, { name: string; ids: string[] }> = {}
+  for (const [key, p] of Object.entries(obj(r.projects))) {
+    const o = obj(p)
+    if (ids(o.ids).length) projects[key] = { name: typeof o.name === 'string' ? o.name : key.split('/').pop() || key, ids: ids(o.ids) }
+  }
+  return { projects, teams: Object.fromEntries(Object.entries(obj(r.teams)).map(([k, v]) => [k, ids(v)])), optOut: ids(r.optOut) }
+}
+
+export { sha256 }
 
 export const CONDENSE = `#!/bin/sh
 # Runs a command and prints what matters: errors and failures, then the last lines. The full output is saved
@@ -72,9 +89,16 @@ export class ToolFinder {
   private load(): State {
     try {
       const s = JSON.parse(readFileSync(this.file, 'utf8')) as Partial<State>
-      return { accepted: s.accepted ?? [], dismissed: s.dismissed ?? [], seen: s.seen ?? [], known: s.known ?? {}, trusted: s.trusted ?? {} }
+      return {
+        accepted: s.accepted ?? [],
+        dismissed: s.dismissed ?? [],
+        seen: s.seen ?? [],
+        known: s.known ?? {},
+        trusted: s.trusted ?? {},
+        savers: cleanSavers(s.savers)
+      }
     } catch {
-      return { accepted: [], dismissed: [], seen: [], known: {}, trusted: {} }
+      return { accepted: [], dismissed: [], seen: [], known: {}, trusted: {}, savers: cleanSavers(null) }
     }
   }
 
@@ -139,7 +163,7 @@ export class ToolFinder {
     const name = String(edited?.name ?? '').trim()
     const content = String(edited?.content ?? '')
     if (!NAME.test(name)) throw new Error('Use a name of lowercase letters, digits and dashes (up to 40).')
-    if (name === 'condense') throw new Error('"condense" is taken by AgentDeck. Pick another name.')
+    if (name === 'condense' || SAVER_COMMANDS.has(name)) throw new Error(`"${name}" is taken by AgentDeck. Pick another name.`)
     if (!content.trim() || content.length > 20_000) throw new Error('The tool is empty or too long.')
     if (s.draft.type === 'command' && this.state.accepted.some((t) => t.repoKey === s.repoKey && t.type === 'command' && t.name === name))
       throw new Error(`There is already a command called ${name} on this project.`)
@@ -237,11 +261,13 @@ export class ToolFinder {
       if (!existsSync(dir)) continue
       // Your own tools, then the team's (yours win on a name clash).
       const names = new Set(own.map((t) => `${t.type}:${t.name}`))
-      const tools = [...own, ...this.teamToolsFor(team, repoKey).filter((t) => !names.has(`${t.type}:${t.name}`))]
+      // AgentDeck's own commands (condense, the token savers) are not replaced by a tool of the same name.
+      const tools = [...own, ...this.teamToolsFor(team, repoKey).filter((t) => !names.has(`${t.type}:${t.name}`))].filter((t) => t.type !== 'command' || !SAVER_COMMANDS.has(t.name) && t.name !== 'condense')
+      const savers = this.saversFor(team, repoKey)
       const bin = join(dir, 'bin')
       rmSync(bin, { recursive: true, force: true })
       rmSync(join(dir, 'TOOLS.md'), { force: true })
-      if (!tools.length) continue
+      if (!tools.length && !savers.length) continue
       mkdirSync(bin, { recursive: true })
       const write = (name: string, body: string) => {
         const f = join(bin, name)
@@ -252,7 +278,8 @@ export class ToolFinder {
       for (const t of commands) write(t.name, t.content)
       const notes = tools.filter((t) => t.type === 'note')
       if (notes.some((t) => t.pattern === 'heavy')) write('condense', CONDENSE)
-      writeFileSync(join(dir, 'TOOLS.md'), toolsMarkdown(commands, notes))
+      for (const s of savers) for (const c of s.scripts) write(c.name, c.content)
+      writeFileSync(join(dir, 'TOOLS.md'), toolsMarkdown(commands, notes, savers))
     }
   }
 
@@ -318,11 +345,76 @@ export class ToolFinder {
   /** Delivers every project's tools again (after a session's context folder appears). */
   deliverAll(): void {
     const team = [...this.team.values()].flat().map((t) => t.repoKey)
-    for (const key of new Set([...this.state.accepted.map((t) => t.repoKey), ...team])) this.deliver(key)
+    const savers = Object.keys(this.state.savers?.projects ?? {})
+    const sessions = this.sessions().map((s) => s.repoKey)
+    for (const key of new Set([...this.state.accepted.map((t) => t.repoKey), ...team, ...savers, ...(this.hasTeamSavers() ? sessions : [])])) this.deliver(key)
+  }
+
+  // Token savers: built-in read-only scripts, off until switched on for a project (by you) or a team (by its admin).
+
+  private hasTeamSavers(): boolean {
+    return Object.values(this.state.savers?.teams ?? {}).some((ids) => ids.length > 0)
+  }
+
+  /** The savers a session of this team on this project gets: yours for the project, and the team's unless you turned them off here. */
+  private saversFor(teamId: string, repoKey: string) {
+    const st = this.state.savers
+    const team = (st?.teams[teamId] ?? []).filter((id) => !st?.optOut.includes(id))
+    return saversOf([...(st?.projects[repoKey]?.ids ?? []), ...team])
+  }
+
+  /** Every project you have sessions on, and what is switched on for each. */
+  saversView(): Omit<SaversView, 'teams'> {
+    const projects = new Map<string, { repoKey: string; repoName: string; enabled: string[] }>()
+    for (const s of this.sessions()) projects.set(s.repoKey, { repoKey: s.repoKey, repoName: s.repoKey.split('/').pop() || s.repoKey, enabled: [] })
+    for (const [repoKey, p] of Object.entries(this.state.savers?.projects ?? {})) projects.set(repoKey, { repoKey, repoName: p.name, enabled: [] })
+    for (const p of projects.values()) p.enabled = (this.state.savers?.projects[p.repoKey]?.ids ?? []).filter((id) => SAVER_IDS.includes(id))
+    return { catalog: SAVERS.map(saverInfo), projects: [...projects.values()].sort((a, b) => a.repoName.localeCompare(b.repoName)), optOut: this.state.savers?.optOut ?? [] }
+  }
+
+  /** The ids a team's admin switched on, as last read from its server. */
+  teamSaverIds(teamId: string): string[] {
+    return (this.state.savers?.teams[teamId] ?? []).filter((id) => SAVER_IDS.includes(id))
+  }
+
+  private saversState() {
+    return (this.state.savers ??= { projects: {}, teams: {}, optOut: [] })
+  }
+
+  setSaver(repoKey: string, id: string, on: boolean): void {
+    if (!SAVER_IDS.includes(id)) throw new Error('There is no such token saver.')
+    if (!repoKey) throw new Error('Pick a project first.')
+    const st = this.saversState()
+    const cur = st.projects[repoKey] ?? { name: repoKey.split('/').pop() || repoKey, ids: [] }
+    const ids = on ? [...new Set([...cur.ids, id])] : cur.ids.filter((x) => x !== id)
+    if (ids.length) st.projects[repoKey] = { ...cur, ids }
+    else delete st.projects[repoKey]
+    this.save()
+    this.deliver(repoKey)
+  }
+
+  /** What a team server says is on for the team. Delivers every project of that team's sessions again when it changed. */
+  setTeamSavers(teamId: string, ids: string[]): void {
+    const next = ids.filter((id) => SAVER_IDS.includes(id)).sort()
+    const st = this.saversState()
+    if (JSON.stringify(st.teams[teamId] ?? []) === JSON.stringify(next)) return
+    if (next.length) st.teams[teamId] = next
+    else delete st.teams[teamId]
+    this.save()
+    for (const key of new Set(this.sessions().filter((s) => s.teamId === teamId).map((s) => s.repoKey))) this.deliver(key)
+  }
+
+  /** You turn off (or back on) a saver your team's admin switched on, on this computer only. */
+  optOutSaver(id: string, off: boolean): void {
+    if (!SAVER_IDS.includes(id)) throw new Error('There is no such token saver.')
+    const st = this.saversState()
+    st.optOut = off ? [...new Set([...st.optOut, id])] : st.optOut.filter((x) => x !== id)
+    this.save()
+    this.deliverAll()
   }
 }
 
-export function toolsMarkdown(commands: TeamTool[], notes: TeamTool[]): string {
+export function toolsMarkdown(commands: TeamTool[], notes: TeamTool[], savers: Saver[] = []): string {
   const lines = [
     '# Tools for this project',
     '',
@@ -340,5 +432,6 @@ export function toolsMarkdown(commands: TeamTool[], notes: TeamTool[]): string {
     for (const t of notes) lines.push(`- ${t.content.replace(/\s*\n\s*/g, ' ')}`)
     lines.push('')
   }
+  lines.push(...saversMarkdown(savers))
   return lines.join('\n')
 }

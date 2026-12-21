@@ -17,6 +17,7 @@ let server: Server
 let url = ''
 let role: 'admin' | 'member' = 'admin'
 let rules: string[] = []
+let savers: string[] = []
 let presenceRows: unknown[] = []
 const seen: string[] = []
 const REPO = 'github.com/acme/app'
@@ -48,6 +49,10 @@ beforeAll(async () => {
           return reply(200, { rules: (rules = [...rules, body.pattern]) })
         case 'POST /v1/repos/remove':
           return reply(200, { rules: (rules = rules.filter((r) => r !== body.pattern)) })
+        case 'GET /v1/savers':
+          return reply(200, { savers })
+        case 'POST /v1/savers':
+          return reply(200, { savers: (savers = body.on ? [...new Set([...savers, body.id])] : savers.filter((x) => x !== body.id)) })
         case 'GET /v1/presence':
           return reply(200, presenceRows)
         case 'GET /v1/skills':
@@ -72,6 +77,7 @@ afterAll(() => new Promise<void>((r) => server.close(() => r())))
 beforeEach(() => {
   role = 'admin'
   rules = []
+  savers = []
   presenceRows = []
   seen.length = 0
 })
@@ -87,6 +93,16 @@ const lesson = (n: number, patch: Partial<Learning> = {}): Learning => ({
 })
 
 describe('makeBackend', () => {
+  it('reads and switches the token savers an admin turned on for the team', async () => {
+    const server = joined().serverBackend()!
+    expect(await server.listSavers()).toEqual([])
+    expect(await server.setSaver('github', true)).toEqual(['github'])
+    expect(await server.setSaver('files', true)).toEqual(['github', 'files'])
+    expect(await server.listSavers()).toEqual(['github', 'files'])
+    expect(await server.setSaver('github', false)).toEqual(['files'])
+    expect(seen).toContain('POST /v1/savers')
+  })
+
   it('picks the backend from the config', () => {
     const h = home()
     expect(makeBackend({ backend: 'local', user: 'a' }, h)).toBeInstanceOf(LocalBackend)

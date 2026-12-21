@@ -281,6 +281,11 @@ async function approveSkill(id, by) {
   }
 }
 
+async function listSavers() {
+  const { rows } = await pool.query('select id from team_savers order by id')
+  return rows.map((r) => r.id)
+}
+
 const routes = {
   // The repositories this team accepts. Everyone may read them (AgentDeck refuses a session before it is shared);
   // only the admin changes them.
@@ -302,6 +307,19 @@ const routes = {
     await pool.query('delete from repo_rules where pattern = $1', [str(pattern, 'pattern', 300)])
     repoRules.forget()
     return { rules: await repoRules.list() }
+  },
+
+  // Token savers the admin switched on for the team: ids only (the scripts are built into each member's app).
+  'GET /v1/savers': async () => ({ savers: await listSavers() }),
+
+  'POST /v1/savers': async (req, _url, who) => {
+    admin(who, 'switch token savers on for the team')
+    const { id, on } = await body(req)
+    const key = str(id, 'id', 40)
+    if (!/^[a-z][a-z0-9-]*$/.test(key)) throw new HttpError(400, 'a saver id is lowercase letters, digits and dashes')
+    if (on === true) await pool.query('insert into team_savers (id, enabled_by) values ($1, $2) on conflict (id) do nothing', [key, who.name])
+    else await pool.query('delete from team_savers where id = $1', [key])
+    return { savers: await listSavers() }
   },
 
   // Initial context: a preprompt and reference files for the team or one project, given to every new session. Members

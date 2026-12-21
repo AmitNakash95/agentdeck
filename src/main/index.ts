@@ -19,6 +19,8 @@ import { BackupScheduler, readBackupFile, setSkillSource, setToolSource, apply a
 import { writeBackup, type BackupSkill } from '../shared/lessons'
 import { NOTE_SETTING, TeamWatch, prNote, sessionNote, toolNote, type Note } from './notify'
 import { ToolFinder } from './tools'
+import { SAVERS } from './savers'
+import { saversView, setTeamSaver, syncTeamSavers } from './savers/teams'
 import { agentAvailability } from './agents'
 import { listBranches, repoKey, repoRoot } from './git'
 import { SessionManager } from './sessions'
@@ -286,6 +288,24 @@ ipcMain.handle('tools:retire', async (_e, teamId: string, id: string) => {
   await serverOf(String(teamId)).removeTool(String(id))
   await syncTeamTools()
 })
+// Token savers: built-in read-only scripts, off until you (per project) or a team admin (per team) switch them on.
+ipcMain.handle('savers:view', () => saversView(teams.all(), finder))
+ipcMain.handle('savers:set', (_e, repoKey: string, id: string, on: boolean) => {
+  finder.setSaver(String(repoKey), String(id), on === true)
+  return saversView(teams.all(), finder)
+})
+ipcMain.handle('savers:team', async (_e, teamId: string, id: string, on: boolean) => {
+  await setTeamSaver(teams.all(), finder, String(teamId), String(id), on === true)
+  return saversView(teams.all(), finder)
+})
+ipcMain.handle('savers:optout', (_e, id: string, off: boolean) => {
+  finder.optOutSaver(String(id), off === true)
+  return saversView(teams.all(), finder)
+})
+ipcMain.handle('savers:source', (_e, id: string) => SAVERS.find((s) => s.id === String(id))?.scripts.map((c) => ({ name: c.name, content: c.content })) ?? [])
+// An admin's switch reaches every member within a minute, like shared tools.
+setInterval(() => void syncTeamSavers(teams.all(), finder), 60_000)
+setTimeout(() => void syncTeamSavers(teams.all(), finder), 12_000)
 ipcMain.handle('tools:trust', (_e, id: string, hash: string, on: boolean) => (on ? finder.trust(String(id), String(hash)) : finder.untrust(String(id))))
 
 async function skillsView(): Promise<SkillsView> {

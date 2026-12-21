@@ -187,6 +187,11 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 - **Use it** puts the script in the project's `.agentdeck/bin` and a line in `.agentdeck/TOOLS.md`, which agents read first. No model, no upload; at most two ideas per project at a time.
 - **Share it with a team**: the admin approves it; notes then reach every teammate's sessions on that project. A command runs on a teammate's computer only after they read it and click **Trust**, pinned to that exact content (sha256): a new version needs trust again, and the admin can retire a tool everywhere at once.
 
+**Token savers** (opt-in)
+- Tools → **Token savers** has a few small, read-only scripts that give an agent a short answer where a long one would cost tokens: `ad-pr` (one pull request: state, failing checks, unresolved review comments, in about ten lines, through your own `gh`), `ad-map` and `ad-show` (a compact map of the repository; one function, class or line range instead of a whole file; where a symbol is defined) and `ad-linear` (one Linear issue, or your open ones). They are inspired by the `dk` devkit and need nothing but Node.js on your `PATH` (plus `gh` or your Linear key for those two).
+- **Off until someone switches them on**: you, per project, or a team admin for the whole team (a member can still turn a team's saver off on their own computer). Switched on, a saver is written to the project's `.agentdeck/bin` with a line in `.agentdeck/TOOLS.md`, the same way team tools are, so every agent finds it. Read each script on the screen first; it shows the fingerprint to compare with the file.
+- Nothing is installed silently and nothing is added to your repository. No telemetry and no new network calls: `ad-pr` runs only `gh`, `ad-linear` talks only to `api.linear.app` with the key in your `LINEAR_API_KEY` (AgentDeck does not hand agents its stored key), and the file tools never touch the network. The scripts ship inside AgentDeck; a team server stores only which ones are on, never code. See [`docs/design/token-savers.md`](docs/design/token-savers.md).
+
 **Initial context**
 - A team and each of its projects can have a standing **preprompt** and a few **text files** (guidelines, architecture notes, conventions), written in Tools → Initial context. Every new session of that team or project starts by reading them, whichever agent it runs: Claude Code and Ollama through their system prompt, Codex and Gemini through their first message, all pointed to `.agentdeck/INITIAL-CONTEXT.md` (kept out of git). Your repository's own `CLAUDE.md`, `AGENTS.md` and `GEMINI.md` are never touched.
 - A project adds to its team's context, or replaces it. The editor shows exactly what a session will receive, and the new-session form says when it will start with initial context.
@@ -270,6 +275,7 @@ npm run dist           # unsigned, unpacked app for this OS in dist/
 | Initial context (preprompt and files per team and project) | `src/shared/context.ts`, `src/main/initialcontext.ts`, `server/context.mjs`, `src/renderer/src/InitialContext.tsx` |
 | Releases (sign, attest, draft) | `.github/workflows/release.yml`, [docs/RELEASING.md](docs/RELEASING.md) |
 | Team tools: transcript reader, detectors, delivery, sharing and trust | `src/main/tools/`, `src/renderer/src/TeamTools.tsx` |
+| Token savers: the scripts, per-project and per-team switches, delivery | `src/main/savers/`, `src/main/tools/index.ts`, `src/renderer/src/Savers.tsx`, `/v1/savers` in `server/index.mjs` |
 | Linear: tickets, encrypted key, the agent's first message | `src/main/linear.ts`, `src/renderer/src/Linear.tsx` |
 | OS differences (shells, links, lookups) | `src/main/platform.ts` |
 | Team server (Node + Postgres) and its MCP endpoint | `server/index.mjs`, `server/mcp.mjs` |
