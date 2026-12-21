@@ -270,7 +270,7 @@ describe('the scroll hint', () => {
     try {
       const { onClose } = open()
       const list = (await screen.findByRole('tabpanel')) as HTMLDivElement
-      expect(observe).toHaveBeenCalled()
+      await waitFor(() => expect(observe).toHaveBeenCalled()) // effects can land a tick after the panel shows
       size(list, 800, 300)
       fire()
       expect(await screen.findByRole('button', { name: /Scroll for more/ })).toBeTruthy()
