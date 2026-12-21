@@ -9,7 +9,7 @@ First public release.
 - Shared lessons: saved once, written into every new session's `.agentdeck/LEARNINGS.md`.
 - Suggested lessons: what an AI agent writes (MCP `save_lesson`, or a lesson note it saves in the knowledge vault) is kept as
   a suggestion and is not read by any session until a person approves it. Review in the Overview: approve, edit then approve
-  or reject, remove an approved lesson, who and which agent suggested it, a tally per agent (under History), a pending count. Limits of 5
+  or reject, remove an approved lesson, who and which agent suggested it, a tally per agent (under History), a pending count, a "Scroll for more" hint when the list runs past the window. Limits of 5
   suggestions per agent session and 20 per agent a day; rejected text is not suggested again. Lessons you save yourself stay
   approved at once. Overview tab badge with the number waiting. Team servers: admin-only decisions by default, and the creator can let every member decide (Team → Approving lessons; stored in `team_settings`, whoami `reviewBy`), `review=1` so older apps never receive suggestions. Supabase teams
   run the upgrade SQL in `supabase/schema.sql` once.

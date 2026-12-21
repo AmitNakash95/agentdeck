@@ -226,3 +226,57 @@ describe('the Overview badge', () => {
     }
   })
 })
+
+describe('the scroll hint', () => {
+  const size = (el: HTMLElement, scrollHeight: number, clientHeight: number, scrollTop = 0) => {
+    Object.defineProperty(el, 'scrollHeight', { configurable: true, value: scrollHeight })
+    Object.defineProperty(el, 'clientHeight', { configurable: true, value: clientHeight })
+    el.scrollTop = scrollTop
+  }
+
+  it('says there is more below, scrolls when pressed, and goes away at the bottom', async () => {
+    open()
+    const list = (await screen.findByRole('tabpanel')) as HTMLDivElement
+    expect(screen.queryByRole('button', { name: /Scroll for more/ })).toBeNull() // jsdom lays nothing out: it all fits
+    size(list, 1000, 400)
+    list.dispatchEvent(new Event('scroll'))
+    const more = await screen.findByRole('button', { name: /Scroll for more/ })
+    expect(list.parentElement?.className).toContain('has-more')
+    const scrollBy = vi.fn()
+    list.scrollBy = scrollBy as unknown as typeof list.scrollBy
+    await userEvent.click(more)
+    expect(scrollBy).toHaveBeenCalledWith({ top: 320, behavior: 'smooth' })
+    size(list, 1000, 400, 600) // the bottom
+    list.dispatchEvent(new Event('scroll'))
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Scroll for more/ })).toBeNull())
+  })
+
+  it('works on every tab and re-checks when the content changes', async () => {
+    open()
+    await userEvent.click(await screen.findByRole('tab', { name: 'Approved' }))
+    const list = screen.getByRole('tabpanel') as HTMLDivElement
+    size(list, 900, 300)
+    list.dispatchEvent(new Event('scroll'))
+    expect(await screen.findByRole('button', { name: /Scroll for more/ })).toBeTruthy()
+    await userEvent.click(screen.getByRole('tab', { name: 'History' }))
+    expect(screen.queryByRole('button', { name: /Scroll for more/ })).toBeNull() // a fresh list that fits
+  })
+
+  it('watches its size where the browser can', async () => {
+    const observe = vi.fn()
+    const disconnect = vi.fn()
+    let fire: () => void = () => undefined
+    vi.stubGlobal('ResizeObserver', class { constructor(cb: () => void) { fire = cb } observe = observe; disconnect = disconnect })
+    try {
+      const { onClose } = open()
+      const list = (await screen.findByRole('tabpanel')) as HTMLDivElement
+      expect(observe).toHaveBeenCalled()
+      size(list, 800, 300)
+      fire()
+      expect(await screen.findByRole('button', { name: /Scroll for more/ })).toBeTruthy()
+      expect(onClose).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+})

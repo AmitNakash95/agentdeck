@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { agentLabel } from '../../shared/review'
 import type { ReviewItem, ReviewView } from '../../shared/types'
 
@@ -15,6 +15,39 @@ const VERB: Record<string, string> = {
 }
 const project = (repo: string) => repo.split('/').slice(-2).join('/')
 const day = (iso: string) => iso.slice(0, 10)
+
+/**
+ * A fixed-size list that scrolls. When more is hidden below, it says so ("Scroll for more", which also scrolls) and fades
+ * the last row, so nobody has to guess that there is more.
+ */
+function ScrollList({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [more, setMore] = useState(false)
+  const check = () => {
+    const el = ref.current
+    if (el) setMore(el.scrollHeight - el.scrollTop - el.clientHeight > 8)
+  }
+  useEffect(check) // after every render: the content may have grown or shrunk
+  useEffect(() => {
+    const el = ref.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(check)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  return (
+    <div className={`review-scroll${more ? ' has-more' : ''}`}>
+      <div className="review-list" role="tabpanel" ref={ref} onScroll={check}>
+        {children}
+      </div>
+      {more && (
+        <button className="scroll-more" onClick={() => ref.current?.scrollBy({ top: ref.current.clientHeight * 0.8, behavior: 'smooth' })}>
+          Scroll for more ↓
+        </button>
+      )}
+    </div>
+  )
+}
 
 /**
  * Review: lessons AI agents suggested wait here until a person approves them (nothing a session reads changes before
@@ -87,7 +120,7 @@ export function ReviewDialog({ onClose, onChanged }: { onClose: () => void; onCh
         {!view && !error && <p className="muted">Loading…</p>}
 
         {view && tab === 'suggested' && (
-          <div className="review-list" role="tabpanel">
+          <ScrollList>
             {view.suggested.length === 0 && <p className="muted">Nothing is waiting. Lessons agents suggest will show up here.</p>}
             {open.length > 1 && (
               <div className="row">
@@ -148,11 +181,11 @@ export function ReviewDialog({ onClose, onChanged }: { onClose: () => void; onCh
                 )}
               </article>
             ))}
-          </div>
+          </ScrollList>
         )}
 
         {view && tab === 'approved' && (
-          <div className="review-list" role="tabpanel">
+          <ScrollList>
             {view.approved.length === 0 && <p className="muted">No approved lessons on your projects yet.</p>}
             {view.approved.map((l) => (
               <article key={l.id} className="review-item">
@@ -176,11 +209,11 @@ export function ReviewDialog({ onClose, onChanged }: { onClose: () => void; onCh
                   ))}
               </article>
             ))}
-          </div>
+          </ScrollList>
         )}
 
         {view && tab === 'history' && (
-          <div className="review-list" role="tabpanel">
+          <ScrollList>
             <p className="muted">Every decision on your projects, newest first. It is only ever added to: nothing here can be edited or deleted.</p>
             {view.tally.length > 0 && (
               <table className="tally" aria-label="What each agent suggested">
@@ -240,7 +273,7 @@ export function ReviewDialog({ onClose, onChanged }: { onClose: () => void; onCh
                 {h.kind !== 'edited' && <p className="review-text">{h.text}</p>}
               </article>
             ))}
-          </div>
+          </ScrollList>
         )}
 
         <div className="row end">
