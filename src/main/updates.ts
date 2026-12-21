@@ -57,6 +57,14 @@ export function newer(latest: string, current: string): boolean {
   return false
 }
 
+/** electron-updater is CommonJS: depending on how the main bundle loads it, `autoUpdater` is a named export (tests, dev) or only on `default` (the packaged app). */
+export async function loadUpdater(): Promise<typeof import('electron-updater').autoUpdater> {
+  const m = (await import('electron-updater')) as typeof import('electron-updater') & { default?: typeof import('electron-updater') }
+  const autoUpdater = m.autoUpdater ?? m.default?.autoUpdater
+  if (!autoUpdater) throw new Error('electron-updater did not load')
+  return autoUpdater
+}
+
 export class Updates {
   status: UpdateStatus = { state: 'idle', mode: 'off', current: app.getVersion() }
   private timer?: NodeJS.Timeout
@@ -76,7 +84,11 @@ export class Updates {
     const mode = await updateMode().catch(() => 'manual' as const)
     this.set({ mode })
     if (mode === 'off') return null
-    const { autoUpdater } = await import('electron-updater')
+    const autoUpdater = await loadUpdater().catch((e: Error) => {
+      this.set({ state: 'error', error: friendly(e), checkedAt: Date.now() })
+      return null
+    })
+    if (!autoUpdater) return null
     // Nothing downloads or installs without your permission (setAuto) or your click (download).
     autoUpdater.autoDownload = false
     autoUpdater.autoInstallOnAppQuit = false
