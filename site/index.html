@@ -331,6 +331,29 @@ kbd{font-family:var(--mono);font-size:.85em;padding:2px 7px;border-radius:6px;bo
 .tile.in .sw i{transform:none;opacity:1}
 .sw i:nth-child(2){transition-delay:.08s}.sw i:nth-child(3){transition-delay:.16s}.sw i:nth-child(4){transition-delay:.24s}.sw i:nth-child(5){transition-delay:.32s}
 
+/* ---------- 6b. film ---------- */
+.film{padding:clamp(90px,14vh,170px) var(--gutter) clamp(30px,6vh,70px);text-align:center}
+.film h2{font-size:clamp(2.2rem,4.6vw,4.2rem)}
+.film .flead p{margin-top:12px;color:var(--ink-soft);font-size:clamp(1rem,1.2vw,1.15rem)}
+.fstage{position:relative;margin:clamp(36px,6vh,64px) auto 0;max-width:1180px;perspective:1600px}
+.fglow{position:absolute;inset:10% 4% -8%;background:radial-gradient(closest-side,rgba(79,134,240,.38),rgba(150,110,255,.16) 55%,transparent);filter:blur(34px);pointer-events:none}
+.fframe{position:relative;border-radius:24px;padding:10px;background:linear-gradient(165deg,rgba(255,255,255,.15),rgba(255,255,255,.04));border:1px solid rgba(255,255,255,.18);box-shadow:0 70px 120px -40px rgba(0,0,0,.9),inset 0 1px 0 rgba(255,255,255,.28);transform-origin:50% 100%;will-change:transform}
+.fframe video{display:block;width:100%;height:auto;aspect-ratio:16/9;border-radius:15px;background:#05070c}
+.fframe:not(.on) video{cursor:pointer}
+.fplay{position:absolute;right:clamp(18px,3.5%,40px);bottom:clamp(18px,5%,44px);display:flex;align-items:center;gap:12px;padding:16px 26px 16px 20px;border-radius:999px;border:1px solid rgba(255,255,255,.38);background:rgba(10,14,24,.42);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);color:#fff;font:inherit;font-weight:650;font-size:16px;cursor:pointer;box-shadow:0 20px 40px -16px rgba(0,0,0,.7);transition:transform .25s var(--ease),background-color .25s,opacity .3s}
+.fplay:hover{transform:scale(1.05);background:rgba(79,134,240,.6)}
+.fplay:focus-visible{outline:2px solid var(--blue);outline-offset:4px}
+.fplay svg{width:22px;height:22px;fill:currentColor}
+.fplay::before{content:"";position:absolute;inset:-9px;border-radius:inherit;border:1px solid rgba(255,255,255,.35);animation:fring 2.2s ease-out infinite;pointer-events:none}
+@keyframes fring{0%{transform:scale(.92);opacity:.8}100%{transform:scale(1.22);opacity:0}}
+.film.playing .fplay,.film.nofilm .fplay{opacity:0;pointer-events:none}
+.film.nofilm video{cursor:default}
+.film.nofilm,.nofilm-page .filmlink{display:none}
+.filmlink svg{width:14px;height:14px}
+@media (max-width:860px){.filmlink{display:none}.fframe{padding:6px;border-radius:16px}.fframe video{border-radius:11px}.fplay{padding:8px 13px 8px 10px;font-size:12px;gap:7px;right:10px;bottom:10px}.fplay svg{width:15px;height:15px}.fplay::before{display:none}}
+[data-mode=light] .fframe{background:linear-gradient(165deg,#fff,rgba(255,255,255,.7));border-color:rgba(255,255,255,.95);box-shadow:0 60px 110px -40px rgba(30,60,120,.45)}
+[data-mode=light] .fglow{background:radial-gradient(closest-side,rgba(79,134,240,.28),rgba(150,110,255,.12) 55%,transparent)}
+
 .features{padding:clamp(120px,18vh,220px) var(--gutter) clamp(80px,12vh,140px)}
 .features .lead{display:grid;grid-template-columns:1fr 1fr;gap:4vw;align-items:end;margin-bottom:clamp(40px,7vh,80px)}
 .features h2{font-size:clamp(2.2rem,4.6vw,4.2rem)}
@@ -572,6 +595,7 @@ fix the cause and retry; every script is safe to run again.
       <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
       <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5" fill="currentColor"/><path stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg>
     </button>
+    <a class="btn filmlink" href="#film"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>Film</a>
     <a class="btn" href="https://github.com/AmitNakash95/agentdeck"><svg class="ghi" aria-hidden="true"><use href="#gh"/></svg>GitHub</a>
   </div>
 </nav>
@@ -947,6 +971,24 @@ export const boost = 2
   </div>
 </section>
 
+<!-- 6b. FILM: the launch film in a glass frame that tilts up into place -->
+<section class="film" id="film" aria-labelledby="h-film">
+  <div class="flead">
+    <h2 id="h-film">Watch it deal.</h2>
+    <p>The launch film: <span id="filmLen">a minute</span> of AgentDeck at work.</p>
+  </div>
+  <div class="fstage" id="fstage">
+    <div class="fglow" aria-hidden="true"></div>
+    <div class="fframe" id="fframe">
+      <video id="filmV" playsinline preload="metadata" poster="film/agentdeck-launch-poster.jpg" width="1920" height="1080">
+        <source src="film/agentdeck-launch-1080p.webm" type="video/webm">
+        <source src="film/agentdeck-launch-1080p.mp4" type="video/mp4">
+      </video>
+      <button type="button" class="fplay" id="fplay"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>Play the film</button>
+    </div>
+  </div>
+</section>
+
 <!-- 7. CLOSE -->
 <section class="close" aria-labelledby="h-close">
   <div class="halo" aria-hidden="true"></div>
@@ -1223,6 +1265,24 @@ export const boost = 2
     if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); }
   }), { threshold: .2 });
   document.querySelectorAll('.tile').forEach((t, i) => { t.style.transitionDelay = (i % 3) * 90 + 'ms'; io.observe(t); });
+
+  // film: the frame tilts up into place as it scrolls in; play on click
+  const film = document.getElementById('film'), fv = document.getElementById('filmV'), fframe = document.getElementById('fframe'), fstage = document.getElementById('fstage');
+  fv.addEventListener('loadedmetadata', () => { if (isFinite(fv.duration)) document.getElementById('filmLen').textContent = `${Math.round(fv.duration)} seconds`; });
+  // if the film files are not next to the page (a preview without them), keep the poster and drop the play button
+  fv.querySelector('source:last-of-type').addEventListener('error', () => { film.classList.add('nofilm'); html.classList.add('nofilm-page'); });
+  const playFilm = () => { if (fv.controls) return; fv.controls = true; film.classList.add('playing'); fv.play(); };
+  document.getElementById('fplay').addEventListener('click', playFilm);
+  fv.addEventListener('click', playFilm);
+  fv.addEventListener('ended', () => { film.classList.remove('playing'); fv.controls = false; fv.load(); });
+  if (!html.classList.contains('rm')) {
+    const tiltFilm = () => {
+      const r = fstage.getBoundingClientRect(), t = clamp((innerHeight - r.top) / (innerHeight * .75));
+      const e = ease(t);
+      fframe.style.transform = `rotateX(${(1 - e) * 24}deg) scale(${.86 + e * .14}) translateY(${(1 - e) * 40}px)`;
+    };
+    addEventListener('scroll', () => requestAnimationFrame(tiltFilm), { passive: true }); tiltFilm();
+  }
 
   // close: the icon tilts toward the pointer
   const ci = document.getElementById('closeIcon');
