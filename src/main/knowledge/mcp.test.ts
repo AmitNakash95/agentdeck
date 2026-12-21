@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { handle, serve, TOOLS } from './mcp'
+import { arrivalsFrom, callTool, handle, serve, TOOLS } from './mcp'
 import { Vault, type Context } from './vault'
 
 let dir: string
@@ -61,5 +61,25 @@ describe('MCP server', () => {
     expect(msgs[0].id).toBe(1)
     expect(msgs[1].error.code).toBe(-32700)
     expect(msgs[2].id).toBe(2)
+  })
+})
+
+describe('lessons that arrive mid-session', () => {
+  const lesson = (v: Vault, id: string, title: string, created: string) =>
+    v.save({ title, body: `${title}. Do it.` }, { ...ctx, origin: 'import', source: `agentdeck-lesson:${id}`, created })
+
+  it('are named under the search results; older history and your own notes are not', async () => {
+    const v = new Vault(dir)
+    await lesson(v, 'a', 'Seed the database first', '2026-01-01')
+    const arrivals = arrivalsFrom(v, ctx.project, new Date('2026-12-22T08:00:00Z'))
+    const search = async () => (await callTool(v, ctx, 'knowledge_search', { query: 'database' }, arrivals)).content[0].text
+    expect(await search()).not.toContain('since this session started')
+    await lesson(v, 'b', 'Old one copied in late', '2026-02-02')
+    await callTool(v, ctx, 'knowledge_save', { title: 'My own gotcha', body: 'mine' }, arrivals)
+    expect(await search()).not.toContain('since this session started')
+    await lesson(v, 'c', 'Restart the queue after migrating', '2026-12-22')
+    expect(await search()).toContain('1 lesson was added by your team since this session started: "Restart the queue after migrating"')
+    await lesson(v, 'd', 'Pin the node version', '2026-12-23')
+    expect((await callTool(v, ctx, 'knowledge_search', { query: 'zzzqqq' }, arrivals)).content[0].text).toContain('2 lessons were added')
   })
 })

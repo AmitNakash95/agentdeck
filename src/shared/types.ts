@@ -67,6 +67,10 @@ export interface Session {
   attention?: 'input' | 'done'
   /** Agents it spawned in its current conversation: how many are working, and the most recent ones. */
   subagents?: { running: number; total: number; recent: SubAgent[] }
+  /** Approved lessons for its repo that arrived since its agent started, not yet sent or dismissed. */
+  news?: LessonNews[]
+  /** You asked to send them: typed when the agent finishes its turn. */
+  newsQueued?: boolean
   /** Closed by you, or by its pull request merging. Cleared when you send the agent something new. */
   resolved?: boolean
   /** A handoff under way, and its step. */
@@ -75,6 +79,12 @@ export interface Session {
   ticket?: { identifier: string; title: string; url: string }
   /** The model the agent runs (empty: the agent's own default). */
   model?: string
+}
+
+export interface LessonNews {
+  id: string
+  text: string
+  author: string
 }
 
 export type PrChecks = 'pass' | 'fail' | 'pending' | 'none'
@@ -773,6 +783,11 @@ export interface Api {
   /** Teammates' running sessions (not this machine's), freshest first. */
   teamPresence(): Promise<Presence[]>
   learnings(id: string): Promise<Learning[]>
+  /** Tells the agent about its new lessons, now or when it finishes its turn. */
+  sendNews(id: string): Promise<void>
+  dismissNews(id: string): Promise<void>
+  /** Takes back a Send that is still waiting for the turn to end. */
+  cancelNews(id: string): Promise<void>
   onData(cb: (id: string, data: string) => void): () => void
   onSessions(cb: (sessions: Session[]) => void): () => void
 }
