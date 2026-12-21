@@ -296,6 +296,28 @@ function UpdatesSection({ settings, set }: { settings: Settings; set: (p: Partia
         disabled={u.mode !== 'auto' || !settings.checkUpdates}
         onChange={(v) => set({ autoUpdate: v })}
       />
+      <DiagnosticsRow />
     </section>
+  )
+}
+
+/** Copies versions, installed tools and team and update state for a bug report. Nothing personal is in it. */
+function DiagnosticsRow() {
+  const [done, setDone] = useState(false)
+  const copy = async () => {
+    await window.api.copy(await window.api.diagnostics())
+    setDone(true)
+    setTimeout(() => setDone(false), 2500)
+  }
+  return (
+    <div className="setting">
+      <span className="setting-text">
+        <span className="setting-label">Report a problem</span>
+        <span className="setting-hint" role="status">
+          {done ? 'Copied. Paste it into your issue.' : 'Copies your version, system and which tools are installed, with no names, paths, addresses or keys, to paste into an issue.'}
+        </span>
+      </span>
+      <button onClick={() => void copy()}>Copy diagnostics</button>
+    </div>
   )
 }

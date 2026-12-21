@@ -93,6 +93,7 @@ const api: Api = {
   knowledgeResolve: (name, action) => ipcRenderer.invoke('knowledge:resolve', name, action),
   knowledgeOpenNote: (path) => ipcRenderer.invoke('knowledge:open-note', path),
   copy: (text) => ipcRenderer.invoke('clipboard:write', text),
+  diagnostics: () => ipcRenderer.invoke('diagnostics:text'),
   settings: () => ipcRenderer.invoke('settings:get'),
   setSettings: (patch) => ipcRenderer.invoke('settings:set', patch),
   tools: () => ipcRenderer.invoke('tools:list'),

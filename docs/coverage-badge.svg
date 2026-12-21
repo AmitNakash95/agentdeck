@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="139" height="20" role="img" aria-label="unit coverage: 98.6%">
+  <title>unit coverage: 98.6% of statements (99.67% lines, 98.33% functions, 89.81% branches)</title>
+  <linearGradient id="s" x2="0" y2="100%"><stop offset="0" stop-color="#bbb" stop-opacity=".1"/><stop offset="1" stop-opacity=".1"/></linearGradient>
+  <clipPath id="r"><rect width="139" height="20" rx="3" fill="#fff"/></clipPath>
+  <g clip-path="url(#r)"><rect width="95" height="20" fill="#555"/><rect x="95" width="44" height="20" fill="#3fb950"/><rect width="139" height="20" fill="url(#s)"/></g>
+  <g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" font-size="11">
+    <text x="47.5" y="14">unit coverage</text><text x="117" y="14">98.6%</text>
+  </g>
+</svg>

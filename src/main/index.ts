@@ -4,6 +4,8 @@ import type { AgentId, AppCommand, BranchState, TeamToolsView, LoginSupport, New
 import { sessionMetrics } from './metrics'
 import { CLAUDE_MODELS, ollamaModels } from './commands'
 import { RELEASES, Updates } from './updates'
+import { diagnosticsText } from './diagnostics'
+import { which } from './platform'
 import { ActivityLog, diffActivity, type Snapshot } from './activity'
 import { openPr } from './pr'
 import { searchSessions } from './search'
@@ -521,6 +523,26 @@ ipcMain.handle('knowledge:open', async () => {
   await shell.openExternal(`obsidian://open?path=${encodeURIComponent(dir)}`).catch(() => shell.openPath(join(dir, 'AgentDeck')))
 })
 
+ipcMain.handle('diagnostics:text', async () => {
+  const names = ['git', 'claude', 'codex', 'gemini', 'ollama', 'docker', 'gh']
+  const found = await Promise.all(names.map((n) => which(n).then((p) => [n, !!p] as const)))
+  const st = updates?.status
+  return diagnosticsText({
+    app: app.getVersion(),
+    electron: process.versions.electron,
+    chrome: process.versions.chrome,
+    node: process.versions.node,
+    platform: process.platform,
+    arch: process.arch,
+    tools: Object.fromEntries(found),
+    sessions: sessions.list().length,
+    teams: teams.all().map((t) => t.status()).map((s) => ({ backend: s.backend, ok: s.ok, pending: s.pending })),
+    update: { mode: st?.mode ?? 'off', state: st?.state ?? 'idle' },
+    look: settings.look,
+    theme: settings.theme,
+    knowledge: !!settings.knowledgeDir
+  })
+})
 ipcMain.handle('clipboard:write', (_e, text: string) => clipboard.writeText(String(text).slice(0, 100_000)))
 ipcMain.handle('settings:get', () => ({ settings, login: loginSupport() }))
 function updateSettings(patch: Partial<Settings>): Settings {

@@ -9,7 +9,7 @@ Scope is what the unit tests are meant to reach: `src/main/**`, `src/shared/**` 
 
 | | Before | After |
 |---|---|---|
-| Tests | 327 | 593 |
+| Tests | 327 | 597 |
 | Lines | 96.9% | 99.7% |
 | Statements | 93.9% | 98.6% |
 | Functions | 93.2% | 98.4% |
@@ -25,7 +25,7 @@ path of `removeWorktree`.
 New suites: settings (the `look` setting, hostile files), Confirm (type-to-confirm), Save learning dialog,
 Settings tabs, Team dialog (creator, admin, member), team backends and the offline outbox (300 sessions, huge and
 hostile lessons, bad tokens and invite codes), a fake team server for every route, and the Electron launch check
-`scripts/e2e-app.mjs`. `npm run test:team` went from 140 to 190 checks: role rules (`POST /v1/members/role`: creator
+`scripts/e2e-app.mjs`. `npm run test:team` went from 140 to 195 checks: an upgrade check (an old database without the roles column keeps its members), role rules (`POST /v1/members/role`: creator
 vs admin vs member), bad input on every route, 413 on a huge body, removed admins locked out.
 
 ## Bugs found by the new tests
@@ -51,7 +51,7 @@ Clean `git clone`, no `node_modules`, Node 22.24 through `npx -p node@22`, npm 1
 | `rm -rf node_modules && npm ci` | OK (needed the lockfile fix in #16) |
 | `server/setup.sh` (Docker) | OK, prints the admin invite code |
 | Create team, join as creator, invite, join with the code, make admin, demote | OK after the invite fix above |
-| `npm audit` | 12 findings (11 moderate, 1 high), all dev-only through `tar` under electron-builder; `npm audit --omit=dev` is clean, and CI audits production only |
+| `npm audit` | 12 findings, all dev-only (build tooling). The high one (`tar`) is fixed with an npm override; 11 moderate DoS advisories in `glob` and `minimatch` remain, pinned by electron-builder (fixing them means downgrading it). `npm audit --omit=dev` is clean, and CI audits production only |
 
 Needs the owner: GitHub Actions fails on a billing error before any step runs (CI is verified locally with
 `dk ci-local`); a signed and notarized macOS build needs a Developer ID certificate; Windows and Linux installers were

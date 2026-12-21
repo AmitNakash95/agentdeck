@@ -267,6 +267,25 @@ if (process.env.SKIP_DOCKER) {
         check(/403|admin/.test(await refused(rita.invite('Tom'))), 'roles: a demoted admin can no longer invite')
         await admin.revoke(await id('Rita'))
       }
+      // Upgrade: a server database from before roles existed (no members.role column) keeps its members after the new server starts.
+      {
+        const old = machine('upgrade-mac')
+        await old.join(await admin.invite('Olga'), 'Olga')
+        check((await old.info())?.role === 'member', 'upgrade: the member joins')
+        compose('exec', '-T', 'db', 'psql', '-U', 'agentdeck', '-d', 'agentdeck', '-v', 'ON_ERROR_STOP=1', '-c', 'alter table members drop column role')
+        compose('restart', 'server')
+        let up = false
+        for (let i = 0; i < 40 && !up; i++) {
+          up = await fetch(`${server}/health`).then((r) => r.ok, () => false)
+          if (!up) await new Promise((r) => setTimeout(r, 500))
+        }
+        check(up, 'upgrade: the new server starts on the old database')
+        const after = await old.info()
+        check(!!after && after.role === 'member' && after.name === 'Olga', 'upgrade: the existing member still signs in, as a member')
+        check((await admin.members()).some((m) => m.name === 'Olga' && m.role === 'member'), 'upgrade: the admin lists the member with a role')
+        await admin.setRole((await admin.members()).find((m) => m.name === 'Olga')!.id, 'admin')
+        check((await old.info())?.role === 'admin', 'upgrade: roles work on the upgraded database')
+      }
       // Role and API rules in detail: who may change roles, what a bad request gets, and that nothing answers 500 to bad input.
       {
         const OWNER = 'test-team-token-0123456789'

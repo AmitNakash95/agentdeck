@@ -15,6 +15,7 @@
   <a href="https://scorecard.dev/viewer/?uri=github.com/AmitNakash95/agentdeck"><img alt="OpenSSF Scorecard" src="https://api.scorecard.dev/projects/github.com/AmitNakash95/agentdeck/badge"></a>
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-blue"></a>
   <img alt="macOS, Linux, Windows" src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey">
+  <a href="docs/testing-and-fresh-install.md"><img alt="Unit test coverage" src="docs/coverage-badge.svg"></a>
   <img alt="MCP" src="https://img.shields.io/badge/MCP-ready-6aa9ff">
   <img alt="No telemetry" src="https://img.shields.io/badge/telemetry-none-brightgreen">
 </p>
@@ -25,6 +26,8 @@
     <img src="docs/screenshot.png" alt="AgentDeck in its liquid-glass design: sessions grouped by team and project, a terminal running tests, teammates and a remote CI agent in the sidebar" width="900">
   </picture>
 </p>
+
+> **Status: 0.1.0, an early release.** Expect rough edges, and please [open an issue](https://github.com/AmitNakash95/agentdeck/issues). Builds are not yet signed with a Developer ID, so on macOS the first launch needs right-click → **Open** (or `xattr -dr com.apple.quarantine /Applications/AgentDeck.app`), and Windows may show a SmartScreen notice (**More info → Run anyway**). Each release lists SHA-256 checksums and a build provenance attestation so you can verify what you downloaded. Works with the agent CLIs `claude`, `codex` and `gemini` and local Ollama models, on current macOS, Windows and Linux desktops.
 
 ## Why AgentDeck?
 
