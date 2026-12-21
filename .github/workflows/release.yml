@@ -117,9 +117,14 @@ jobs:
         working-directory: dist
         run: cosign sign-blob --yes --bundle SHA256SUMS.txt.sigstore.json SHA256SUMS.txt
       - name: Attest build provenance
+        id: attest
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/*
+      - name: Keep the provenance with the release (a .intoto.jsonl asset, the name tools such as OpenSSF Scorecard look for)
+        env:
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: cp "$BUNDLE" dist/provenance.intoto.jsonl
       - name: Draft the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -129,3 +134,52 @@ jobs:
           # A tag with a suffix (v0.1.0-rc.1) is a pre-release: never offered to users by the in-app updater.
           pre=""; case "$TAG" in *-*) pre="--prerelease" ;; esac
           gh release create "$TAG" dist/* --repo "$REPO" --draft $pre --verify-tag --title "AgentDeck $TAG" --generate-notes
+
+  # The team server as a container image, for people who would rather pull it than build it (server/docker-compose.yml builds it).
+  server-image:
+    name: Team server image (GitHub Container Registry)
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Image name and tags
+        id: img
+        env:
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          image="ghcr.io/${REPO,,}-server"
+          tags="$image:$TAG"
+          # A pre-release (a tag with a suffix) never becomes "latest".
+          case "$TAG" in *-*) ;; *) tags="$tags,$image:latest" ;; esac
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push
+        id: push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: server
+          push: true
+          tags: ${{ steps.img.outputs.tags }}
+          sbom: true
+          provenance: mode=max
+      - name: Attest the image
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.img.outputs.image }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true

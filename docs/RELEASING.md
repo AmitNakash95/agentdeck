@@ -36,6 +36,13 @@ release. The download is checked against the sha512 in those files, and a versio
 
 The repository must be public for the app to read its releases.
 
+## Release assets
+
+Each release has the installers, `SHA256SUMS.txt` with its Sigstore signature (`SHA256SUMS.txt.sigstore.json`), the build
+provenance (`provenance.intoto.jsonl`) and `latest*.yml` for the updater. The same workflow pushes the team server image to
+`ghcr.io/amitnakash95/agentdeck-server` (tagged with the version, plus `latest` for a final release). The first time, open
+the package on GitHub (Packages) and set its visibility to public so anyone can pull it.
+
 ## Verifying a download
 
 ```bash
