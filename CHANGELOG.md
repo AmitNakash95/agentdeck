@@ -4,6 +4,8 @@
 
 First public release.
 
+- Website: a landing page at https://amitnakash95.github.io/agentdeck/ (source in `site/`, published by `.github/workflows/pages.yml`).
+
 - Sessions for Claude Code, Codex, Gemini CLI or a shell, each in its own git worktree and branch, in real terminals.
 - Status at a glance (working, waiting for you, done) with desktop notifications; review changes and commit in one click.
 - Shared lessons: saved once, written into every new session's `.agentdeck/LEARNINGS.md`.
