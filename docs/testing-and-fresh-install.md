@@ -51,7 +51,7 @@ Clean `git clone`, no `node_modules`, Node 22.24 through `npx -p node@22`, npm 1
 | `rm -rf node_modules && npm ci` | OK (needed the lockfile fix in #16) |
 | `server/setup.sh` (Docker) | OK, prints the admin invite code |
 | Create team, join as creator, invite, join with the code, make admin, demote | OK after the invite fix above |
-| `npm audit` | 12 findings, all dev-only (build tooling). The high one (`tar`) is fixed with an npm override; 11 moderate DoS advisories in `glob` and `minimatch` remain, pinned by electron-builder (fixing them means downgrading it). `npm audit --omit=dev` is clean, and CI audits production only |
+| `npm audit` | 12 findings, all dev-only build tooling: `tar` 7 (high) and `glob` and `minimatch` (moderate DoS) inside node-gyp and electron-builder. Forcing `tar` 8 with an npm override breaks node-gyp on Linux (it needs the tar 7 API), so they wait for those tools to update. `npm audit --omit=dev` is clean, and CI audits production only |
 
 Needs the owner: GitHub Actions fails on a billing error before any step runs (CI is verified locally with
 `dk ci-local`); a signed and notarized macOS build needs a Developer ID certificate; Windows and Linux installers were
