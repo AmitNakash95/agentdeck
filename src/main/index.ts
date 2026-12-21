@@ -3,7 +3,7 @@ import { BrowserWindow, Menu, Notification, app, clipboard, dialog, ipcMain, saf
 import type { AgentId, AppCommand, BranchState, TeamToolsView, LoginSupport, NewSessionInput, SkillsView, TeamSkill, TeamSkillsView, Session, Settings, ToolDraft, ToolImportChoice } from '../shared/types'
 import { sessionMetrics } from './metrics'
 import { CLAUDE_MODELS, ollamaModels } from './commands'
-import { RELEASES, Updates } from './updates'
+import { releasesUrl, Updates } from './updates'
 import { diagnosticsText } from './diagnostics'
 import { which } from './platform'
 import { ActivityLog, diffActivity, type Snapshot } from './activity'
@@ -586,7 +586,7 @@ ipcMain.handle('updates:install', async () => {
   // Only ever on your click: restart into a downloaded version, download an announced one, or open the release page.
   if (updates?.status.state === 'ready') await updates.install()
   else if (updates?.status.state === 'available' && updates.status.mode === 'auto') await updates.download()
-  else void shell.openExternal(RELEASES)
+  else void shell.openExternal(releasesUrl())
 })
 ipcMain.handle('sessions:list', () => sessions.list())
 ipcMain.handle('agents', () => agentAvailability())
