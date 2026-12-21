@@ -402,6 +402,7 @@ async function approvedShared(): Promise<Snapshot['shared']> {
 async function watchTeam(): Promise<void> {
   try {
     const [teammates, lessons, shared] = await Promise.all([teams.presence(), sessions.teamLessons(), approvedShared()])
+    await sessions.updateNews(lessons)
     const look: Snapshot = { presence: teammates, lessons, shared, mine: structuredClone(sessions.list()) }
     if (activity.add(diffActivity(lastLook, look, (t) => sessions.nameIn(t), (s) => sessions.teamOf(s)))) send('activity', null)
     lastLook = look
@@ -684,6 +685,8 @@ ipcMain.handle('team:setupRemote', async (e, target: { host?: unknown; port?: un
 })
 ipcMain.handle('team:presence', () => sessions.teamPresence())
 ipcMain.handle('sessions:learnings', (_e, id: string) => sessions.learnings(id))
+ipcMain.handle('sessions:sendNews', (_e, id: string) => sessions.sendNews(id))
+ipcMain.handle('sessions:dismissNews', (_e, id: string) => sessions.dismissNews(id))
 ipcMain.handle('sessions:create', async (_e, input: NewSessionInput) => {
   const s = await createSession(input)
   // Give the new worktree the team's skills right away (they are also synced every 10 minutes).

@@ -15,6 +15,7 @@ import { INSTALL_HINT, resolveAgent } from './agents'
 import { CONTEXT, WORKTREES, contextSlug, loadSessions, saveSessions } from './store'
 import type { KnowledgeService } from './knowledge/service'
 import { Team } from './team'
+import { NewsTracker, newsNote } from './lessonnews'
 import { linkDir, shellArgs, unlinkDir, userShell, which } from './platform'
 import { PERSONAL, type Teams } from './team/registry'
 import type { InitialContext } from './initialcontext'
@@ -60,6 +61,7 @@ export class SessionManager extends EventEmitter {
   /** Messages for sessions that have no process (agent missing). */
   private notes = new Map<string, string>()
   private timer = setInterval(() => this.tick(), 1000)
+  private news = new NewsTracker()
   private teamTimer = setInterval(() => void this.syncTeam(), 15_000)
   // Branches and pull requests change outside AgentDeck (CI, reviewers, merges): read them every two minutes.
   private branchTimer = setInterval(() => void this.refreshBranches(), 120_000)
@@ -79,6 +81,10 @@ export class SessionManager extends EventEmitter {
   constructor(readonly teams: Teams) {
     super()
     // Sessions saved before repo keys existed get one now.
+    for (const s of this.sessions) {
+      delete s.news
+      delete s.newsQueued
+    }
     for (const s of this.sessions) s.repoKey ??= `local/${basename(s.repo).toLowerCase()}`
     // Sessions from before multiple teams, or whose team was left, belong to the repo's team.
     for (const s of this.sessions) if (!teams.has(s.teamId)) s.teamId = teams.teamFor(s.repoKey, true)
@@ -493,6 +499,10 @@ export class SessionManager extends EventEmitter {
       this.changed()
       return
     }
+    // A new agent process reads the current lessons: news counts from here.
+    this.news.start(session.id)
+    delete session.news
+    delete session.newsQueued
     const prompt = this.firstPrompt.get(session.id)
     this.firstPrompt.delete(session.id)
     const extras =
@@ -560,6 +570,7 @@ export class SessionManager extends EventEmitter {
         this.emit('attention', s, 'waiting')
         this.changed()
       }
+      if (s.newsQueued && this.canTell(s)) void this.tellNews(s)
     }
   }
 
@@ -574,6 +585,7 @@ export class SessionManager extends EventEmitter {
   /** What you type: sending the agent something (Enter) reopens a resolved session. */
   input(id: string, data: string): void {
     const s = this.sessions.find((x) => x.id === id)
+    this.news.typed(id, data)
     if (s?.resolved && /\r/.test(data)) {
       delete s.resolved
       this.changed()
@@ -718,6 +730,59 @@ export class SessionManager extends EventEmitter {
   async learnings(id: string) {
     const s = this.get(id)
     return approvedOnly(await this.teams.get(s.teamId).learnings(s.repoKey))
+  }
+
+  /** Called with the latest approved lessons of every project (see teamLessons). */
+  async updateNews(lessons: Insights['lessons']): Promise<void> {
+    const fresh = new Map<string, { teamId: string; repo: string }>()
+    let changed = false
+    for (const s of this.sessions) {
+      if (s.agent === 'shell' || !this.live.has(s.id)) continue
+      const teamId = this.teamOf(s)
+      const news = this.news.update(s.id, lessons.filter((l) => l.teamId === teamId && l.repo === s.repoKey), { author: this.nameIn(teamId), session: s.title })
+      const ids = (n: Session['news']) => (n ?? []).map((l) => l.id).join()
+      if (ids(news) === ids(s.news)) continue
+      if (news.some((n) => !s.news?.some((o) => o.id === n.id))) fresh.set(`${teamId}\n${s.repoKey}`, { teamId, repo: s.repoKey })
+      s.news = news.length ? news : undefined
+      if (!news.length) delete s.newsQueued
+      changed = true
+    }
+    if (changed) this.changed()
+    // So LEARNINGS.md and the vault hold them before anyone is told to look.
+    await Promise.all([...fresh.values()].map((p) => this.refreshLearnings(p.teamId, p.repo).catch(() => undefined)))
+  }
+
+  /** Only after a finished turn: never mid-work, into a permission prompt, or onto something half typed. */
+  private canTell(s: Session): boolean {
+    return this.live.has(s.id) && s.status === 'waiting' && s.attention === 'done' && !this.news.hasDraft(s.id)
+  }
+
+  async sendNews(id: string): Promise<void> {
+    const s = this.get(id)
+    if (!s.news?.length) return
+    if (this.canTell(s)) return this.tellNews(s)
+    s.newsQueued = true
+    this.changed()
+  }
+
+  private async tellNews(s: Session): Promise<void> {
+    const news = s.news ?? []
+    this.news.markSeen(s.id, news.map((n) => n.id))
+    delete s.news
+    delete s.newsQueued
+    this.changed()
+    if (!news.length) return
+    this.write(s.id, newsNote(news))
+    await new Promise((r) => setTimeout(r, 250))
+    this.write(s.id, '\r')
+  }
+
+  dismissNews(id: string): void {
+    const s = this.get(id)
+    this.news.markSeen(id, (s.news ?? []).map((n) => n.id))
+    delete s.news
+    delete s.newsQueued
+    this.changed()
   }
 
   /** Teammates' sessions, per team, on the repos you work on with that team. */

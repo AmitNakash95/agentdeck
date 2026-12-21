@@ -1,5 +1,6 @@
 import { ReviewBadge, useReviewCount } from './Review'
 import { NextStep, PrChip } from './Branch'
+import { NewLessons } from './NewLessons'
 import { SubAgents } from './SubAgents'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AGENTS, STATE_LABEL, needsYou, sessionState, type AgentId, type DiffResult, type LinearIssue, type Presence, type Session, type Settings, type TeamsView } from '../../shared/types'
@@ -285,6 +286,11 @@ export function App() {
                                       {s.subagents.running}
                                     </span>
                                   )}
+                                  {!!s.news?.length && (
+                                    <span className="badge" title={`${s.news.length} new lesson${s.news.length === 1 ? '' : 's'} for this repo`}>
+                                      {s.news.length}
+                                    </span>
+                                  )}
                                   <span className="agent">{AGENTS[s.agent].label}</span>
                                 </button>
                               ))}
@@ -526,6 +532,7 @@ function SessionView({
         </div>
       </header>
       <NextStep session={session} onError={setError} />
+      <NewLessons session={session} onError={setError} />
       <SubAgents session={session} />
       <SessionStats session={session} onError={setError} />
       {error && <div className="error" onClick={() => setError('')}>{error}</div>}

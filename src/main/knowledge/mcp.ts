@@ -57,6 +57,26 @@ export const TOOLS = [
   }
 ]
 
+/** The team's lessons for this project already in the vault when the agent's server started. */
+export interface Arrivals {
+  known: Set<string>
+  /** The day it started (YYYY-MM-DD): an older lesson copied in late is history, not news. */
+  day: string
+}
+
+const teamLessons = (vault: Vault, project: string) => vault.notes().filter((n) => n.project === project && n.source.startsWith('agentdeck-lesson:'))
+
+export const arrivalsFrom = (vault: Vault, project: string, now = new Date()): Arrivals => ({ known: new Set(teamLessons(vault, project).map((n) => n.id)), day: now.toISOString().slice(0, 10) })
+
+/** A line for a search reply about lessons the team added since the session started, or ''. */
+function arrived(vault: Vault, project: string, a?: Arrivals): string {
+  if (!a) return ''
+  const fresh = teamLessons(vault, project).filter((n) => !a.known.has(n.id) && n.created >= a.day)
+  if (!fresh.length) return ''
+  const names = fresh.slice(0, 5).map((n) => `"${oneLine(n.title)}"`).join(', ')
+  return `\n\n${fresh.length === 1 ? '1 lesson was' : `${fresh.length} lessons were`} added by your team since this session started: ${names}. Read with knowledge_get.`
+}
+
 interface Rpc {
   jsonrpc?: string
   id?: string | number | null
@@ -67,12 +87,13 @@ interface Rpc {
 const text = (t: string, isError = false) => ({ content: [{ type: 'text', text: t }], ...(isError ? { isError: true } : {}) })
 
 /** The tool's answer for one call (never throws: a failure is a result the agent can read). */
-export async function callTool(vault: Vault, ctx: Context, name: string, a: Record<string, unknown>): Promise<ReturnType<typeof text>> {
+export async function callTool(vault: Vault, ctx: Context, name: string, a: Record<string, unknown>, arrivals?: Arrivals): Promise<ReturnType<typeof text>> {
   try {
     if (name === 'knowledge_search') {
       const hits = await vault.search(String(a.query ?? ''), { project: a.project === undefined ? ctx.project : oneLine(a.project), limit: Number(a.limit) || 8 })
-      if (!hits.length) return text('No notes match. If you work this out, save it with knowledge_save.')
-      return text(hits.map((h, i) => `${i + 1}. [${h.type}] ${h.name}${h.project ? ` (${h.project})` : ''}${h.tags.length ? ` #${h.tags.join(' #')}` : ''}\n   ${h.summary}`).join('\n'))
+      const news = arrived(vault, ctx.project, arrivals)
+      if (!hits.length) return text(`No notes match. If you work this out, save it with knowledge_save.${news}`)
+      return text(hits.map((h, i) => `${i + 1}. [${h.type}] ${h.name}${h.project ? ` (${h.project})` : ''}${h.tags.length ? ` #${h.tags.join(' #')}` : ''}\n   ${h.summary}`).join('\n') + news)
     }
     if (name === 'knowledge_get') {
       const n = vault.find(String(a.name ?? ''))
@@ -92,7 +113,7 @@ export async function callTool(vault: Vault, ctx: Context, name: string, a: Reco
 }
 
 /** One JSON-RPC message in, the reply out (null for notifications). */
-export async function handle(vault: Vault, ctx: Context, msg: Rpc): Promise<unknown | null> {
+export async function handle(vault: Vault, ctx: Context, msg: Rpc, arrivals?: Arrivals): Promise<unknown | null> {
   const reply = (result: unknown) => ({ jsonrpc: '2.0', id: msg.id ?? null, result })
   const fail = (code: number, message: string) => ({ jsonrpc: '2.0', id: msg.id ?? null, error: { code, message } })
   if (msg.id === undefined || msg.id === null) return null
@@ -113,7 +134,7 @@ export async function handle(vault: Vault, ctx: Context, msg: Rpc): Promise<unkn
     case 'tools/call': {
       const p = (msg.params ?? {}) as { name?: string; arguments?: Record<string, unknown> }
       if (!TOOLS.some((t) => t.name === p.name)) return fail(-32602, `Unknown tool: ${String(p.name)}`)
-      return reply(await callTool(vault, ctx, p.name!, p.arguments ?? {}))
+      return reply(await callTool(vault, ctx, p.name!, p.arguments ?? {}, arrivals))
     }
     default:
       return fail(-32601, `Method not found: ${String(msg.method)}`)
@@ -125,6 +146,12 @@ export function serve(vault: Vault, ctx: Context, input: NodeJS.ReadableStream =
   return new Promise((done) => {
     let buf = ''
     let chain = Promise.resolve()
+    let arrivals: Arrivals | undefined
+    try {
+      arrivals = arrivalsFrom(vault, ctx.project)
+    } catch {
+      /* an unreadable vault: the tools still report their own errors */
+    }
     input.setEncoding?.('utf8')
     input.on('data', (chunk: string | Buffer) => {
       buf += chunk.toString()
@@ -141,7 +168,7 @@ export function serve(vault: Vault, ctx: Context, input: NodeJS.ReadableStream =
             write(`${JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } })}\n`)
             return
           }
-          const out = await handle(vault, ctx, msg).catch((e: Error) => ({ jsonrpc: '2.0', id: msg.id ?? null, error: { code: -32603, message: e.message } }))
+          const out = await handle(vault, ctx, msg, arrivals).catch((e: Error) => ({ jsonrpc: '2.0', id: msg.id ?? null, error: { code: -32603, message: e.message } }))
           if (out) write(`${JSON.stringify(out)}\n`)
         })
       }

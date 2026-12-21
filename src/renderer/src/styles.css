@@ -804,3 +804,9 @@ button.danger.solid:disabled { opacity: 0.45; }
 .view-switch [role='tab'] { position: relative; }
 /* Sits on the tab's top corner so it never changes the tabs' widths. */
 .tab-badge { position: absolute; top: -7px; right: -7px; min-width: 17px; padding: 0 5px; height: 17px; border-radius: 9px; display: inline-grid; place-items: center; background: var(--accent, #2f6df6); color: #fff; font-size: 10.5px; font-weight: 700; line-height: 1; box-shadow: 0 0 0 2px var(--bg-solid, #fff); pointer-events: none; }
+
+/* New lessons for the open session */
+.news-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.news .sub-desc { white-space: pre-wrap; }
+.news .sub-list li { grid-template-columns: minmax(0, 1fr) auto; }
+.news .sub-head { flex: 1; justify-content: flex-start; text-align: left; box-shadow: none; }
