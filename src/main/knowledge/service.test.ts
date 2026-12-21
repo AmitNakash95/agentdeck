@@ -165,3 +165,34 @@ describe('the vault is an extra copy, never the only one', () => {
     expect(make().pendingLessons()).toEqual([])
   })
 })
+
+describe('suggested lessons and decisions in the vault', () => {
+  const lesson = { id: 'S1', repo: 'github.com/acme/shop', text: 'Start the db first. Then run the tests.', author: 'Sam', session: 's', agent: 'codex', createdAt: '2026-01-01T00:00:00Z' }
+  const ctx = { project: 'github.com/acme/shop', author: 'Amit', agent: 'claude', session: 'fix checkout', team: 'Acme', origin: 'agent' as const }
+
+  it('imports only approved lessons: a suggested or rejected one is not written into the vault', async () => {
+    const k = make()
+    expect(await k.importLessons('Acme', [{ ...lesson, status: 'suggested' }, { ...lesson, id: 'S2', text: 'Another rejected thing here.', status: 'rejected' }])).toBe(0)
+    expect(k.vault()!.notes()).toEqual([])
+    // once a person approves it, the next import brings it in
+    expect(await k.importLessons('Acme', [lesson])).toBe(1)
+  })
+
+  it('offers project decisions (and only those) for the history, once each', async () => {
+    const k = make()
+    const v = k.vault()!
+    await v.save({ title: 'We chose Postgres', body: 'Because of JSON support and tooling.', type: 'decision' }, ctx)
+    await v.save({ title: 'Reset the cache after deploys', body: '**When:** stale pages. **Do:** clear it.', type: 'lesson' }, ctx)
+    await v.save({ title: 'A decision about nothing', body: 'No project on this note at all.', type: 'decision' }, { ...ctx, project: '' })
+    const [n] = k.pendingDecisions()
+    expect(k.pendingDecisions().map((x) => x.title)).toEqual(['We chose Postgres'])
+    k.markAudited(n.id)
+    expect(k.pendingDecisions()).toEqual([])
+    expect(make().pendingDecisions()).toEqual([]) // a new process remembers
+  })
+
+  it('offers no decisions while the vault is off', () => {
+    settings = { ...DEFAULT_SETTINGS }
+    expect(make().pendingDecisions()).toEqual([])
+  })
+})

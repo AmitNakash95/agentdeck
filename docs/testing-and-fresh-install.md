@@ -3,7 +3,7 @@
 ## Coverage (`npm run test:coverage`)
 
 Scope is what the unit tests are meant to reach: `src/main/**`, `src/shared/**` and the four dialogs
-(`Confirm`, `LearningDialog`, `SettingsDialog`, `TeamDialog`). Entry points and thin glue are covered by
+(`Confirm`, `LearningDialog`, `Review`, `SettingsDialog`, `TeamDialog`). Entry points and thin glue are covered by
 `npm run smoke`, `npm run smoke:app` and `npm run test:team` instead and are excluded
 (`main/index.ts`, `menu.ts`, `tray.ts`, `sessions.ts`, `kit.ts`, `agents.ts`, `team/ssh.ts`, `team/setup.ts`, `knowledge/mcp-main.ts`).
 

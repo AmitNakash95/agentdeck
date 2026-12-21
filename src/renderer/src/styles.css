@@ -782,3 +782,13 @@ button.danger.solid:disabled { opacity: 0.45; }
 }
 :root[data-look]:not([data-look='glass']) .app *,
 :root[data-look]:not([data-look='glass']) :is(.modal, .modal-bg, .handoff-pop, .pr-chip) { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+
+/* Review lessons */
+.modal.review { width: 720px; max-width: calc(100vw - 48px); max-height: calc(100vh - 80px); overflow: auto; gap: 10px; }
+.review-list { display: flex; flex-direction: column; gap: 8px; }
+.review-item { border: 1px solid var(--line-strong); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.review-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tally { border-collapse: collapse; font-size: 12.5px; }
+.tally th, .tally td { text-align: left; padding: 3px 12px 3px 0; }
+.tally th { color: var(--muted); font-weight: 500; }
+.review-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid var(--line-strong); border-radius: 12px; padding: 10px 14px; }

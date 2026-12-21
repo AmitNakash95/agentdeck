@@ -1,11 +1,15 @@
-import type { ContextEntry, ContextSet, Learning, Member, Presence, SharedTool, SkillFile, TeamInfo, TeamSkill, ToolDraft } from '../../shared/types'
-import { http, type TeamBackend } from './backend'
+import type { ContextEntry, ContextSet, Decision, Learning, Member, Presence, SharedTool, SkillFile, TeamInfo, TeamSkill, ToolDraft } from '../../shared/types'
+import { http, type AddResult, type TeamBackend } from './backend'
 
 /**
  * Talks to the AgentDeck team server (`server/`), wherever it runs: an office machine with Docker Compose,
  * Google Cloud Run (`deploy/gcp`), AWS ECS (`deploy/aws`) or Railway (`deploy/railway`). Same API everywhere.
  */
 export class SelfHostedBackend implements TeamBackend {
+  /** The server writes the history of lessons itself, from the token that made each change. */
+  readonly auditsLessons = true
+  private reviewKnown: Promise<boolean> | undefined
+
   /** url: the server's address, or a function that opens a way to it first (an SSH tunnel) and returns it. */
   constructor(
     private url: string | (() => Promise<string>),
@@ -116,13 +120,29 @@ export class SelfHostedBackend implements TeamBackend {
     return (await this.call<{ rules: string[] }>('/v1/repos/remove', 'POST', { pattern })).rules
   }
 
+  /**
+   * Whether the server holds suggested lessons back. An older server ignores the status and would put a suggestion
+   * straight into every session, so a suggestion is never sent to one: it waits here until the server is updated.
+   */
+  private reviewReady(): Promise<boolean> {
+    return (this.reviewKnown ??= this.whoami().then(
+      (i) => i.review === true,
+      (e: Error) => {
+        this.reviewKnown = undefined // unreachable now: ask again next time
+        throw e
+      }
+    ))
+  }
+
   async listLearnings(repo: string): Promise<Learning[]> {
-    if (repo !== 'all') return this.call(`/v1/learnings?repo=${encodeURIComponent(repo)}`)
+    // review=1: suggested and rejected lessons too. Without it the server sends approved lessons only, so an older
+    // AgentDeck reading this server never puts a suggestion into a session.
+    if (repo !== 'all') return this.call(`/v1/learnings?review=1&repo=${encodeURIComponent(repo)}`)
     // Every lesson, page by page (the server pages by id). Stops on an empty page, or if a page repeats.
     const all: Learning[] = []
     const seen = new Set<string>()
     for (let after = ''; ; ) {
-      const page = await this.call<Learning[]>(`/v1/learnings?all=1${after ? `&after=${encodeURIComponent(after)}` : ''}`)
+      const page = await this.call<Learning[]>(`/v1/learnings?all=1&review=1${after ? `&after=${encodeURIComponent(after)}` : ''}`)
       const fresh = page.filter((l) => !seen.has(l.id))
       if (!fresh.length) break
       for (const l of fresh) seen.add(l.id)
@@ -132,8 +152,35 @@ export class SelfHostedBackend implements TeamBackend {
     return all.sort((a, b) => a.createdAt.localeCompare(b.createdAt))
   }
 
-  async addLearning(learning: Learning, replace = false): Promise<void> {
-    await this.call('/v1/learnings', 'POST', replace ? { ...learning, replace: true } : learning)
+  async addLearning(learning: Learning, replace = false): Promise<AddResult | void> {
+    if (learning.status && !(await this.reviewReady()))
+      throw new Error('this team server is too old to hold suggested lessons back; update it (re-run its setup or deploy script)')
+    const r = await this.call<{ skipped?: AddResult['skipped'] } | undefined>('/v1/learnings', 'POST', replace ? { ...learning, replace: true } : learning)
+    return r?.skipped ? { skipped: r.skipped } : undefined
+  }
+
+  async decideLearning(id: string, action: 'approve' | 'reject', text?: string): Promise<void> {
+    await this.call('/v1/learnings/decide', 'POST', { id, action, ...(text !== undefined ? { text } : {}) })
+  }
+
+  async listDecisions(repo: string, since?: string): Promise<Decision[]> {
+    const from = since ? `&since=${encodeURIComponent(since)}` : ''
+    if (repo !== 'all') return this.call(`/v1/decisions?repo=${encodeURIComponent(repo)}${from}`)
+    const all: Decision[] = []
+    const seen = new Set<string>()
+    for (let after = ''; ; ) {
+      const page = await this.call<Decision[]>(`/v1/decisions?all=1${from}${after ? `&after=${encodeURIComponent(after)}` : ''}`)
+      const fresh = page.filter((d) => !seen.has(d.id))
+      if (!fresh.length) break
+      for (const d of fresh) seen.add(d.id)
+      all.push(...fresh)
+      after = page.reduce((m, d) => (d.id > m ? d.id : m), after)
+    }
+    return all.sort((a, b) => a.at.localeCompare(b.at))
+  }
+
+  async addDecision(decision: Decision): Promise<void> {
+    await this.call('/v1/decisions', 'POST', decision)
   }
 
   async upsertPresence(rows: Presence[]): Promise<void> {

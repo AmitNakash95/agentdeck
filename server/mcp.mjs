@@ -6,6 +6,7 @@
 //   claude mcp add --transport http agentdeck https://<server>/mcp --header "Authorization: Bearer <token>"
 
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { LIMITS, record, verdict } from './review.mjs'
 
 const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05']
 /** The app lists a session while its updated_at is within this window (src/main/team/backend.ts). */
@@ -111,7 +112,7 @@ const TOOLS = [
     name: 'save_lesson',
     title: 'Save a lesson',
     description:
-      'Save one short, durable lesson about a project for every future session of the team. For things that cost time to discover, not progress notes.',
+      'Suggest one short, durable lesson about a project for the team. For things that cost time to discover, not progress notes. A person reviews it first: it reaches future sessions only once approved, so do not rely on it in this session. At most 5 per session and 20 a day.',
     inputSchema: obj(
       {
         repo,
@@ -198,7 +199,7 @@ export function mcp({ pool, teamName, version, kind = 'selfhosted', publicUrl, a
         `select repo, sum(live)::int as live, sum(lessons)::int as lessons, max(last) as last from (
            select repo, 1 as live, 0 as lessons, updated_at as last from presence where updated_at >= now() - interval '60 seconds'
            union all
-           select repo, 0, 1, created_at from learnings
+           select repo, 0, 1, created_at from learnings where status is null
          ) x group by repo order by max(last) desc limit 200`
       )
       const kept = await onlyAccepted(rows)
@@ -263,7 +264,7 @@ export function mcp({ pool, teamName, version, kind = 'selfhosted', publicUrl, a
 
     async team_lessons({ repo: r }) {
       const key = await accepted(normalizeRepo(need(r, 'repo')))
-      const { rows } = await pool.query('select * from learnings where repo = $1 order by created_at limit 2000', [key])
+      const { rows } = await pool.query('select * from learnings where repo = $1 and status is null order by created_at limit 2000', [key])
       const lessons = rows.map((x) => ({ date: day(x.created_at), author: x.author, task: x.session, text: x.text }))
       if (!lessons.length) return ok(`No lessons saved for ${key} yet.`, { repo: key, lessons })
       return ok(`Lessons for ${key} (${lessons.length}):\n\n` + lessons.map((l) => `- ${l.date} ${l.author} (${l.task}): ${l.text}`).join('\n'), { repo: key, lessons })
@@ -271,11 +272,18 @@ export function mcp({ pool, teamName, version, kind = 'selfhosted', publicUrl, a
 
     async save_lesson(a, who, client) {
       const key = await accepted(normalizeRepo(need(a.repo, 'repo')))
+      // An agent's lesson is a suggestion: kept and visible, but no session reads it until an admin approves it.
+      const lesson = { id: randomUUID(), repo: key, text: need(a.text, 'text', 4000), author: who.name, agent: 'mcp', session: `${optional(a.task, 'task') ?? 'remote agent'} via ${client}` }
+      const v = await verdict(pool, lesson)
+      if (v === 'rejected') return ok('Not saved: a person already rejected this lesson. Do not suggest it again.')
+      if (v === 'duplicate') return ok('Not saved: this lesson is already saved or waiting for review.')
+      if (v === 'limit') return ok(`Not saved: you reached the limit of suggestions (${LIMITS.perSession} per session, ${LIMITS.perDay} a day). Keep working; suggest it later if it still matters.`)
       await pool.query(
-        `insert into learnings (id, repo, text, author, session, agent, created_at) values (gen_random_uuid(), $1, $2, $3, $4, 'mcp', now())`,
-        [key, need(a.text, 'text', 4000), who.name, `${optional(a.task, 'task') ?? 'remote agent'} via ${client}`]
+        `insert into learnings (id, repo, text, author, session, agent, created_at, status) values ($1, $2, $3, $4, $5, 'mcp', now(), 'suggested')`,
+        [lesson.id, key, lesson.text, lesson.author, lesson.session]
       )
-      return ok(`Saved. Every new session on ${key} in ${teamName} will see it.`)
+      await record(pool, { repo: key, kind: 'suggested', subject: lesson.id, text: lesson.text, actor: who.name, by: 'agent', agent: 'mcp', session: lesson.session })
+      return ok(`Saved as a suggestion for ${teamName}. A person reviews it first; sessions on ${key} read it once it is approved.`)
     },
 
     async invite_member(a, who, _client, headers) {

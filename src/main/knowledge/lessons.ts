@@ -11,6 +11,8 @@ export interface LessonLike {
   session: string
   agent: string
   createdAt: string
+  /** Suggested or rejected: not imported (only what a person approved becomes a note). */
+  status?: string
 }
 
 /** Something AgentDeck knows that becomes one note: a team lesson, a team tool, a skill. */
@@ -84,7 +86,7 @@ export async function importItems(vault: Vault, items: Item[], seen: Set<string>
 
 /** Team lessons → notes (type lesson, in the project's folder). */
 export function lessonItems(team: string, lessons: LessonLike[]): Item[] {
-  return lessons.map((l) => ({
+  return lessons.filter((l) => !l.status).map((l) => ({
     source: `agentdeck-lesson:${l.id}`,
     title: lessonTitle(l.text),
     body: l.text.trim(),

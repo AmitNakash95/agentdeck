@@ -3,7 +3,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, realpathSync, statS
 import { basename, delimiter, dirname, join } from 'node:path'
 import { EventEmitter } from 'node:events'
 import * as pty from 'node-pty'
-import { AGENTS, MODEL_NAME, usesClaude, type AgentId, type BranchState, type Insights, type Learning, type NewSessionInput, type Session } from '../shared/types'
+import { AGENTS, MODEL_NAME, usesClaude, type AgentId, type BranchState, type Insights, type Learning, type NewSessionInput, type ReviewItem, type ReviewView, type Session } from '../shared/types'
+import { approvedOnly, tally } from '../shared/review'
 import { SESSION_FILE, findPr, nextStep, prNumber, sessionContext, upstreamOf } from './branch'
 import * as g from './git'
 import { handoffPrompt, sessionRecap } from './metrics'
@@ -124,7 +125,7 @@ export class SessionManager extends EventEmitter {
   private async refreshKnowledge(repoKey: string, dirs: string[], team: string, learnings: Learning[]): Promise<void> {
     if (!this.knowledge?.enabled) return
     try {
-      await this.knowledge.importLessons(team, learnings)
+      await this.knowledge.importLessons(team, approvedOnly(learnings))
       this.knowledge.writeDigest(repoKey, dirs)
     } catch {
       /* the vault is unreachable: the next refresh tries again */
@@ -151,6 +152,36 @@ export class SessionManager extends EventEmitter {
       }
     }
     await this.shareKnowledge().catch(() => undefined)
+    await this.recordDecisionNotes().catch(() => undefined)
+  }
+
+  /**
+   * Project decisions written as `type: decision` notes go into the project's decision history (once each), with who wrote
+   * them: an agent (its name and session) or a person. The note itself stays where it is.
+   */
+  private async recordDecisionNotes(): Promise<void> {
+    const k = this.knowledge
+    if (!k) return
+    for (const n of k.pendingDecisions()) {
+      const mine = this.sessions.filter((x) => x.repoKey === n.project)
+      const s = mine.find((x) => this.teams.get(x.teamId).id === n.team) ?? mine[0]
+      if (!s) continue
+      const team = this.teams.get(s.teamId)
+      await team.refreshRules()
+      if (team.lockReason(s.repoKey, s.repo)) continue
+      await team.record({
+        id: crypto.randomUUID(),
+        repo: s.repoKey,
+        kind: 'decision',
+        subject: n.id,
+        text: `${n.title}\n${n.body}`.slice(0, 4000),
+        actor: n.author || team.config.user,
+        by: n.agent ? 'agent' : 'person',
+        ...(n.agent ? { agent: n.agent } : {}),
+        at: new Date().toISOString()
+      })
+      k.markAudited(n.id)
+    }
   }
 
   /**
@@ -174,7 +205,15 @@ export class SessionManager extends EventEmitter {
       await team.refreshRules()
       if (team.lockReason(s.repoKey, s.repo)) continue
       const text = `${n.title}\n${n.body}`.slice(0, 4000)
-      const learning = await team.addLearning({ repo: s.repoKey, text, session: 'Knowledge vault', agent: Object.hasOwn(AGENTS, n.agent) ? (n.agent as AgentId) : 'shell' })
+      const input = { repo: s.repoKey, text, session: 'Knowledge vault', agent: Object.hasOwn(AGENTS, n.agent) ? (n.agent as AgentId) : 'shell' }
+      if (agent.includes(n)) {
+        // An agent wrote it: it waits in Review as a suggestion, and no session reads it until a person approves it.
+        const r = await team.suggestLesson(input)
+        if ('skipped' in r && r.skipped === 'limit') continue // the agent used up its suggestions: try again later
+        k.markShared(n.id, 'learning' in r ? r.learning.id : undefined)
+        continue
+      }
+      const learning = await team.addLearning(input)
       k.markShared(n.id, learning.id)
       await this.refreshLearnings(team.id, s.repoKey).catch(() => '')
     }
@@ -676,9 +715,9 @@ export class SessionManager extends EventEmitter {
     return this.refreshLearnings(team.id, s.repoKey)
   }
 
-  learnings(id: string) {
+  async learnings(id: string) {
     const s = this.get(id)
-    return this.teams.get(s.teamId).learnings(s.repoKey)
+    return approvedOnly(await this.teams.get(s.teamId).learnings(s.repoKey))
   }
 
   /** Teammates' sessions, per team, on the repos you work on with that team. */
@@ -695,7 +734,8 @@ export class SessionManager extends EventEmitter {
         if (st) changes[s.id] = { commits: st.commits, files: st.files, added: st.added, removed: st.removed, uncommitted: st.uncommitted }
       })
     )
-    return { changes, lessons: (await this.teamLessons()).slice(0, 30) }
+    const all = await this.projectLessons()
+    return { changes, lessons: approvedOnly(all).slice(0, 30), suggested: all.filter((l) => l.status === 'suggested').length }
   }
 
   /** The team each session shares with (a session of a team you left falls back to Personal). */
@@ -708,8 +748,13 @@ export class SessionManager extends EventEmitter {
     return this.teams.get(teamId).config.user
   }
 
-  /** Lessons on the projects you have sessions in, per team, newest first. */
+  /** Approved lessons on the projects you have sessions in, per team, newest first. */
   async teamLessons(): Promise<Insights['lessons']> {
+    return approvedOnly(await this.projectLessons())
+  }
+
+  /** Every lesson on those projects, whatever its status. */
+  private async projectLessons(): Promise<Insights['lessons']> {
     const pairs = new Map<string, { teamId: string; repo: string }>()
     for (const s of this.sessions) {
       const teamId = this.teamOf(s)
@@ -720,6 +765,42 @@ export class SessionManager extends EventEmitter {
     )
       .flat()
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  }
+
+  /** Review: what waits for a person, what is approved, the history and what each agent suggested, on your projects. */
+  async review(): Promise<ReviewView> {
+    const pairs = new Map<string, { teamId: string; repo: string }>()
+    for (const s of this.sessions) {
+      const teamId = this.teamOf(s)
+      pairs.set(`${teamId}\n${s.repoKey}`, { teamId, repo: s.repoKey })
+    }
+    const items: ReviewItem[] = []
+    const history: ReviewView['history'] = []
+    const canReview = new Map<string, boolean>()
+    for (const p of pairs.values()) {
+      const team = this.teams.get(p.teamId)
+      if (!canReview.has(p.teamId)) canReview.set(p.teamId, await team.canReview())
+      const lessons = await team.learnings(p.repo).catch(() => [] as Learning[])
+      for (const l of lessons) items.push({ ...l, teamId: p.teamId, teamName: team.name, canReview: canReview.get(p.teamId)! })
+      for (const d of (await team.decisions(p.repo).catch(() => [])).slice(-300)) history.push({ ...d, teamId: p.teamId, teamName: team.name })
+    }
+    items.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    history.sort((a, b) => b.at.localeCompare(a.at))
+    return {
+      suggested: items.filter((l) => l.status === 'suggested'),
+      approved: items.filter((l) => !l.status).slice(0, 200),
+      history: history.slice(0, 500),
+      tally: tally(history, items)
+    }
+  }
+
+  /** A person's decision on a lesson. Sessions get the new LEARNINGS.md at once. */
+  async decide(teamId: string, repo: string, id: string, action: 'approve' | 'reject', text?: string): Promise<ReviewView> {
+    const team = this.teams.get(teamId)
+    if (!(await team.canReview())) throw new Error(`Only the admin of ${team.name} approves and rejects lessons`)
+    await team.decide(repo, id, action, text)
+    await this.refreshLearnings(team.id, repo).catch(() => '')
+    return this.review()
   }
 
   /** After leaving a team: its sessions keep running, now private to this computer. */

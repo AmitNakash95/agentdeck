@@ -39,7 +39,7 @@ AgentDeck deals each agent its own hand:
 |---|---|---|
 | 🃏 **Parallel agents** | They edit the same checkout and collide | Each session gets its own git worktree and branch, automatically |
 | 👀 **Who needs me?** | Tab through terminals | 🟢 working · 🟠 needs you · ○ done · resolved, the agents each one spawned, and a desktop ping |
-| 🧠 **Lessons** | Lost when the chat ends | "Save learning" once and every future session, yours or a teammate's, starts with it. Always stored in your primary store: this computer, or your team's server or cloud |
+| 🧠 **Lessons** | Lost when the chat ends | "Save learning" once and every future session, yours or a teammate's, starts with it. What an AI agent learns is kept as a *suggestion* until you approve it, and every decision is logged per project. Always stored in your primary store: this computer, or your team's server or cloud |
 | 👥 **Teams** | "Is anyone on the checkout bug?" | Teammates' live sessions show up next to yours, grouped by team and project. Be in as many teams as you like |
 | 🌐 **Remote agents** | Cloud and CI agents are invisible and start from zero | Over MCP they register sessions that show up in everyone's sidebar, read and save lessons, and see who is on what |
 | 📊 **Overview** | Status meetings and Slack pings | One screen: what waits for you and since when, what changed and needs review, who is on which project, what the team just learned |
@@ -148,7 +148,7 @@ claude mcp add --transport http agentdeck https://your-team.example.com/mcp --he
 |---|---|
 | `start_session` / `update_session` / `end_session` | Register its work on a project: it appears in every teammate's sidebar (tagged *remote*) and Overview, with status (working or waiting for a person), title and branch, until it ends |
 | `list_sessions` / `list_projects` | See who (people and agents) is on what, before starting duplicate work |
-| `team_lessons` / `save_lesson` | Read the team's lessons for a repo, and save new ones |
+| `team_lessons` / `save_lesson` | Read the team's approved lessons for a repo, and suggest a new one (a person approves it first; at most 5 per session and 20 a day) |
 | `team_info` | Team name, its own name and role |
 | `invite_member` / `remove_member` | Admin tokens only: add or remove members and their agents |
 
@@ -178,7 +178,9 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 - Teammates' sessions appear by repo, matched on the `origin` URL (SSH and HTTPS count as the same repo).
 - **Repositories locked to teams**: the admin lists the repositories a team accepts (`github.com/acme/shop`, or `github.com/acme/*` for all of an owner), and the team server refuses sessions, lessons and tools from any other, over MCP too. A repository can pin itself with a committed `.agentdeck.json` (`{"teams": ["teams.acme.dev"]}`, or `[]` to stay Personal), and a repository AgentDeck has never seen starts Personal. A private repository never reaches the wrong team by a wrong click.
 - **Shared lessons**: saved to the project's primary store (this computer for Personal, or the team's server, cloud or Supabase), whatever else you turn on. `.agentdeck/LEARNINGS.md` in every worktree, kept out of git; agents are told to read it first. Optional extras such as the knowledge vault only add copies.
-- **Overview** (`⌘0` / `Ctrl+0`): what needs you, longest first; changes to review, sized in lines; who is on which project, with overlaps flagged; the **team activity** feed (who started and finished what, lessons, approved skills and tools, merged pull requests); the latest lessons.
+- **Suggested lessons**: a lesson you save with "Save learning" is approved at once. A lesson an AI agent writes (over MCP `save_lesson`, or a `type: lesson` note it saves in your knowledge vault) is kept as a *suggestion*: visible in **Overview → Review**, never lost, but not in `LEARNINGS.md`, not in the vault import and not read by any session until a person approves it. You can approve, edit then approve, or reject; rejecting an approved lesson removes it from future sessions. Review shows which agent and session suggested each one and a tally per agent (suggested, approved, edited, rejected, waiting). An agent session may suggest 5 lessons and an agent 20 a day (rolling 24 hours); text you rejected is not suggested again. On a team server the admin (or the creator) decides; on Personal and Supabase you do. Review first is the only mode in this version.
+- **Decision history per project**: an append-only log of who did what to each lesson (suggested by which agent and session, approved, edited with the text before and after, rejected, removed) and of project decisions an agent or you wrote as `type: decision` notes in the knowledge vault. It is stored with the lessons (this computer, the team server's database or Supabase), so everyone on the team reads the same history, it is part of every backup, and nothing can edit or delete an entry (the team server's database refuses it). See it in **Overview → Review → History**.
+- **Overview** (`⌘0` / `Ctrl+0`): what needs you, longest first; changes to review, sized in lines; who is on which project, with overlaps flagged; the **team activity** feed (who started and finished what, lessons, approved skills and tools, merged pull requests); the latest lessons, and a banner when suggested lessons wait for your review.
 - **Admins**: whoever created the team is its creator and can make members admins (and take it back). Admins invite and remove members and approve shared tools, skills and context; only the creator manages admins.
 - **MCP endpoint** on every team server: remote agents do what a person in AgentDeck does.
 - **Your own hardware**: put the team server on a remote computer you reach over SSH. AgentDeck installs it there, keeps it closed to the network, and connects through an encrypted tunnel that reopens after sleep or a network change.
@@ -204,7 +206,7 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 - Approved skills reach every teammate's sessions as `.claude/skills/<name>` (kept out of git), listed in `.agentdeck/SKILLS.md` for other agents. Needs a team server: Supabase teams have no admin.
 
 **Your data**
-- **Backups of lessons, tools and skills**: export every lesson from every team, every tool you use and each team's skills as one Markdown file that people and AI agents can read as is. Or schedule daily or weekly backups into a folder; the newest 30 are kept.
+- **Backups of lessons, tools and skills**: export every lesson from every team (with its status), the decision history, every tool you use and each team's skills as one Markdown file that people and AI agents can read as is. Or schedule daily or weekly backups into a folder; the newest 30 are kept.
 - **Versioned in git**: point backups at a git repository (a private one) and each change becomes a commit, pushed for you, so every version of every lesson stays in the history. AgentDeck never pushes to a repository GitHub reports as public. A backup that misses a team (offline, older server) says so, and is retried.
 - **Import** asks about each lesson or tool that changed since the backup: keep current, use the backup's, or keep both. Tools from a backup are added only if you tick them, with their scripts shown, since a script runs on your computer. AgentDeck keeps a private snapshot before anything that would lose history.
 
@@ -229,7 +231,7 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 - **Initial context only with an admin's approval.** A shared preprompt steers every teammate's agent, so on a team server a member's change reaches nobody until the admin has read and approved it. Only a fixed sentence is put on the agent's command line, never the text itself; attached files are plain data, copied under checked names, never made executable or run.
 - **Skills only with an admin's approval.** On a team server, a member's skill reaches nobody until the admin has read and approved it; the server refuses file paths that leave the skill's folder.
 - **Signed, attested releases.** Release builds are signed when certificates are set, and every file has a Sigstore build-provenance attestation and a checksum ([how to verify](docs/RELEASING.md#verifying-a-download)).
-- **Lessons are notes, not orders.** Agents get every lesson quoted, with a header saying they never outrank you.
+- **Lessons are notes, not orders, and agents' lessons wait for a person.** Agents get every approved lesson quoted, with a header saying they never outrank you. A lesson an agent writes is only a suggestion until a person approves it, so one agent cannot teach the next one something you never saw.
 - **Hardened app.** A sandboxed renderer with a strict CSP; Electron fuses set (no running as Node, ASAR integrity); `~/.agentdeck` and backups readable only by you.
 - **Small attack surface.** The team server image is Alpine with Node and the app only (no npm), scanned for vulnerabilities on every change.
 - **Checked on every change.** CI on macOS, Linux and Windows; CodeQL, Trivy, gitleaks, npm audit, zizmor and OpenSSF Scorecard; Dependabot; actions pinned to SHAs.
@@ -260,6 +262,7 @@ npm run dist           # unsigned, unpacked app for this OS in dist/
 | Teams registry, storage backends, invites, outbox, presence, SSH tunnel | `src/main/team/` |
 | Repositories locked to teams (server list, `.agentdeck.json`) | `src/main/team/lock.ts`, `server/repos.mjs` |
 | Lesson backups (format, export, import, schedule) | `src/shared/lessons.ts`, `src/main/backup.ts` |
+| Suggested lessons, limits, decision history | `src/shared/review.ts`, `src/main/team/index.ts`, `server/review.mjs`, `src/renderer/src/Review.tsx`; [`docs/design/suggested-lessons.md`](docs/design/suggested-lessons.md) |
 | Desktop notifications | `src/main/notify.ts` |
 | Hand off (safe stop), search, pull requests | `src/main/handoff.ts`, `src/main/metrics.ts`, `src/main/search.ts`, `src/main/pr.ts` |
 | Branch and pull request state, next step | `src/main/branch.ts`, `src/renderer/src/Branch.tsx` |

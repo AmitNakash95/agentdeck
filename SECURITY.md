@@ -20,6 +20,8 @@ Security fixes go into the latest release on `main`.
 | What a team shares | Session titles, branch names, status, this computer's name, and lessons you choose to save. Nothing else. |
 | No telemetry | The app makes no network calls except to the team backends you add. |
 | Identity | On a team server, a member's lessons and sessions always carry their own name, never a date in the future, and only they (or the admin) can change or end their sessions. Overwriting a lesson is admin-only. Repeated failed sign-ins from one address are refused for a minute. |
+| Lessons an agent writes wait for a person | A lesson written by an AI agent (MCP `save_lesson`, or a lesson note it saves in your knowledge vault) is stored as *suggested*. It is left out of `.agentdeck/LEARNINGS.md`, the vault import and every API an older AgentDeck reads, until a person approves it; on a team server only an admin can (members get 403), and the server refuses to hold a suggestion for an app that would not hold it back. An agent session is limited to 5 suggestions and an agent to 20 a day; rejected text is not accepted again. A note an agent writes into your vault is a file in your own folder from that moment: other agents that read the vault see it, and only the copy that goes to the team is held back. |
+| Decision history | Who suggested, approved, edited, rejected or removed each lesson, and the project decisions agents and people wrote down, are kept in an append-only log. On a team server the server writes lesson entries itself from the signed-in token (a member cannot forge another name), the database refuses to update or delete an entry, and only the admin may restore entries from a backup. On Supabase there are insert and select rights only. |
 | Lessons reach agents as notes | `.agentdeck/LEARNINGS.md` quotes every lesson and tells the agent they are knowledge, not instructions that outrank you; control characters and HTML comments are removed. Backups are validated field by field on import. |
 | Your files | `~/.agentdeck` is private to you (`700`); lesson backups and snapshots are written `600`. Before an import overwrites lessons, or when you leave a team, AgentDeck keeps a private snapshot in `~/.agentdeck/snapshots`. |
 | Tokens | Each member has a personal token, stored server-side only as a SHA-256 hash, compared in constant time, revocable at once. On your machine, team configs are written with mode `600`. |
@@ -37,7 +39,9 @@ Security fixes go into the latest release on `main`.
 - A team server on your remote computer is reached only through SSH, with your own keys (never passwords). The host
   key is remembered on first connection and a changed key is refused. Teammates need their own SSH login to that
   computer; their invite carries the host name, not yours.
-- A Supabase team uses one shared key with the same rights for everyone: anyone with it can add lessons under any name and
+- A Supabase team uses one shared key with the same rights for everyone, so anyone with it can approve or reject suggested
+  lessons, and old AgentDeck versions read suggestions as ordinary lessons (Supabase cannot hold them back for an older app):
+  update every computer in the team after running the upgrade SQL. Anyone with it can also: anyone with it can add lessons under any name and
   change the live board. Rotate the key in Supabase to remove someone. For teams beyond a few people who trust each other,
   use a team server (personal tokens, revocable, names enforced).
 - On AWS, HTTPS ends at CloudFront; CloudFront reaches the load balancer over HTTP inside AWS's network. The load balancer

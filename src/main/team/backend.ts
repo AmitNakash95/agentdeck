@@ -1,4 +1,4 @@
-import type { BackendKind, Learning, Presence } from '../../shared/types'
+import type { BackendKind, Decision, Learning, Presence } from '../../shared/types'
 
 /**
  * Team storage. Every backend stores the same two things:
@@ -7,12 +7,27 @@ import type { BackendKind, Learning, Presence } from '../../shared/types'
  */
 export interface TeamBackend {
   readonly kind: BackendKind
+  /**
+   * true: the backend writes the history of lessons itself, from who is signed in (a team server), so the app only adds
+   * project decisions. Elsewhere the app writes every entry.
+   */
+  readonly auditsLessons?: boolean
   /** Throws with a readable reason when the backend cannot be reached or rejects the credentials. */
   check(): Promise<void>
   /** 'all': every lesson in the team, on any project. */
   listLearnings(repo: string | 'all'): Promise<Learning[]>
-  /** replace: overwrite a lesson with the same id (restoring a backup); otherwise an existing id is left alone. */
-  addLearning(learning: Learning, replace?: boolean): Promise<void>
+  /**
+   * replace: overwrite a lesson with the same id (restoring a backup); otherwise an existing id is left alone.
+   * A team server may decline a suggestion (a person rejected the same text, it is saved already, the agent used up its
+   * suggestions) and says so; nothing is stored then.
+   */
+  addLearning(learning: Learning, replace?: boolean): Promise<AddResult | void>
+  /** Approves a suggested lesson (with its text as edited), or rejects it; rejecting an approved lesson removes it from sessions. */
+  decideLearning(id: string, action: 'approve' | 'reject', text?: string): Promise<void>
+  /** The decision history: append-only, per project or 'all'. since: only entries at or after this time. */
+  listDecisions(repo: string | 'all', since?: string): Promise<Decision[]>
+  /** Adds one entry to the history. An id that exists is left alone; entries are never changed or removed. */
+  addDecision(decision: Decision): Promise<void>
   upsertPresence(rows: Presence[]): Promise<void>
   removePresence(ids: string[]): Promise<void>
   /** repos 'all': every live session in the team, on any project. */
@@ -23,6 +38,10 @@ export interface TeamBackend {
   removeRepoRule?(pattern: string): Promise<string[]>
   /** Releases what the backend holds open (an SSH tunnel). */
   close?(): void
+}
+
+export interface AddResult {
+  skipped?: 'rejected' | 'duplicate' | 'limit'
 }
 
 /** Presence older than this is treated as gone (the app crashed or the laptop slept). */

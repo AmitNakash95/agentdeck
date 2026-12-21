@@ -1,8 +1,9 @@
 import { chmodSync, existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs'
 import { hostname, userInfo } from 'node:os'
 import { join } from 'node:path'
-import type { Learning, Member, Presence, Session, TeamConfig, TeamInfo, TeamStatus, TeamSummary } from '../../shared/types'
+import type { Decision, Learning, Member, Presence, Session, TeamConfig, TeamInfo, TeamStatus, TeamSummary } from '../../shared/types'
 import { AGENTS } from '../../shared/types'
+import { approvedOnly, decisionKind, lessonEvent, normText, SUGGESTION_LIMITS, suggestionVerdict, type Verdict } from '../../shared/review'
 import { PRESENCE_TTL_MS, type TeamBackend } from './backend'
 import { CloudBackend } from './cloud'
 import { LocalBackend } from './local'
@@ -38,6 +39,7 @@ export class Team {
   readonly machine = process.env.AGENTDECK_MACHINE || hostname()
   private configFile: string
   private outboxFile: string
+  private decisionOutboxFile: string
   private cacheDir: string
   private lastError: string | undefined
   private published = new Set<string>()
@@ -57,6 +59,7 @@ export class Team {
   ) {
     this.configFile = join(dir, 'config.json')
     this.outboxFile = join(dir, 'team', 'outbox.json')
+    this.decisionOutboxFile = join(dir, 'team', 'decisions-outbox.json')
     this.cacheDir = join(dir, 'team', 'cache')
     mkdirSync(this.cacheDir, { recursive: true })
     this.config = this.readConfig()
@@ -189,7 +192,7 @@ export class Team {
   }
 
   status(): TeamStatus {
-    return { backend: this.backend.kind, ok: !this.lastError, error: this.lastError, pending: this.outbox().length }
+    return { backend: this.backend.kind, ok: !this.lastError, error: this.lastError, pending: this.outbox().length + this.decisionOutbox().length }
   }
 
   private async attempt<T>(fn: () => Promise<T>): Promise<T> {
@@ -255,35 +258,145 @@ export class Team {
     writeFileSync(this.outboxFile, JSON.stringify(items, null, 2))
   }
 
-  async addLearning(input: Omit<Learning, 'id' | 'createdAt' | 'author'>): Promise<Learning> {
-    const learning: Learning = {
-      ...input,
-      id: crypto.randomUUID(),
-      author: this.config.user,
-      createdAt: new Date().toISOString()
+  private decisionOutbox(): Decision[] {
+    try {
+      return JSON.parse(readFileSync(this.decisionOutboxFile, 'utf8')) as Decision[]
+    } catch {
+      return []
     }
+  }
+
+  private setDecisionOutbox(items: Decision[]): void {
+    writeFileSync(this.decisionOutboxFile, JSON.stringify(items, null, 2))
+  }
+
+  /** A lesson a person saves: approved at once (an AI agent's lesson goes through suggestLesson instead). */
+  async addLearning(input: Omit<Learning, 'id' | 'createdAt' | 'author' | 'status'>): Promise<Learning> {
+    const learning = this.newLearning(input)
     try {
       await this.attempt(() => this.backend.addLearning(learning))
     } catch {
       this.setOutbox([...this.outbox(), learning])
     }
+    if (!this.backend.auditsLessons) await this.record(lessonEvent('saved', learning, { actor: learning.author, by: 'person' }))
     return learning
   }
 
-  /** Uploads learnings saved while offline. Returns how many are still waiting. */
+  private newLearning(input: Omit<Learning, 'id' | 'createdAt' | 'author' | 'status'>, status?: Learning['status']): Learning {
+    return {
+      ...input,
+      id: crypto.randomUUID(),
+      author: this.config.user,
+      createdAt: new Date().toISOString(),
+      ...(status ? { status } : {})
+    }
+  }
+
+  /**
+   * A lesson an AI agent wrote: kept and visible in Review, but no session reads it until a person approves it. Not kept
+   * when a person rejected the same text, when it is saved already, or (a few) when the agent used up its suggestions.
+   */
+  async suggestLesson(input: Omit<Learning, 'id' | 'createdAt' | 'author' | 'status'>): Promise<{ learning: Learning } | { skipped: Exclude<Verdict, 'ok'> }> {
+    const learning = this.newLearning(input, 'suggested')
+    const existing = await this.learnings(input.repo)
+    // A team server counts suggestions itself; elsewhere the history is what counts them.
+    const since = new Date(Date.now() - SUGGESTION_LIMITS.windowMs).toISOString()
+    const recent = this.backend.auditsLessons ? [] : await this.decisions('all', since).catch(() => [])
+    const verdict = suggestionVerdict(learning, existing, recent)
+    if (verdict !== 'ok') return { skipped: verdict }
+    try {
+      const done = await this.attempt(() => this.backend.addLearning(learning))
+      if (done?.skipped) return { skipped: done.skipped }
+    } catch {
+      this.setOutbox([...this.outbox(), learning])
+    }
+    if (!this.backend.auditsLessons) await this.record(lessonEvent('suggested', learning, { actor: learning.author, by: 'agent' }))
+    return { learning }
+  }
+
+  /** Adds an entry to the history, or keeps it in the outbox until the backend is back. */
+  async record(d: Decision): Promise<void> {
+    try {
+      await this.attempt(() => this.backend.addDecision(d))
+    } catch {
+      this.setDecisionOutbox([...this.decisionOutbox(), d])
+    }
+  }
+
+  /** Whether you may approve and reject here: anyone on Personal or Supabase, the admin on a team server. */
+  async canReview(): Promise<boolean> {
+    if (!this.server()) return true
+    return (await this.info().catch(() => null))?.role === 'admin'
+  }
+
+  /**
+   * A person's decision on a lesson: approve (optionally with the text edited), or reject (an approved lesson is removed
+   * from every session). The history keeps who decided, when, and the text before an edit.
+   */
+  async decide(repo: string, id: string, action: 'approve' | 'reject', text?: string): Promise<void> {
+    const lesson = (await this.learnings(repo)).find((l) => l.id === id)
+    if (!lesson) throw new Error('That lesson is not in this team any more')
+    if (this.outbox().some((l) => l.id === id)) throw new Error('That lesson has not reached the team yet; try again when it is back online')
+    const edited = text?.trim()
+    if (action === 'approve' && edited !== undefined && !edited) throw new Error('A lesson cannot be empty')
+    if (action === 'approve' && !lesson.status && (edited === undefined || normText(edited) === normText(lesson.text))) return // nothing to decide
+    if (action === 'reject' && lesson.status === 'rejected') return
+    await this.attempt(() => this.backend.decideLearning(id, action, edited))
+    if (this.backend.auditsLessons) return // the server wrote it, from who is signed in
+    const kind = decisionKind(lesson, action, edited)
+    await this.record(
+      lessonEvent(kind, lesson, { actor: this.config.user, by: 'person' }, kind === 'edited' ? { before: lesson.text, text: edited } : {})
+    )
+  }
+
+  /** Uploads learnings and history saved while offline. Returns how many are still waiting. */
   async flush(): Promise<number> {
     const queued = this.outbox()
     const left: Learning[] = []
     for (const l of queued) {
       try {
-        await this.attempt(() => this.backend.addLearning(l))
+        const done = await this.attempt(() => this.backend.addLearning(l))
+        // Used up its suggestions for now: try again later.
+        if (done?.skipped === 'limit') left.push(l)
       } catch (e) {
         // Refused for good (the team does not accept that repository): retrying would never succeed.
         if (!/accepts only the repositories/.test((e as Error).message)) left.push(l)
       }
     }
     if (queued.length !== left.length) this.setOutbox(left)
-    return left.length
+    const entries = this.decisionOutbox()
+    const waiting: Decision[] = []
+    for (const d of entries) {
+      try {
+        await this.attempt(() => this.backend.addDecision(d))
+      } catch (e) {
+        if (!/accepts only the repositories/.test((e as Error).message)) waiting.push(d)
+      }
+    }
+    if (entries.length !== waiting.length) this.setDecisionOutbox(waiting)
+    return left.length + waiting.length
+  }
+
+  /** Restores history entries from a backup, as they were. Best effort: an entry the team refuses (only the admin may restore another person's) is skipped. */
+  async restoreDecisions(list: Decision[]): Promise<number> {
+    let done = 0
+    for (const d of list) {
+      try {
+        await this.attempt(() => this.backend.addDecision(d))
+        done++
+      } catch {
+        /* refused or unreachable: the backup still has it */
+      }
+    }
+    return done
+  }
+
+  /** The decision history of a project, or 'all'; entries still waiting to upload are included. since: from this time on. */
+  async decisions(repo: string | 'all', since?: string): Promise<Decision[]> {
+    const remote = await this.attempt(() => this.backend.listDecisions(repo, since)).catch(() => [] as Decision[])
+    const ids = new Set(remote.map((d) => d.id))
+    const waiting = this.decisionOutbox().filter((d) => (repo === 'all' || d.repo === repo) && (!since || d.at >= since) && !ids.has(d.id))
+    return [...remote, ...waiting].sort((a, b) => a.at.localeCompare(b.at))
   }
 
   /**
@@ -364,8 +477,9 @@ export class Team {
    */
   static render(repo: string, learnings: Learning[]): string {
     const flat = (s: string) => clean(s).replace(/\s+/g, ' ').trim()
-    const lines = learnings.map((l) => {
-      const by = `${l.createdAt.slice(0, 10)} · ${flat(l.author)}${l.session ? ` · ${flat(l.session)}` : ''} · ${AGENTS[l.agent]?.label ?? 'agent'}`
+    // Suggested and rejected lessons are not read by any session: only what a person approved.
+    const lines = approvedOnly(learnings).map((l) => {
+      const by = `${l.createdAt.slice(0, 10)} · ${flat(l.author)}${l.session ? ` · ${flat(l.session)}` : ''} · ${(l.agent !== 'mcp' && AGENTS[l.agent]?.label) || 'agent'}`
       const body = clean(l.text)
         .trim()
         .split(/\r?\n/)

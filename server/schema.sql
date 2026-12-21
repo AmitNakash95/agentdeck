@@ -97,3 +97,31 @@ create table if not exists initial_context (
   decided_at  timestamptz
 );
 create index if not exists initial_context_scope on initial_context (scope, status);
+
+-- Suggested lessons: a lesson an AI agent saves waits as 'suggested' until an admin approves it; a rejected one is kept so
+-- the same text is not suggested again. No status (null) means approved, which every lesson saved before this is.
+alter table learnings add column if not exists status text check (status in ('suggested', 'rejected'));
+
+-- The decision history of each project: who suggested, saved, approved, edited, rejected or removed a lesson, and the
+-- project decisions agents and people wrote down. Append-only: the database refuses to change or delete an entry.
+create table if not exists decisions (
+  id          uuid primary key,
+  repo        text not null,
+  kind        text not null check (kind in ('suggested', 'saved', 'approved', 'edited', 'rejected', 'removed', 'decision')),
+  subject     text not null,
+  text        text not null default '' check (length(text) <= 4000),
+  before_text text check (length(before_text) <= 4000),
+  actor       text not null,
+  actor_type  text not null check (actor_type in ('person', 'agent')),
+  agent       text,
+  session     text,
+  created_at  timestamptz not null default now()
+);
+create index if not exists decisions_repo on decisions (repo, created_at);
+create or replace function decisions_append_only() returns trigger language plpgsql as $$
+begin
+  raise exception 'the decision history is append-only';
+end
+$$;
+drop trigger if exists decisions_no_change on decisions;
+create trigger decisions_no_change before update or delete on decisions for each row execute function decisions_append_only();

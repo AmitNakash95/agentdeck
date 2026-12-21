@@ -1,0 +1,255 @@
+import { useEffect, useMemo, useState } from 'react'
+import { agentLabel } from '../../shared/review'
+import type { ReviewItem, ReviewView } from '../../shared/types'
+
+type Tab = 'suggested' | 'approved' | 'history'
+
+const VERB: Record<string, string> = {
+  suggested: 'suggested a lesson',
+  saved: 'saved a lesson',
+  approved: 'approved a lesson',
+  edited: 'edited and approved a lesson',
+  rejected: 'rejected a lesson',
+  removed: 'removed a lesson',
+  decision: 'recorded a decision'
+}
+const project = (repo: string) => repo.split('/').slice(-2).join('/')
+const day = (iso: string) => iso.slice(0, 10)
+
+/**
+ * Review: lessons AI agents suggested wait here until a person approves them (nothing a session reads changes before
+ * that); approved lessons can be removed again; the history shows every decision on every project, and never changes.
+ */
+export function ReviewDialog({ onClose, onChanged }: { onClose: () => void; onChanged?: () => void }) {
+  const [view, setView] = useState<ReviewView | null>(null)
+  const [tab, setTab] = useState<Tab>('suggested')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null)
+  const [removing, setRemoving] = useState('')
+  const [picked, setPicked] = useState<Set<string>>(new Set())
+  const [only, setOnly] = useState('')
+
+  useEffect(() => {
+    let alive = true
+    window.api
+      .reviewList()
+      .then((v) => alive && setView(v))
+      .catch((e: Error) => alive && setError(e.message))
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  const run = async (items: ReviewItem[], action: 'approve' | 'reject', text?: string) => {
+    if (busy || !items.length) return
+    setBusy(true)
+    setError('')
+    try {
+      let next: ReviewView | undefined
+      for (const l of items) next = await window.api.reviewDecide(l.teamId, l.repo, l.id, action, text)
+      if (next) setView(next)
+      setEditing(null)
+      setRemoving('')
+      setPicked(new Set())
+      onChanged?.()
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const fromAgent = useMemo(() => new Set(view?.history.filter((h) => h.kind === 'suggested').map((h) => h.subject)), [view])
+  const projects = useMemo(() => [...new Set(view?.history.map((h) => h.repo))].sort(), [view])
+  const history = (view?.history ?? []).filter((h) => !only || h.repo === only)
+  const open = (view?.suggested ?? []).filter((l) => l.canReview)
+
+  return (
+    <div className="modal-bg" onClick={onClose}>
+      <div className="modal review" role="dialog" aria-modal="true" aria-labelledby="review-title" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.key === 'Escape' && onClose()}>
+        <h2 id="review-title">Review lessons</h2>
+        <p className="muted">
+          Lessons an AI agent writes are kept here as suggestions. No session reads one until a person approves it. Lessons you save yourself are approved at once.
+        </p>
+
+        {view && view.tally.length > 0 && (
+          <table className="tally" aria-label="What each agent suggested">
+            <thead>
+              <tr>
+                <th>Agent</th>
+                <th>Suggested</th>
+                <th>Approved</th>
+                <th>Edited</th>
+                <th>Rejected</th>
+                <th>Waiting</th>
+              </tr>
+            </thead>
+            <tbody>
+              {view.tally.map((t) => (
+                <tr key={t.agent}>
+                  <td>{t.agent}</td>
+                  <td>{t.suggested}</td>
+                  <td>{t.approved}</td>
+                  <td>{t.edited}</td>
+                  <td>{t.rejected}</td>
+                  <td>{t.pending}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+
+        <div className="tabs" role="tablist">
+          <button role="tab" aria-selected={tab === 'suggested'} className={tab === 'suggested' ? 'on' : ''} onClick={() => setTab('suggested')}>
+            Suggested{view ? ` (${view.suggested.length})` : ''}
+          </button>
+          <button role="tab" aria-selected={tab === 'approved'} className={tab === 'approved' ? 'on' : ''} onClick={() => setTab('approved')}>
+            Approved
+          </button>
+          <button role="tab" aria-selected={tab === 'history'} className={tab === 'history' ? 'on' : ''} onClick={() => setTab('history')}>
+            History
+          </button>
+        </div>
+
+        {error && <div className="error" role="alert">{error}</div>}
+        {!view && !error && <p className="muted">Loading…</p>}
+
+        {view && tab === 'suggested' && (
+          <div className="review-list" role="tabpanel">
+            {view.suggested.length === 0 && <p className="muted">Nothing is waiting. Lessons agents suggest will show up here.</p>}
+            {open.length > 1 && (
+              <div className="row">
+                <button onClick={() => setPicked(picked.size === open.length ? new Set() : new Set(open.map((l) => l.id)))}>
+                  {picked.size === open.length ? 'Select none' : 'Select all'}
+                </button>
+                <button className="primary" disabled={!picked.size || busy} onClick={() => void run(open.filter((l) => picked.has(l.id)), 'approve')}>
+                  Approve selected ({picked.size})
+                </button>
+              </div>
+            )}
+            {view.suggested.map((l) => (
+              <article key={l.id} className="review-item">
+                <label className="row">
+                  {l.canReview && open.length > 1 && (
+                    <input
+                      type="checkbox"
+                      aria-label={`Select: ${l.text.slice(0, 40)}`}
+                      checked={picked.has(l.id)}
+                      onChange={() => setPicked((p) => (p.has(l.id) ? new Set([...p].filter((x) => x !== l.id)) : new Set(p).add(l.id)))}
+                    />
+                  )}
+                  <span className="muted">
+                    {agentLabel(l.agent)} for {l.author}
+                    {l.session ? ` · ${l.session}` : ''} · {project(l.repo)} · {l.teamName} · {day(l.createdAt)}
+                  </span>
+                </label>
+                {editing?.id === l.id ? (
+                  <textarea aria-label="Lesson text" rows={4} value={editing.text} onChange={(e) => setEditing({ id: l.id, text: e.target.value })} />
+                ) : (
+                  <p className="review-text">{l.text}</p>
+                )}
+                {l.canReview ? (
+                  <div className="row end">
+                    {editing?.id === l.id ? (
+                      <>
+                        <button onClick={() => setEditing(null)}>Cancel</button>
+                        <button className="primary" disabled={busy || !editing.text.trim()} onClick={() => void run([l], 'approve', editing.text)}>
+                          Approve with my edit
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button disabled={busy} onClick={() => void run([l], 'reject')}>
+                          Reject
+                        </button>
+                        <button disabled={busy} onClick={() => setEditing({ id: l.id, text: l.text })}>
+                          Edit
+                        </button>
+                        <button className="primary" disabled={busy} onClick={() => void run([l], 'approve')}>
+                          Approve
+                        </button>
+                      </>
+                    )}
+                  </div>
+                ) : (
+                  <p className="muted">Only the admin of {l.teamName} approves or rejects lessons.</p>
+                )}
+              </article>
+            ))}
+          </div>
+        )}
+
+        {view && tab === 'approved' && (
+          <div className="review-list" role="tabpanel">
+            {view.approved.length === 0 && <p className="muted">No approved lessons on your projects yet.</p>}
+            {view.approved.map((l) => (
+              <article key={l.id} className="review-item">
+                <span className="muted">
+                  {fromAgent.has(l.id) ? `${agentLabel(l.agent)} suggestion, approved` : l.author} · {project(l.repo)} · {l.teamName} · {day(l.createdAt)}
+                </span>
+                <p className="review-text">{l.text}</p>
+                {l.canReview &&
+                  (removing === l.id ? (
+                    <div className="row end">
+                      <span className="muted">Remove it from every future session?</span>
+                      <button onClick={() => setRemoving('')}>Keep</button>
+                      <button className="danger" disabled={busy} onClick={() => void run([l], 'reject')}>
+                        Remove lesson
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="row end">
+                      <button onClick={() => setRemoving(l.id)}>Remove…</button>
+                    </div>
+                  ))}
+              </article>
+            ))}
+          </div>
+        )}
+
+        {view && tab === 'history' && (
+          <div className="review-list" role="tabpanel">
+            <p className="muted">Every decision on your projects, newest first. It is only ever added to: nothing here can be edited or deleted.</p>
+            {projects.length > 1 && (
+              <select aria-label="Project" value={only} onChange={(e) => setOnly(e.target.value)}>
+                <option value="">All projects</option>
+                {projects.map((p) => (
+                  <option key={p} value={p}>
+                    {project(p)}
+                  </option>
+                ))}
+              </select>
+            )}
+            {history.length === 0 && <p className="muted">No decisions recorded yet.</p>}
+            {history.map((h) => (
+              <article key={h.id} className="review-item">
+                <span>
+                  <strong>{h.actor}</strong> {h.by === 'agent' && h.kind !== 'decision' ? `(${agentLabel(h.agent)}) ` : ''}
+                  {VERB[h.kind]} <span className="muted">· {project(h.repo)} · {h.teamName} · {day(h.at)}</span>
+                </span>
+                {h.kind === 'edited' && h.before !== undefined && (
+                  <>
+                    <p className="review-text">
+                      <span className="muted">Before: </span>
+                      {h.before}
+                    </p>
+                    <p className="review-text">
+                      <span className="muted">After: </span>
+                      {h.text}
+                    </p>
+                  </>
+                )}
+                {h.kind !== 'edited' && <p className="review-text">{h.text}</p>}
+              </article>
+            ))}
+          </div>
+        )}
+
+        <div className="row end">
+          <button onClick={onClose}>Close</button>
+        </div>
+      </div>
+    </div>
+  )
+}
