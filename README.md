@@ -7,6 +7,13 @@
 </p>
 
 <p align="center">
+  <a href="https://amitnakash95.github.io/agentdeck/"><b>Website</b></a> ·
+  <a href="https://github.com/AmitNakash95/agentdeck/releases">Releases</a> ·
+  <a href="docs/comparison.md">How it compares</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a>
+</p>
+
+<p align="center">
   <a href="https://github.com/AmitNakash95/agentdeck/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/AmitNakash95/agentdeck/actions/workflows/ci.yml/badge.svg"></a>
   <a href="https://github.com/AmitNakash95/agentdeck/actions/workflows/security.yml"><img alt="Security" src="https://github.com/AmitNakash95/agentdeck/actions/workflows/security.yml/badge.svg"></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/AmitNakash95/agentdeck"><img alt="OpenSSF Scorecard" src="https://api.scorecard.dev/projects/github.com/AmitNakash95/agentdeck/badge"></a>
@@ -273,6 +280,7 @@ npm run dist           # unsigned, unpacked app for this OS in dist/
 | Updates (announce, install on your click) | `src/main/updates.ts` |
 | Team skills; backups versioned in git | `src/main/skills.ts`, `src/main/gitbackup.ts` |
 | Initial context (preprompt and files per team and project) | `src/shared/context.ts`, `src/main/initialcontext.ts`, `server/context.mjs`, `src/renderer/src/InitialContext.tsx` |
+| Website (landing page, published to GitHub Pages when `site/` changes on main) | `site/index.html`, `.github/workflows/pages.yml` |
 | Releases (sign, attest, draft) | `.github/workflows/release.yml`, [docs/RELEASING.md](docs/RELEASING.md) |
 | Team tools: transcript reader, detectors, delivery, sharing and trust | `src/main/tools/`, `src/renderer/src/TeamTools.tsx` |
 | Token savers: the scripts, per-project and per-team switches, delivery | `src/main/savers/`, `src/main/tools/index.ts`, `src/renderer/src/Savers.tsx`, `/v1/savers` in `server/index.mjs` |
