@@ -13,7 +13,8 @@ import type { SessionStatus } from '../shared/types'
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'adk-gaps-'))
 
-describe('findPr (the GitHub CLI)', () => {
+// The fake `gh` is a shell script, which Windows cannot run as a program.
+describe.skipIf(process.platform === 'win32')('findPr (the GitHub CLI)', () => {
   const fakeGh = (script: string) => {
     const f = join(tmp(), 'gh')
     writeFileSync(f, `#!/bin/sh\n${script}\n`)
