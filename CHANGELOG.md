@@ -1,23 +1,5 @@
 # Changelog
 
-## Unreleased
-
-- Admins: the person who created a team (the holder of the team server's own admin token) can make members admins, and take it back, in Team → the team → Members. An admin invites and removes members and approves what the team shares, but cannot make other admins or remove one; only the creator can. Existing servers pick up the new column on restart (run the server setup again; data is kept).
-- Leaving a team asks you to type its name; making or removing an admin, and removing a member, each ask first with what it changes.
-- Style: besides Glass, pick a solid, quiet look (Graphite, Slate, Sage or Sand) in Settings → Appearance; no blur or gradients, light and dark variants. Settings has an Accessibility tab of its own, and the sidebar logo is bigger.
-- Fix: Save learning did nothing (Electron has no `prompt()`); it opens a small dialog now.
-- Menus: Settings by category (General, Notifications, Connections, Backup, Appearance, Accessibility) with Done always visible; New session starts with the task and keeps branch, model and Linear under More options; Tools split into tabs; team screens tidied.
-- Liquid-glass redesign: floating frosted panels over an ambient backdrop, glossy buttons, iOS-style switches, a window-button strip that never overlaps the interface, a sidebar whose team and settings footer stays visible in short windows, and solid fallbacks for reduced transparency and increased contrast.
-- Many sessions: the team server returns the newest 2,000 lessons (it returned the oldest) and up to 5,000 live sessions (it capped at 500); a write to a session that just exited no longer crashes the app.
-- The development app is named AgentDeck on macOS, never Electron, including on a fresh install from the repository.
-- Knowledge vault: point Settings at an Obsidian vault (or any folder) and agents write fixes, gotchas and decisions there as plain
-  Markdown notes (`knowledge_search`, `knowledge_get`, `knowledge_save` for Claude Code, Codex and local models), with duplicates
-  folded, related notes linked, and index notes so you can browse it without any agent. Team lessons flow in as notes.
-  Optional search by meaning with a local Ollama model (`bge-m3`). Notes you mark `share: team` reach the team; team tools and
-  skills appear as reference notes; Gemini and agents without the tools use a settings file or an inbox folder; a review list
-  merges near-duplicate notes. See `docs/design/knowledge-vault.md`.
-- Initial context: a standing preprompt and text files per team and per project, given to every new Claude Code, Codex, Gemini or Ollama session (Tools → Initial context). Shared through a team server (admin approves a member's change). Team servers need the new version (run their setup again; data is kept).
-
 ## 0.1.0
 
 First public release.
@@ -68,3 +50,21 @@ First public release.
   a click opens the session or the Overview.
 - Copy-ready prompts that let an AI coding assistant install AgentDeck or set up a team server.
 - macOS, Linux and Windows.
+- Admins: the person who created a team (the holder of the team server's own admin token) can make members admins, and take it back, in Team → the team → Members. An admin invites and removes members and approves what the team shares, but cannot make other admins or remove one; only the creator can. Existing servers pick up the new column on restart (run the server setup again; data is kept).
+- Leaving a team asks you to type its name; making or removing an admin, and removing a member, each ask first with what it changes.
+- Style: besides Glass, pick a solid, quiet look (Graphite, Slate, Sage or Sand) in Settings → Appearance; no blur or gradients, light and dark variants. Settings has an Accessibility tab of its own, and the sidebar logo is bigger.
+- Fix: Save learning did nothing (Electron has no `prompt()`); it opens a small dialog now.
+- Menus: Settings by category (General, Notifications, Connections, Backup, Appearance, Accessibility) with Done always visible; New session starts with the task and keeps branch, model and Linear under More options; Tools split into tabs; team screens tidied.
+- Liquid-glass redesign: floating frosted panels over an ambient backdrop, glossy buttons, iOS-style switches, a window-button strip that never overlaps the interface, a sidebar whose team and settings footer stays visible in short windows, and solid fallbacks for reduced transparency and increased contrast.
+- Many sessions: the team server returns the newest 2,000 lessons (it returned the oldest) and up to 5,000 live sessions (it capped at 500); a write to a session that just exited no longer crashes the app.
+- The development app is named AgentDeck on macOS, never Electron, including on a fresh install from the repository.
+- Knowledge vault: point Settings at an Obsidian vault (or any folder) and agents write fixes, gotchas and decisions there as plain
+  Markdown notes (`knowledge_search`, `knowledge_get`, `knowledge_save` for Claude Code, Codex and local models), with duplicates
+  folded, related notes linked, and index notes so you can browse it without any agent. Team lessons flow in as notes.
+  Optional search by meaning with a local Ollama model (`bge-m3`). Notes you mark `share: team` reach the team; team tools and
+  skills appear as reference notes; Gemini and agents without the tools use a settings file or an inbox folder; a review list
+  merges near-duplicate notes. See `docs/design/knowledge-vault.md`.
+- Initial context: a standing preprompt and text files per team and per project, given to every new Claude Code, Codex, Gemini or Ollama session (Tools → Initial context). Shared through a team server (admin approves a member's change). Team servers need the new version (run their setup again; data is kept).
+- Hardening before the release: the team server answers 400 (not 500) for a malformed id; Save learning no longer files a second copy when you press Cmd/Ctrl+Enter during a save; invites from a local-only team server work on the same computer (the LAN address is used only when it answers); `server/setup.sh` can run a second server beside the first (`AGENTDECK_PROJECT`, `PORT`) without taking it over; the backup check no longer mistakes a port number containing 400 for an old server.
+- Tests and checks: unit coverage above 98% on the tested scope, `npm run smoke:app` (launches the built app), 190 checks in `npm run test:team` (role rules for creator, admin and member). See `docs/testing-and-fresh-install.md`.
+- Settings → General → Report a problem: copies your version, system, which agent tools are installed and the state of teams and updates (no names, paths, addresses or keys) to paste into an issue.

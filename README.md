@@ -26,6 +26,8 @@
   </picture>
 </p>
 
+> **Status: 0.1.0, an early release.** Expect rough edges, and please [open an issue](https://github.com/AmitNakash95/agentdeck/issues). Builds are not yet signed with a Developer ID, so on macOS the first launch needs right-click → **Open** (or `xattr -dr com.apple.quarantine /Applications/AgentDeck.app`), and Windows may show a SmartScreen notice (**More info → Run anyway**). Each release lists SHA-256 checksums and a build provenance attestation so you can verify what you downloaded. Works with the agent CLIs `claude`, `codex` and `gemini` and local Ollama models, on current macOS, Windows and Linux desktops.
+
 ## Why AgentDeck?
 
 One agent in one terminal is easy. Five agents across three repos and two teammates gets messy fast: they overwrite each other's files, you forget which one is waiting for you, and the bug one agent figured out on Monday gets figured out again on Tuesday.

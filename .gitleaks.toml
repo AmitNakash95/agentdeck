@@ -13,3 +13,9 @@ description = "Made-up credentials in the redaction test for team tools (they te
 paths = ['''(^|/)src/main/tools/tools\.test\.ts$''']
 regexes = ['''abcdef1234567890''', '''sk-live-123''', '''ghp_abcdefghijkl1234''', '''u:pw@x\.io''']
 condition = "AND"
+
+[[allowlists]]
+description = "Made-up key in the test of the knowledge vault's secret check (it tests that secrets are refused; not real)"
+paths = ['''(^|/)src/main/knowledge/note\.test\.ts$''']
+regexes = ['''abcd1234efgh5678ijkl''']
+condition = "AND"

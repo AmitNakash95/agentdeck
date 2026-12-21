@@ -131,6 +131,13 @@ describe('Settings dialog', () => {
     expect((screen.getByRole('button', { name: 'Check now' }) as HTMLButtonElement).disabled).toBe(true)
   })
 
+  it('copies diagnostics for a bug report and says so', async () => {
+    const { calls } = open({}, { diagnostics: vi.fn(() => Promise.resolve('AgentDeck 0.1.0\nTeams: none')) })
+    await userEvent.click(await screen.findByRole('button', { name: 'Copy diagnostics' }))
+    expect(calls.copy).toHaveBeenCalledWith('AgentDeck 0.1.0\nTeams: none')
+    expect(await screen.findByText(/Copied\. Paste it into your issue/)).toBeTruthy()
+  })
+
   it('says why open-at-login is unavailable', async () => {
     open({}, { settings: vi.fn(() => Promise.resolve({ settings: DEFAULT_SETTINGS, login: { supported: false, reason: 'Not supported in an AppImage' } })) })
     expect(await screen.findByText('Not supported in an AppImage')).toBeTruthy()

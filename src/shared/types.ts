@@ -603,6 +603,8 @@ export interface Api {
   knowledgeOpenNote(path: string): Promise<void>
   /** Copies text to the system clipboard (works whether or not the window has focus). */
   copy(text: string): Promise<void>
+  /** Versions, installed tools and team/update state as text for a bug report (nothing personal). */
+  diagnostics(): Promise<string>
   settings(): Promise<{ settings: Settings; login: LoginSupport }>
   setSettings(patch: Partial<Settings>): Promise<Settings>
   onSettings(cb: (s: Settings) => void): () => void

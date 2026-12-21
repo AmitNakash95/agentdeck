@@ -36,6 +36,12 @@ const driver = `(async () => {
     await until(() => b.getAttribute('aria-selected') === 'true' && $('#settings-pane').textContent.length > 20, 'tab ' + t + ' shows nothing')
     seen.push(t)
   }
+  byText('[role=tab]', 'General').click()
+  await until(() => byText('[role=tab]', 'General').getAttribute('aria-selected') === 'true', 'General did not select again: ' + [...document.querySelectorAll('[role=tab]')].map((t) => t.textContent + ':' + t.getAttribute('aria-selected')).join(' '))
+  const diag = await until(() => byText('button', 'Copy diagnostics'), 'Copy diagnostics is missing: ' + $('#settings-pane').textContent.slice(0, 300))
+  diag.click()
+  await until(() => $('#settings-pane').textContent.includes('Copied. Paste it into your issue'), 'Copy diagnostics did not copy')
+  console.log('E2E-OK diagnostics')
   byText('[role=tab]', 'Appearance').click()
   const sage = await until(() => byText('[role=radio], button', 'Sage'), 'the Sage style is missing')
   sage.click()
@@ -45,6 +51,13 @@ const driver = `(async () => {
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
   await until(() => !$('[role=dialog][aria-labelledby=settings-title]'), 'Escape did not close Settings')
   console.log('E2E-OK closed')
+  const fresh = await until(() => [...document.querySelectorAll('button.primary')].find((b) => b.textContent.includes('New session')), 'the New session button is missing')
+  fresh.click()
+  await until(() => byText('h2', 'New session') && $('#ns-task'), 'New session did not open its dialog')
+  console.log('E2E-OK new-session-dialog')
+  $('.modal-bg').click()
+  await until(() => !byText('h2', 'New session'), 'clicking outside did not close New session')
+  console.log('E2E-OK new-session-closed')
 })()`
 
 const out = []
@@ -64,6 +77,8 @@ check(code === 0, `the app starts and exits cleanly after the screenshot (exit $
 check(existsSync(shot) && statSync(shot).size > 10_000 && readFileSync(shot).subarray(1, 4).toString() === 'PNG', 'the window rendered a screenshot')
 check(/E2E-OK tabs=General,Notifications,Connections,Backup,Appearance,Accessibility look=sage/.test(log), 'Settings opens, shows all six tabs and applies the Sage style')
 check(/E2E-OK closed/.test(log), 'Escape closes Settings')
+check(/E2E-OK diagnostics/.test(log), 'Settings copies diagnostics (the whole path through the main process)')
+check(/E2E-OK new-session-dialog/.test(log) && /E2E-OK new-session-closed/.test(log), 'New session opens its dialog and closes again')
 check(!/E2E-FAIL/.test(log), 'no step of the walkthrough failed')
 const saved = existsSync(join(home, 'settings.json')) ? JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')) : {}
 check(saved.look === 'sage', 'the chosen style is saved to settings.json')
