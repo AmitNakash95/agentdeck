@@ -7,6 +7,10 @@ export default defineConfig({
     include: ['src/**/*.test.{ts,tsx}'],
     environment: 'node',
     restoreMocks: true,
+    // Many tests run real git (worktrees, clones, pushes). On a busy CI runner, Windows above all, a few of those pass
+    // locally in a second and take over the 5 s default there, failing the badge for no reason. A real hang still fails.
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
     coverage: {
       provider: 'v8',
       // The logic unit tests can reach. Electron wiring (index.ts, menus, tray, windows), PTY sessions, the team
