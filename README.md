@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://amitnakash95.github.io/agentdeck/"><b>Website</b></a> ·
+  <a href="https://agentdeck.nakash.tech/"><b>Website</b></a> ·
   <a href="https://github.com/AmitNakash95/agentdeck/releases">Releases</a> ·
   <a href="docs/comparison.md">How it compares</a> ·
   <a href="CONTRIBUTING.md">Contributing</a>
