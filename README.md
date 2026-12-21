@@ -47,6 +47,10 @@ AgentDeck deals each agent its own hand:
 | 🔀 **Pull requests** | Check GitHub for CI and reviews | Each session knows its branch and PR: checks, review, conflicts, merged. One click asks the agent to fix what failed |
 | 🔒 **Privacy** | n/a | No account, no telemetry; code stays in git. Team data is only titles, statuses and lessons |
 
+### How it compares
+
+Spec frameworks such as [Agent OS](https://github.com/buildermethods/agent-os) tell an agent *how to build*; parallel-agent apps give each agent *somewhere to work*. AgentDeck runs the sessions, tells you which one needs you, and keeps what they learn for your next session and your team, with any of these agents, on macOS, Linux and Windows, with no account and no telemetry. It works alongside a methodology rather than replacing it. [Full comparison](docs/comparison.md).
+
 ### The Overview
 
 Press **⌘0** (Ctrl+0) for the whole picture: who is waiting on you and since when, what each session changed and how big it is, who (people and agents) is on which project right now, and what the team just learned. Click anything to jump to it.
