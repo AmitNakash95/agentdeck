@@ -1,0 +1,73 @@
+// Launch smoke test of the real Electron app: builds it, starts it with a throwaway AGENTDECK_HOME, drives the UI
+// through AGENTDECK_SCREENSHOT_JS (open Settings, walk every tab, pick a style, leave Settings) and checks what the
+// app wrote to disk. Run with `npm run smoke:app`. Needs a display (any desktop; on a headless Linux box use xvfb-run).
+import { execFileSync, spawn } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import electron from 'electron'
+
+const root = new URL('..', import.meta.url).pathname
+let failed = 0
+const check = (cond, msg) => {
+  console.log(cond ? 'ok  ' : 'FAIL', msg)
+  if (!cond) failed++
+}
+
+if (!process.env.SKIP_BUILD) execFileSync('npx', ['electron-vite', 'build'], { cwd: root, stdio: 'ignore' })
+
+const home = mkdtempSync(join(tmpdir(), 'agentdeck-e2e-'))
+const shot = join(home, 'launch.png')
+
+// Runs inside the window. Throws (so the app logs it) the moment something is not as it should be.
+const driver = `(async () => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+  const until = async (fn, what) => { for (let i = 0; i < 60; i++) { const v = fn(); if (v) return v; await wait(100) } throw new Error('E2E-FAIL: ' + what) }
+  const $ = (sel) => document.querySelector(sel)
+  const byText = (sel, text) => [...document.querySelectorAll(sel)].find((e) => e.textContent.trim() === text)
+  await until(() => $('button[aria-label="Settings"]'), 'the main window did not render')
+  $('button[aria-label="Settings"]').click()
+  await until(() => $('[role=dialog][aria-labelledby=settings-title]'), 'Settings did not open')
+  const tabs = ['General', 'Notifications', 'Connections', 'Backup', 'Appearance', 'Accessibility']
+  const seen = []
+  for (const t of tabs) {
+    const b = await until(() => byText('[role=tab]', t), 'settings tab ' + t + ' is missing')
+    b.click()
+    await until(() => b.getAttribute('aria-selected') === 'true' && $('#settings-pane').textContent.length > 20, 'tab ' + t + ' shows nothing')
+    seen.push(t)
+  }
+  byText('[role=tab]', 'Appearance').click()
+  const sage = await until(() => byText('[role=radio], button', 'Sage'), 'the Sage style is missing')
+  sage.click()
+  await until(() => document.documentElement.dataset.look === 'sage', 'choosing Sage did not change the look')
+  console.log('E2E-OK tabs=' + seen.join(',') + ' look=' + document.documentElement.dataset.look)
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+  await until(() => !$('[role=dialog][aria-labelledby=settings-title]'), 'Escape did not close Settings')
+  console.log('E2E-OK closed')
+})()`
+
+const out = []
+const child = spawn(electron, ['.'], {
+  cwd: root,
+  env: { ...process.env, AGENTDECK_HOME: home, AGENTDECK_SCREENSHOT: shot, AGENTDECK_SCREENSHOT_JS: driver, AGENTDECK_SCREENSHOT_DELAY: '1500', ELECTRON_ENABLE_LOGGING: '1', ELECTRON_RUN_AS_NODE: '' },
+  stdio: ['ignore', 'pipe', 'pipe']
+})
+child.stdout.on('data', (d) => out.push(String(d)))
+child.stderr.on('data', (d) => out.push(String(d)))
+const timer = setTimeout(() => child.kill('SIGKILL'), 90_000)
+const code = await new Promise((r) => child.on('exit', r))
+clearTimeout(timer)
+const log = out.join('')
+
+check(code === 0, `the app starts and exits cleanly after the screenshot (exit ${code})`)
+check(existsSync(shot) && statSync(shot).size > 10_000 && readFileSync(shot).subarray(1, 4).toString() === 'PNG', 'the window rendered a screenshot')
+check(/E2E-OK tabs=General,Notifications,Connections,Backup,Appearance,Accessibility look=sage/.test(log), 'Settings opens, shows all six tabs and applies the Sage style')
+check(/E2E-OK closed/.test(log), 'Escape closes Settings')
+check(!/E2E-FAIL/.test(log), 'no step of the walkthrough failed')
+const saved = existsSync(join(home, 'settings.json')) ? JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')) : {}
+check(saved.look === 'sage', 'the chosen style is saved to settings.json')
+check(!/Uncaught|UnhandledPromiseRejection|Error: Cannot find module/.test(log), 'no uncaught errors in the main process or the page')
+if (failed) console.log('\n--- app output ---\n' + log.split('\n').slice(-40).join('\n'))
+console.log(failed ? `\n${failed} check(s) failed` : '\nall launch checks passed')
+process.exit(failed ? 1 : 0)

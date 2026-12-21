@@ -132,7 +132,20 @@ export class Team {
       const { host, port, remotePort } = this.config.ssh
       return encodeInvite({ url: this.config.url, token: m.token, kind: s.kind, team, ssh: { host: host.replace(/^.*@/, ''), port, remotePort } })
     }
-    return encodeInvite({ url: shareableUrl(this.config.url), token: m.token, kind: s.kind, team })
+    return encodeInvite({ url: await this.reachableUrl(), token: m.token, kind: s.kind, team })
+  }
+
+  /**
+   * The address to put in an invite: this computer's network address when teammates can reach the server there, and
+   * the address as it is when the server listens on this computer only (the default for a new server). Otherwise the
+   * code would point at an address where nothing answers, and joining from this same computer would fail too.
+   */
+  private async reachableUrl(): Promise<string> {
+    const url = this.config.url!
+    const shared = shareableUrl(url)
+    if (shared === url) return url
+    const up = await fetch(`${shared.replace(/\/+$/, '')}/health`, { signal: AbortSignal.timeout(2500) }).then((r) => r.ok, () => false)
+    return up ? shared : url
   }
 
   /** Where remote agents connect over MCP, with your token. Only team servers have it (not Supabase or Personal). */
@@ -293,7 +306,7 @@ export class Team {
       remote = await this.attempt(() => this.backend.listLearnings('all'))
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e)
-      reason = /400|invalid repo/.test(why)
+      reason = /answered 400\b|invalid repo/.test(why)
         ? 'the team server is too old to list every lesson; update it (re-run its setup or deploy script) for complete backups'
         : `the team could not be reached (${why.slice(0, 160)})`
       remote = existsSync(this.cacheDir)

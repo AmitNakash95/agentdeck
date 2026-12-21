@@ -108,6 +108,12 @@ const str = (v, name, max = 500) => {
   if (typeof v !== 'string' || !v.trim() || v.length > max) throw new HttpError(400, `invalid ${name}`)
   return v
 }
+/** An id the database stores as a uuid: anything else is the caller's mistake (400), never a database error (500). */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const uid = (v, name = 'id') => {
+  if (typeof v !== 'string' || !UUID.test(v)) throw new HttpError(400, `invalid ${name}`)
+  return v
+}
 /** Lessons per page when listing a whole team (backups). */
 const LESSON_PAGE = 2000
 const oneOf = (v, set, name) => {
@@ -320,7 +326,7 @@ const routes = {
   'POST /v1/context/decide': async (req, _url, who) => {
     admin(who, 'approve initial context')
     const { id, approve } = await body(req)
-    const cid = str(id, 'id', 64)
+    const cid = uid(id)
     if (approve === true) await approveContext(cid, who.name)
     else await pool.query("delete from initial_context where id = $1 and status = 'proposed'", [cid])
     return { ok: true }
@@ -329,7 +335,7 @@ const routes = {
   // The admin removes any set (it stops reaching new sessions at the next sync); a member can withdraw their proposal.
   'POST /v1/context/remove': async (req, _url, who) => {
     const { id } = await body(req)
-    const cid = str(id, 'id', 64)
+    const cid = uid(id)
     if (who.role === 'admin') await pool.query('delete from initial_context where id = $1', [cid])
     else await pool.query("delete from initial_context where id = $1 and status = 'proposed' and author_id = $2", [cid, ownerOf(who)])
     return { ok: true }
@@ -359,7 +365,7 @@ const routes = {
   'POST /v1/skills/decide': async (req, _url, who) => {
     admin(who, 'approve skills')
     const { id, approve } = await body(req)
-    const sid = str(id, 'id', 64)
+    const sid = uid(id)
     if (approve === true) await approveSkill(sid, who.name)
     else await pool.query("delete from skills where id = $1 and status = 'proposed'", [sid])
     return { ok: true }
@@ -368,7 +374,7 @@ const routes = {
   // The admin removes any skill; a member can withdraw their own proposal.
   'POST /v1/skills/remove': async (req, _url, who) => {
     const { id } = await body(req)
-    const sid = str(id, 'id', 64)
+    const sid = uid(id)
     if (who.role === 'admin') await pool.query('delete from skills where id = $1', [sid])
     else await pool.query("delete from skills where id = $1 and status = 'proposed' and author_id = $2", [sid, ownerOf(who)])
     return { ok: true }
@@ -398,7 +404,7 @@ const routes = {
   'POST /v1/tools/decide': async (req, _url, who) => {
     admin(who, 'approve tools')
     const { id, approve } = await body(req)
-    const tid = str(id, 'id', 64)
+    const tid = uid(id)
     if (approve === true) await approveTool(tid, who.name)
     else await pool.query("delete from team_tools where id = $1 and status = 'proposed'", [tid])
     return { ok: true }
@@ -407,7 +413,7 @@ const routes = {
   // The admin retires any tool (it stops on every machine at the next sync); a member can withdraw their proposal.
   'POST /v1/tools/remove': async (req, _url, who) => {
     const { id } = await body(req)
-    const tid = str(id, 'id', 64)
+    const tid = uid(id)
     if (who.role === 'admin') await pool.query('delete from team_tools where id = $1', [tid])
     else await pool.query("delete from team_tools where id = $1 and status = 'proposed' and author_id = $2", [tid, ownerOf(who)])
     return { ok: true }
@@ -437,9 +443,9 @@ const routes = {
     admin(who)
     const { id } = await body(req)
     // An admin removes members; removing another admin is up to the team's creator.
-    const { rows } = await pool.query('select role from members where id = $1 and revoked_at is null', [str(id, 'id', 64)])
+    const { rows } = await pool.query('select role from members where id = $1 and revoked_at is null', [uid(id)])
     if (rows[0]?.role === 'admin' && !who.owner) throw new HttpError(403, "only the team's creator can remove an admin")
-    await pool.query('update members set revoked_at = now() where id = $1 and revoked_at is null', [str(id, 'id', 64)])
+    await pool.query('update members set revoked_at = now() where id = $1 and revoked_at is null', [uid(id)])
     return { ok: true }
   },
 
@@ -448,7 +454,7 @@ const routes = {
     if (!who.owner) throw new HttpError(403, "only the team's creator can make someone an admin")
     const { id, role } = await body(req)
     if (role !== 'admin' && role !== 'member') throw new HttpError(400, "role is 'admin' or 'member'")
-    const { rowCount } = await pool.query('update members set role = $2 where id = $1 and revoked_at is null', [str(id, 'id', 64), role])
+    const { rowCount } = await pool.query('update members set role = $2 where id = $1 and revoked_at is null', [uid(id), role])
     if (!rowCount) throw new HttpError(404, 'no active member with that id')
     return { ok: true }
   },
@@ -489,7 +495,7 @@ const routes = {
        values ($1, $2, $3, $4, $5, $6, least($7::timestamptz, now()))
        on conflict (id) do ${l.replace === true ? 'update set repo = excluded.repo, text = excluded.text, author = excluded.author, session = excluded.session, agent = excluded.agent, created_at = excluded.created_at' : 'nothing'}`,
       [
-        str(l.id, 'id', 64),
+        uid(l.id),
         str(l.repo, 'repo'),
         str(l.text, 'text', 4000),
         author,
