@@ -205,10 +205,16 @@ export function Dashboard({
             ))}
           </Panel>
 
-          <Panel icon="bulb" title="Recently learned" note="Approved lessons every new session on these projects starts with">
-            <div className="row end">
-              <button onClick={() => setReviewing(true)}>Review and history</button>
-            </div>
+          <Panel
+            icon="bulb"
+            title="Recently learned"
+            note="Approved lessons every new session on these projects starts with"
+            action={
+              <button className="small" onClick={() => setReviewing(true)}>
+                Review and history
+              </button>
+            }
+          >
             {!insights?.lessons.length && <Empty>No lessons yet. "Save learning" on a session adds one.</Empty>}
             {insights?.lessons.slice(0, 8).map((l) => (
               <div key={l.id} className="lesson">
@@ -261,15 +267,30 @@ function Tile({ value, label, hint, tone }: { value: number; label: string; hint
   )
 }
 
-function Panel({ title, note, icon, children }: { title: string; note: string; icon: IconName; children: React.ReactNode }) {
+function Panel({
+  title,
+  note,
+  icon,
+  action,
+  children
+}: {
+  title: string
+  note: string
+  icon: IconName
+  action?: React.ReactNode
+  children: React.ReactNode
+}) {
   return (
     <section className="panel">
-      <header>
-        <h2>
-          <Icon name={icon} size={15} />
-          {title}
-        </h2>
-        <span className="muted">{note}</span>
+      <header className={action ? 'has-action' : undefined}>
+        <div className="panel-head">
+          <h2>
+            <Icon name={icon} size={15} />
+            {title}
+          </h2>
+          <span className="muted">{note}</span>
+        </div>
+        {action}
       </header>
       <div className="panel-body">{children}</div>
     </section>
