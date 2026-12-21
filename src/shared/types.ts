@@ -786,6 +786,8 @@ export interface Api {
   /** Tells the agent about its new lessons, now or when it finishes its turn. */
   sendNews(id: string): Promise<void>
   dismissNews(id: string): Promise<void>
+  /** Takes back a Send that is still waiting for the turn to end. */
+  cancelNews(id: string): Promise<void>
   onData(cb: (id: string, data: string) => void): () => void
   onSessions(cb: (sessions: Session[]) => void): () => void
 }

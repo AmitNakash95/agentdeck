@@ -687,6 +687,7 @@ ipcMain.handle('team:presence', () => sessions.teamPresence())
 ipcMain.handle('sessions:learnings', (_e, id: string) => sessions.learnings(id))
 ipcMain.handle('sessions:sendNews', (_e, id: string) => sessions.sendNews(id))
 ipcMain.handle('sessions:dismissNews', (_e, id: string) => sessions.dismissNews(id))
+ipcMain.handle('sessions:cancelNews', (_e, id: string) => sessions.cancelNews(id))
 ipcMain.handle('sessions:create', async (_e, input: NewSessionInput) => {
   const s = await createSession(input)
   // Give the new worktree the team's skills right away (they are also synced every 10 minutes).

@@ -32,6 +32,7 @@ const api: Api = {
   learnings: (id) => ipcRenderer.invoke('sessions:learnings', id),
   sendNews: (id) => ipcRenderer.invoke('sessions:sendNews', id),
   dismissNews: (id) => ipcRenderer.invoke('sessions:dismissNews', id),
+  cancelNews: (id) => ipcRenderer.invoke('sessions:cancelNews', id),
   createSession: (input) => ipcRenderer.invoke('sessions:create', input),
   pickRepo: () => ipcRenderer.invoke('repo:pick'),
   listBranches: (repo) => ipcRenderer.invoke('repo:branches', repo),

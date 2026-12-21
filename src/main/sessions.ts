@@ -777,6 +777,11 @@ export class SessionManager extends EventEmitter {
     this.write(s.id, '\r')
   }
 
+  cancelNews(id: string): void {
+    delete this.get(id).newsQueued
+    this.changed()
+  }
+
   dismissNews(id: string): void {
     const s = this.get(id)
     this.news.markSeen(id, (s.news ?? []).map((n) => n.id))

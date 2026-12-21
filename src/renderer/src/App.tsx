@@ -287,7 +287,8 @@ export function App() {
                                     </span>
                                   )}
                                   {!!s.news?.length && (
-                                    <span className="badge" title={`${s.news.length} new lesson${s.news.length === 1 ? '' : 's'} for this repo`}>
+                                    <span className="news-count" title={`${s.news.length} new lesson${s.news.length === 1 ? '' : 's'} for this repo`}>
+                                      <Icon name="bulb" size={11} />
                                       {s.news.length}
                                     </span>
                                   )}
