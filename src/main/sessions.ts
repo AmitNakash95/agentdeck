@@ -9,6 +9,7 @@ import * as g from './git'
 import { handoffPrompt, sessionRecap } from './metrics'
 import { HANDOFF_PHASE, quietReason, stopAgent, type HandoffPhase } from './handoff'
 import { readSubagents } from './subagents'
+import { stopLeftovers, treeOf } from './leftovers'
 import { claudeFiles } from './tools/reader'
 import { INSTALL_HINT, resolveAgent } from './agents'
 import { CONTEXT, WORKTREES, contextSlug, loadSessions, saveSessions } from './store'
@@ -738,6 +739,8 @@ export class SessionManager extends EventEmitter {
     const live = this.live.get(id)
     if (!live) return
     this.live.delete(id)
+    // What the agent started under its terminal (dev servers, headless browsers): taken before the terminal closes.
+    const before = await treeOf(live.proc.pid)
     const exited = new Promise<void>((resolve) => live.proc.onExit(() => resolve()))
     live.proc.kill()
     const gone = await Promise.race([exited.then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), 3000))])
@@ -750,6 +753,9 @@ export class SessionManager extends EventEmitter {
       }
       await Promise.race([exited, new Promise((r) => setTimeout(r, 2000))])
     }
+    // Stop what it left running, so stopped sessions don't keep holding memory.
+    const worktree = this.sessions.find((x) => x.id === id)?.worktree
+    if (worktree) await stopLeftovers(worktree, before)
   }
 
   /** Stops the agent; Resume starts it again where it left off. The worktree and branch stay. */
