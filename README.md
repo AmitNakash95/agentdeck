@@ -1,8 +1,5 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: light)" srcset="assets/brand/logo-light.svg">
-    <img src="assets/brand/logo.svg" alt="AgentDeck: Deal your agents in." width="720">
-  </picture>
+  <img src="assets/brand/logo-light.svg" alt="AgentDeck: Deal your agents in." width="720">
 </p>
 
 <p align="center">
@@ -22,8 +19,7 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: light)" srcset="docs/screenshot-light.png">
-    <img src="docs/screenshot.png" alt="AgentDeck in its liquid-glass design: sessions grouped by team and project, a terminal running tests, teammates and a remote CI agent in the sidebar" width="900">
+    <img src="docs/screenshot-light.png" alt="AgentDeck in its liquid-glass design: sessions grouped by team and project, a terminal running tests, teammates and a remote CI agent in the sidebar" width="900">
   </picture>
 </p>
 
@@ -57,8 +53,7 @@ Press **⌘0** (Ctrl+0) for the whole picture: who is waiting on you and since w
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: light)" srcset="docs/overview-light.png">
-    <img src="docs/overview.png" alt="The Overview: sessions that need you, changes to review sized in lines, who is on which project with teammates and a remote CI agent, and recent lessons" width="900">
+    <img src="docs/overview-light.png" alt="The Overview: sessions that need you, changes to review sized in lines, who is on which project with teammates and a remote CI agent, and recent lessons" width="900">
   </picture>
 </p>
 <p align="center"><sub>Light, dark or system theme, and a calmer solid style (Graphite, Slate, Sage or Sand): <b>Settings → Appearance</b> (⌘,).</sub></p>
