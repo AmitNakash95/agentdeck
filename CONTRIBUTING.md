@@ -26,6 +26,8 @@ npm run test:team   # team storage, invites, MCP, multiple teams (needs Docker)
 
 - Keep pull requests focused; one change per PR.
 - Every bug fix comes with a test that fails without the fix.
+- Keep the README, the docs and the CHANGELOG true: a change to what the app does updates them in the same pull request.
+- Lessons are always saved to the project's primary store (this computer, or the team's server or cloud). Optional features, such as the knowledge vault, may add copies and never replace it.
 - Pin new dependencies to an exact version (`npm install --save-exact`) and explain why they are needed.
 - No telemetry, no new network calls outside the team backends the user adds.
 - UI text: short, plain, specific. Say what will happen, not what the code does.
