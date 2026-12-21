@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, realpathSync, statS
 import { basename, delimiter, dirname, join } from 'node:path'
 import { EventEmitter } from 'node:events'
 import * as pty from 'node-pty'
-import { AGENTS, MODEL_NAME, usesClaude, type BranchState, type Insights, type Learning, type NewSessionInput, type Session } from '../shared/types'
+import { AGENTS, MODEL_NAME, usesClaude, type AgentId, type BranchState, type Insights, type Learning, type NewSessionInput, type Session } from '../shared/types'
 import { SESSION_FILE, findPr, nextStep, prNumber, sessionContext, upstreamOf } from './branch'
 import * as g from './git'
 import { handoffPrompt, sessionRecap } from './metrics'
@@ -153,18 +153,29 @@ export class SessionManager extends EventEmitter {
     await this.shareKnowledge().catch(() => undefined)
   }
 
-  /** Notes you marked `share: team` become team lessons (once each), if the project's team accepts the repository. */
+  /**
+   * The vault is an extra copy of lessons, never the only one. Notes you marked `share: team` and lessons agents wrote
+   * straight into the vault go to the project's team (or the local Personal store), once each, if that team accepts the
+   * repository. Notes you wrote by hand stay in the vault unless you mark them.
+   */
   private async shareKnowledge(): Promise<void> {
-    for (const n of this.knowledge?.pendingShares() ?? []) {
-      const s = this.sessions.find((x) => x.repoKey === n.project)
+    const k = this.knowledge
+    if (!k) return
+    const explicit = k.pendingShares()
+    const ids = new Set(explicit.map((n) => n.id))
+    const agent = k.pendingLessons().filter((n) => !ids.has(n.id))
+    for (const n of [...explicit, ...agent]) {
+      const mine = this.sessions.filter((x) => x.repoKey === n.project)
+      const s = mine.find((x) => this.teams.get(x.teamId).id === n.team) ?? mine[0]
       if (!s) continue
       const team = this.teams.get(s.teamId)
-      if (team.id === PERSONAL) continue
+      // Marking a note `share: team` means "a team"; agent lessons also belong in the Personal store.
+      if (team.id === PERSONAL && !agent.includes(n)) continue
       await team.refreshRules()
       if (team.lockReason(s.repoKey, s.repo)) continue
       const text = `${n.title}\n${n.body}`.slice(0, 4000)
-      await team.addLearning({ repo: s.repoKey, text, session: 'Knowledge vault', agent: 'shell' })
-      this.knowledge!.markShared(n.id)
+      const learning = await team.addLearning({ repo: s.repoKey, text, session: 'Knowledge vault', agent: Object.hasOwn(AGENTS, n.agent) ? (n.agent as AgentId) : 'shell' })
+      k.markShared(n.id, learning.id)
       await this.refreshLearnings(team.id, s.repoKey).catch(() => '')
     }
   }
