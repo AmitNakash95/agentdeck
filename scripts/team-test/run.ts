@@ -278,7 +278,7 @@ if (process.env.SKIP_DOCKER) {
 
       // Team tools: proposals wait; only the admin approves; the hash is the server's; no download-and-run commands.
       {
-        const { sha256 } = await import('../../src/main/tools/index')
+        const { sha256 } = await import('../../src/main/tools/hash')
         const danaS = dana.serverBackend()!
         const adminS = admin.serverBackend()!
         const tool = { type: 'command' as const, name: `qt-${Date.now()}`, description: 'quiet tests', content: '#!/bin/sh\nnpm test --silent\n', repoKey: repo, repoName: 'invite' }
@@ -297,6 +297,24 @@ if (process.env.SKIP_DOCKER) {
         check((await danaS.listTools()).some((t) => t.id === r.id), 'tools: a member cannot retire an approved tool')
         await adminS.removeTool(r.id)
         check(!(await danaS.listTools()).some((t) => t.id === r.id), 'tools: the admin retires it')
+      }
+
+      // Token savers: the admin switches built-in scripts on for the whole team (ids only); members can read, not change.
+      {
+        const danaS = dana.serverBackend()!
+        const adminS = admin.serverBackend()!
+        check((await danaS.listSavers()).length === 0, 'savers: off for the team until its admin switches one on')
+        const denied = await danaS.setSaver('github', true).then(() => '', (e: Error) => e.message)
+        check(/403|admin/.test(denied), 'savers: a member cannot switch one on')
+        check((await adminS.setSaver('files', true)).join() === 'files', 'savers: the admin switches one on')
+        check((await adminS.setSaver('github', true)).join() === 'files,github', 'savers: and another; the list is sorted')
+        check((await adminS.setSaver('github', true)).join() === 'files,github', 'savers: switching one on twice changes nothing')
+        check((await danaS.listSavers()).join() === 'files,github', 'savers: members read the list')
+        const bad = await adminS.setSaver('Not A Saver!', true).then(() => '', (e: Error) => e.message)
+        check(/400|lowercase/.test(bad), 'savers: the server refuses an id that is not lowercase letters, digits and dashes')
+        check((await adminS.setSaver('files', false)).join() === 'github', 'savers: the admin switches one off')
+        await adminS.setSaver('github', false)
+        check((await danaS.listSavers()).length === 0, 'savers: and the team is back to none')
       }
 
       // Repository lock: once the admin lists repositories, the server refuses every other one, over HTTP and MCP.

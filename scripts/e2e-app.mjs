@@ -58,6 +58,13 @@ const driver = `(async () => {
   $('.modal-bg').click()
   await until(() => !byText('h2', 'New session'), 'clicking outside did not close New session')
   console.log('E2E-OK new-session-closed')
+  byText('[role=tab]', 'Tools').click()
+  const savers = await until(() => byText('[role=tab]', 'Token savers'), 'the Token savers tab is missing')
+  savers.click()
+  await until(() => byText('h2', 'Token savers'), 'the Token savers screen did not open')
+  const catalog = await until(() => [...document.querySelectorAll('.panel-body')].map((e) => e.textContent).join(' ').includes('Commands: ad-pr'), 'the saver catalog is not listed', 100)
+  const on = [...document.querySelectorAll('input[role=switch]')].filter((i) => i.checked).length
+  console.log('E2E-OK savers catalog=' + !!catalog + ' switchedOn=' + on)
 })()`
 
 const out = []
@@ -79,6 +86,7 @@ check(/E2E-OK tabs=General,Notifications,Connections,Backup,Appearance,Accessibi
 check(/E2E-OK closed/.test(log), 'Escape closes Settings')
 check(/E2E-OK diagnostics/.test(log), 'Settings copies diagnostics (the whole path through the main process)')
 check(/E2E-OK new-session-dialog/.test(log) && /E2E-OK new-session-closed/.test(log), 'New session opens its dialog and closes again')
+check(/E2E-OK savers catalog=true switchedOn=0/.test(log), 'Tools → Token savers lists the savers, all off on a fresh install')
 check(!/E2E-FAIL/.test(log), 'no step of the walkthrough failed')
 const saved = existsSync(join(home, 'settings.json')) ? JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')) : {}
 check(saved.look === 'sage', 'the chosen style is saved to settings.json')

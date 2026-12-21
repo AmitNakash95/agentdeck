@@ -387,6 +387,28 @@ export interface ToolImportReview {
 /** Per tool id: 'add' or 'skip' for a new one; 'keep', 'replace' or 'both' for a conflict. */
 export type ToolImportChoice = 'add' | 'skip' | 'keep' | 'replace' | 'both'
 
+/** A token saver in AgentDeck's catalog: a few read-only scripts, off until someone switches them on. */
+export interface SaverInfo {
+  id: string
+  title: string
+  summary: string
+  needs: string
+  /** Digest of the scripts, to compare with what is in `.agentdeck/bin`. */
+  sha256: string
+  commands: { name: string; sha256: string }[]
+}
+
+/** Token savers as you see them: switched on per project (yours), or for a whole team (its admin's switch). */
+export interface SaversView {
+  catalog: SaverInfo[]
+  /** Projects you have sessions on, with the saver ids you switched on for each. */
+  projects: { repoKey: string; repoName: string; enabled: string[] }[]
+  /** Team servers: the ids the admin switched on for everyone. */
+  teams: { teamId: string; teamName: string; admin: boolean; enabled: string[]; error?: string }[]
+  /** Team-enabled savers you turned off on this computer. */
+  optOut: string[]
+}
+
 export interface ToolsView {
   suggestions: ToolSuggestion[]
   accepted: TeamTool[]
@@ -699,6 +721,16 @@ export interface Api {
   acceptTool(id: string, draft: ToolDraft): Promise<ToolsView>
   dismissTool(id: string): Promise<ToolsView>
   removeTool(id: string): Promise<ToolsView>
+  /** Token savers: the catalog, your per-project switches and each team's. */
+  savers(): Promise<SaversView>
+  /** Switches a saver on or off for one of your projects. */
+  setSaver(repoKey: string, id: string, on: boolean): Promise<SaversView>
+  /** A team admin switches a saver on or off for the whole team. */
+  setTeamSaver(teamId: string, id: string, on: boolean): Promise<SaversView>
+  /** You turn off a saver your team admin switched on, on this computer only (or back on). */
+  optOutSaver(id: string, off: boolean): Promise<SaversView>
+  /** The scripts of a saver, to read before switching it on. */
+  saverSource(id: string): Promise<{ name: string; content: string }[]>
   linearStatus(): Promise<LinearStatus>
   /** Checks the key with Linear, then keeps it (encrypted). */
   linearConnect(key: string): Promise<LinearStatus>

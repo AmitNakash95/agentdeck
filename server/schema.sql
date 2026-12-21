@@ -132,3 +132,11 @@ create table if not exists team_settings (
   key         text primary key,
   value       text not null
 );
+
+-- Token savers (small read-only scripts built into the AgentDeck app) the admin switched on for the whole team. Only
+-- the ids are stored: the scripts always come from each member's own app, never from the server.
+create table if not exists team_savers (
+  id          text primary key,
+  enabled_by  text not null,
+  enabled_at  timestamptz not null default now()
+);
