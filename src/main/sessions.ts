@@ -794,6 +794,11 @@ export class SessionManager extends EventEmitter {
     }
   }
 
+  /** Suggested lessons waiting on your projects: the badge. */
+  async reviewCount(): Promise<number> {
+    return (await this.projectLessons()).filter((l) => l.status === 'suggested').length
+  }
+
   /** A person's decision on a lesson. Sessions get the new LEARNINGS.md at once. */
   async decide(teamId: string, repo: string, id: string, action: 'approve' | 'reject', text?: string): Promise<ReviewView> {
     const team = this.teams.get(teamId)

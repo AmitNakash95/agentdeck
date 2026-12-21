@@ -27,6 +27,7 @@ Settings tabs, Team dialog (creator, admin, member), team backends and the offli
 hostile lessons, bad tokens and invite codes), a fake team server for every route, and the Electron launch check
 `scripts/e2e-app.mjs`. `npm run test:team` went from 140 to 195 checks: an upgrade check (an old database without the roles column keeps its members), role rules (`POST /v1/members/role`: creator
 vs admin vs member), bad input on every route, 413 on a huge body, removed admins locked out.
+Suggested lessons add a "review" block there: the creator can let every member approve (`POST /v1/settings/review`, default `admin`, creator only, an unknown value is 400), a member's approval is logged under their own name, and closing it again stops them. The Overview badge and the policy screen are covered in `Review.test.tsx` and `TeamDialog.screens.test.tsx`.
 
 ## Bugs found by the new tests
 

@@ -687,6 +687,10 @@ export interface Api {
   insights(): Promise<Insights>
   /** Suggested lessons waiting for a person, approved ones, the decision history and what each agent suggested. */
   reviewList(): Promise<ReviewView>
+  /** How many suggested lessons wait for a person on your projects (for the badge). */
+  reviewCount(): Promise<number>
+  /** Team creator: who may approve and reject suggested lessons on a team server. */
+  setReviewBy(teamId: string, who: 'admin' | 'members'): Promise<void>
   /** Approves (with the text as edited), rejects or, for an approved lesson, removes it; returns the refreshed view. */
   reviewDecide(teamId: string, repo: string, id: string, action: 'approve' | 'reject', text?: string): Promise<ReviewView>
   tools(): Promise<ToolsView>
@@ -783,6 +787,8 @@ export interface TeamInfo {
   name: string
   /** The server holds suggested lessons back until a person approves them (older servers do not). */
   review?: boolean
+  /** Who may approve and reject suggested lessons: the admins (default), or every member. */
+  reviewBy?: 'admin' | 'members'
 }
 
 export interface Member {

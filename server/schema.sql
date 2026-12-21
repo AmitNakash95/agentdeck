@@ -125,3 +125,10 @@ end
 $$;
 drop trigger if exists decisions_no_change on decisions;
 create trigger decisions_no_change before update or delete on decisions for each row execute function decisions_append_only();
+
+-- Team settings the creator changes. review_by: who may approve, reject and remove suggested lessons: 'admin' (the default:
+-- admins and the creator) or 'members' (every member).
+create table if not exists team_settings (
+  key         text primary key,
+  value       text not null
+);

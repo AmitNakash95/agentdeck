@@ -1,3 +1,4 @@
+import { ReviewBadge, useReviewCount } from './Review'
 import { NextStep, PrChip } from './Branch'
 import { SubAgents } from './SubAgents'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -69,6 +70,7 @@ export function App() {
   const [showTeam, setShowTeam] = useState(false)
   const [newTeam, setNewTeam] = useState<string | undefined>()
   const [teams, setTeams] = useState<TeamsView | null>(null)
+  const suggested = useReviewCount()
   const [teammates, setTeammates] = useState<Presence[]>([])
   const [collapsed, setCollapsed] = useState(loadCollapsed)
   const [settings, setSettings] = useState<Settings | null>(null)
@@ -209,6 +211,7 @@ export function App() {
           <button role="tab" aria-selected={view === 'overview'} className={view === 'overview' ? 'on' : ''} onClick={() => setView('overview')} title={`Overview (${MOD}0)`}>
             <Icon name="overview" size={14} />
             Overview
+            <ReviewBadge count={suggested} />
           </button>
           <button role="tab" aria-selected={view === 'tools'} className={view === 'tools' ? 'on' : ''} onClick={() => setView('tools')}>
             <Icon name="wand" size={14} />

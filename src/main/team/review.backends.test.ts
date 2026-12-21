@@ -128,6 +128,13 @@ describe('SelfHostedBackend: suggested lessons and the history', () => {
     expect(seen.at(-1)!.url.pathname).toBe('/v1/learnings')
   })
 
+  it('sets who approves through the settings route', async () => {
+    const seen = fakeFetch(() => ({ ok: true }))
+    await new SelfHostedBackend(server, 't').setReviewBy('members')
+    expect(seen[0].url.pathname).toBe('/v1/settings/review')
+    expect(JSON.parse(seen[0].init.body as string)).toEqual({ reviewBy: 'members' })
+  })
+
   it('approves and rejects through the decide route', async () => {
     const seen = fakeFetch(() => ({ ok: true }))
     const b = new SelfHostedBackend(server, 't')

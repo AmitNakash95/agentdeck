@@ -11,7 +11,7 @@ First public release.
   a suggestion and is not read by any session until a person approves it. Review in the Overview: approve, edit then approve
   or reject, remove an approved lesson, who and which agent suggested it, a tally per agent, a pending count. Limits of 5
   suggestions per agent session and 20 per agent a day; rejected text is not suggested again. Lessons you save yourself stay
-  approved at once. Team servers: admin-only decisions, `review=1` so older apps never receive suggestions. Supabase teams
+  approved at once. Overview tab badge with the number waiting. Team servers: admin-only decisions by default, and the creator can let every member decide (Team → Approving lessons; stored in `team_settings`, whoami `reviewBy`), `review=1` so older apps never receive suggestions. Supabase teams
   run the upgrade SQL in `supabase/schema.sql` once.
 - Decision history per project: an append-only, synced log of lesson decisions (suggested, saved, approved, edited with before
   and after, rejected, removed) and of `type: decision` vault notes, in this computer's store, the team server's database

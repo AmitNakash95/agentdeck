@@ -323,10 +323,18 @@ export class Team {
     }
   }
 
-  /** Whether you may approve and reject here: anyone on Personal or Supabase, the admin on a team server. */
+  /** Whether you may approve and reject here: anyone on Personal or Supabase; on a team server its admins, or every member if its creator allows. */
   async canReview(): Promise<boolean> {
     if (!this.server()) return true
-    return (await this.info().catch(() => null))?.role === 'admin'
+    const info = await this.info().catch(() => null)
+    return info?.role === 'admin' || info?.reviewBy === 'members'
+  }
+
+  /** The team's creator chooses who approves suggested lessons: the admins only (default) or every member. */
+  async setReviewBy(who: 'admin' | 'members'): Promise<void> {
+    const s = this.server()
+    if (!s) throw new Error('Only a team server can limit who approves lessons')
+    await s.setReviewBy(who)
   }
 
   /**

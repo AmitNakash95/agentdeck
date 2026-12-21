@@ -253,3 +253,28 @@ export function ReviewDialog({ onClose, onChanged }: { onClose: () => void; onCh
     </div>
   )
 }
+
+/** The Overview tab's count of suggested lessons waiting for a person. Reloads on a timer and whenever a decision is made. */
+export function useReviewCount(): number {
+  const [count, setCount] = useState(0)
+  useEffect(() => {
+    const load = () => void Promise.resolve(window.api.reviewCount()).then(setCount, () => undefined)
+    load()
+    const t = setInterval(load, 20_000)
+    window.addEventListener(REVIEW_CHANGED, load)
+    return () => (clearInterval(t), window.removeEventListener(REVIEW_CHANGED, load))
+  }, [])
+  return count
+}
+
+/** Tells the badge to reload now (after approving or rejecting). */
+export const REVIEW_CHANGED = 'agentdeck:review-changed'
+
+export function ReviewBadge({ count }: { count: number }) {
+  if (count <= 0) return null
+  return (
+    <span className="tab-badge" role="status" aria-label={`${count} suggested lesson${count === 1 ? '' : 's'} waiting for review`} title="Suggested lessons waiting for review">
+      {count > 99 ? '99+' : count}
+    </span>
+  )
+}

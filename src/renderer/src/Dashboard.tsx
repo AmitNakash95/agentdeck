@@ -1,6 +1,6 @@
 import { Icon, type IconName } from './Icon'
 import { useEffect, useMemo, useState } from 'react'
-import { ReviewDialog } from './Review'
+import { REVIEW_CHANGED, ReviewDialog } from './Review'
 import { AGENTS, needsYou, sessionState, type ActivityEvent, type Insights, type Presence, type Session, type TeamsView } from '../../shared/types'
 
 /**
@@ -70,7 +70,7 @@ export function Dashboard({
           </button>
         </div>
       )}
-      {reviewing && <ReviewDialog onClose={() => setReviewing(false)} onChanged={() => void window.api.insights().then(setInsights)} />}
+      {reviewing && <ReviewDialog onClose={() => setReviewing(false)} onChanged={() => (void window.api.insights().then(setInsights), window.dispatchEvent(new Event(REVIEW_CHANGED)))} />}
 
       {ideas > 0 && onTools && (
         <button className="tools-line" onClick={onTools}>

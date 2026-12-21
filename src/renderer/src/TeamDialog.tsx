@@ -554,6 +554,8 @@ function Connected({ team, onLeave }: { team: TeamSummary; onLeave: () => void }
 
       {info && !isSupabase && team.backend !== 'local' && <RepoLock teamId={team.id} admin={info.role === 'admin'} />}
 
+      {info && !isSupabase && team.backend !== 'local' && <ReviewPolicy teamId={team.id} owner={!!info.owner} current={info.reviewBy ?? 'admin'} />}
+
       <ConnectAgent teamId={team.id} />
 
       <div className="row danger-zone">
@@ -677,6 +679,44 @@ function RepoLock({ teamId, admin }: { teamId: string; admin: boolean }) {
           />
           <button className="primary" disabled={!pattern.trim()}>Accept</button>
         </form>
+      )}
+      {error && <div className="error">{error}</div>}
+    </>
+  )
+}
+
+/**
+ * Who approves the lessons AI agents suggest: the team's admins (the default) or every member. Only the creator changes it,
+ * like making someone an admin. Decisions stay in the project's history with the name of whoever made them.
+ */
+function ReviewPolicy({ teamId, owner, current }: { teamId: string; owner: boolean; current: 'admin' | 'members' }) {
+  const [who, setWho] = useState(current)
+  const [error, setError] = useState('')
+  const change = async (value: 'admin' | 'members') => {
+    setError('')
+    try {
+      await window.api.setReviewBy(teamId, value)
+      setWho(value)
+    } catch (e) {
+      setError(cleanError(e))
+    }
+  }
+  return (
+    <>
+      <h3>
+        <Icon name="check" size={15} />
+        Approving lessons
+      </h3>
+      <p className="muted">
+        A lesson an AI agent writes waits as a suggestion until a person approves it. {who === 'members' ? 'Every member of this team can approve, edit or reject suggestions.' : 'Only the admins and the creator can approve, edit or reject suggestions.'}
+      </p>
+      {owner ? (
+        <select aria-label="Who approves suggested lessons" value={who} onChange={(e) => void change(e.target.value as 'admin' | 'members')}>
+          <option value="admin">Only admins and the creator</option>
+          <option value="members">Every member</option>
+        </select>
+      ) : (
+        <p className="muted">Only the team’s creator can change this.</p>
       )}
       {error && <div className="error">{error}</div>}
     </>

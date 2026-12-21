@@ -19,8 +19,12 @@ need to see what agents learned, and to decide what the team enforces. They also
    A rejected lesson keeps its text, so the same text is **not suggested again** (compared ignoring case and spacing).
 5. Limits per agent: **5 suggestions per agent session and 20 per agent per rolling 24 hours**. Beyond that the suggestion is declined
    (MCP says so; a vault note is tried again later, so it is never lost).
-6. Who decides: on a team server only an **admin** (the creator is an admin); on Personal and Supabase, you. No per-team policy switch
-   (review first / auto-accept / off) in this version: review first is the only mode.
+6. Who decides: on a team server the **admins** (the creator is one) by default, or **every member** when the creator chooses so
+   (Team → Approving lessons; `team_settings.review_by`, `POST /v1/settings/review`, creator only; whoami reports `reviewBy`).
+   The history names whoever decided. On Personal and Supabase, you (Supabase has no roles). No auto-accept / off mode in this
+   version: review first is the only mode. The Overview tab carries a badge with the number of suggestions waiting.
+
+   ![The Review dialog](../review-light.png)
 
 ## Where the status lives
 

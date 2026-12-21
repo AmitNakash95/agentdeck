@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { ReviewItem, ReviewView } from '../../shared/types'
-import { ReviewDialog } from './Review'
+import { REVIEW_CHANGED, ReviewBadge, ReviewDialog, useReviewCount } from './Review'
 import { stubApi } from './test/dom'
 
 const item = (id: string, patch: Partial<ReviewItem> = {}): ReviewItem => ({ id, repo: 'github.com/acme/app', text: `Lesson ${id}`, author: 'dana', session: 'Fix login', agent: 'claude', createdAt: '2026-12-20T10:00:00.000Z', teamId: 'personal', teamName: 'Personal', canReview: true, ...patch })
@@ -180,5 +180,46 @@ describe('Review lessons', () => {
     expect(reviewDecide).toHaveBeenCalledTimes(1)
     finish(view({ suggested: [] }))
     await waitFor(() => expect(screen.getByText(/Nothing is waiting/)).toBeTruthy())
+  })
+})
+
+describe('the Overview badge', () => {
+  it('shows how many suggestions wait, says so to a screen reader, and caps at 99+', () => {
+    const { rerender } = render(<ReviewBadge count={3} />)
+    expect(screen.getByRole('status', { name: '3 suggested lessons waiting for review' }).textContent).toBe('3')
+    rerender(<ReviewBadge count={1} />)
+    expect(screen.getByRole('status', { name: '1 suggested lesson waiting for review' })).toBeTruthy()
+    rerender(<ReviewBadge count={250} />)
+    expect(screen.getByRole('status').textContent).toBe('99+')
+  })
+
+  it('shows nothing when nothing waits', () => {
+    render(<ReviewBadge count={0} />)
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it('counts from the app, on a timer and when a decision is made, and survives an error', async () => {
+    vi.useFakeTimers()
+    try {
+      const reviewCount = vi.fn().mockResolvedValueOnce(2).mockResolvedValueOnce(1).mockRejectedValueOnce(new Error('down')).mockResolvedValue(0)
+      stubApi({ reviewCount })
+      const Probe = () => <span data-testid="n">{useReviewCount()}</span>
+      const { unmount } = render(<Probe />)
+      await act(() => vi.advanceTimersByTimeAsync(0))
+      expect(screen.getByTestId('n').textContent).toBe('2')
+      window.dispatchEvent(new Event(REVIEW_CHANGED))
+      await act(() => vi.advanceTimersByTimeAsync(0))
+      expect(screen.getByTestId('n').textContent).toBe('1')
+      await act(() => vi.advanceTimersByTimeAsync(20_000)) // the timer, and this read fails: the number stays
+      expect(screen.getByTestId('n').textContent).toBe('1')
+      await act(() => vi.advanceTimersByTimeAsync(20_000))
+      expect(screen.getByTestId('n').textContent).toBe('0')
+      unmount()
+      const calls = reviewCount.mock.calls.length
+      await act(() => vi.advanceTimersByTimeAsync(60_000))
+      expect(reviewCount.mock.calls.length).toBe(calls)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

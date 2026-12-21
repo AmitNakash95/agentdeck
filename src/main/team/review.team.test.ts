@@ -222,8 +222,23 @@ describe('Team: reviewing', () => {
     expect(await team.canReview()).toBe(false)
     t.info = async () => ({ role: 'admin' })
     expect(await team.canReview()).toBe(true)
+    t.info = async () => ({ role: 'member', reviewBy: 'members' })
+    expect(await team.canReview()).toBe(true) // the creator opened it to every member
+    t.info = async () => ({ role: 'member', reviewBy: 'admin' })
+    expect(await team.canReview()).toBe(false)
     t.info = async () => { throw new Error('down') }
     expect(await team.canReview()).toBe(false)
+  })
+})
+
+describe('Team: who approves', () => {
+  it('only a team server has the setting', async () => {
+    const { team } = fresh()
+    await expect(team.setReviewBy('members')).rejects.toThrow(/Only a team server/)
+    const calls: string[] = []
+    ;(team as unknown as { server: () => unknown }).server = () => ({ setReviewBy: async (w: string) => void calls.push(w) })
+    await team.setReviewBy('members')
+    expect(calls).toEqual(['members'])
   })
 })
 

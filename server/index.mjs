@@ -42,6 +42,12 @@ const AGENTS = new Set(['claude', 'codex', 'gemini', 'shell', 'mcp'])
 const STATUSES = new Set(['running', 'waiting', 'exited'])
 const MAX_BODY = 1_000_000
 
+/** Who may approve and reject suggested lessons: 'admin' (the default) or 'members'. Set by the team's creator. */
+async function reviewBy() {
+  const { rows } = await pool.query("select value from team_settings where key = 'review_by'")
+  return rows[0]?.value === 'members' ? 'members' : 'admin'
+}
+
 function admin(who, what = 'manage members') {
   if (who.role !== 'admin') throw new HttpError(403, `only the team admin can ${what}`)
 }
@@ -423,7 +429,17 @@ const routes = {
     return { ok: true }
   },
 
-  'GET /v1/whoami': async (_req, _url, who) => ({ ok: true, role: who.role, owner: !!who.owner, name: who.name, team: process.env.TEAM_NAME ?? 'AgentDeck team', review: true }),
+  'GET /v1/whoami': async (_req, _url, who) => ({ ok: true, role: who.role, owner: !!who.owner, name: who.name, team: process.env.TEAM_NAME ?? 'AgentDeck team', review: true, reviewBy: await reviewBy() }),
+
+  // Who approves suggested lessons: the admins (default) or every member. Opening it up is the creator's call alone,
+  // like making someone an admin.
+  'POST /v1/settings/review': async (req, _url, who) => {
+    if (!who.owner) throw new HttpError(403, "only the team's creator can change who approves lessons")
+    const { reviewBy: value } = await body(req)
+    oneOf(value, new Set(['admin', 'members']), 'reviewBy')
+    await pool.query(`insert into team_settings (key, value) values ('review_by', $1) on conflict (key) do update set value = excluded.value`, [value])
+    return { ok: true, reviewBy: value }
+  },
 
   // Members: an admin invites people (each gets a personal token, shown once) and can revoke them.
   'POST /v1/members': async (req, _url, who) => {
@@ -528,7 +544,7 @@ const routes = {
   // An admin decides a suggested lesson: approve it (optionally with its text edited), or reject it. Rejecting an approved
   // lesson removes it from every session. The text before an edit is kept in the history, which cannot be changed.
   'POST /v1/learnings/decide': async (req, _url, who) => {
-    admin(who, 'approve or reject suggested lessons')
+    if (who.role !== 'admin' && (await reviewBy()) !== 'members') throw new HttpError(403, 'only the team admin can approve or reject suggested lessons')
     const { id, action, text } = await body(req)
     oneOf(action, new Set(['approve', 'reject']), 'action')
     const edited = text === undefined || text === null ? null : str(text, 'text', 4000)

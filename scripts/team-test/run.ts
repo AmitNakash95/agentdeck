@@ -201,6 +201,18 @@ if (process.env.SKIP_DOCKER) {
           refusedSql = String((e as { stderr?: Buffer }).stderr ?? e)
         }
         check(/append-only/.test(refusedSql), 'review: nor delete from it')
+        check((await danaS.whoami()).reviewBy === 'admin', 'review: by default only admins and the creator approve')
+        check((await as(OWNER, '/v1/settings/review', { method: 'POST', body: JSON.stringify({ reviewBy: 'everyone' }) })).status === 400, 'review: an unknown choice is 400')
+        // The creator opens approving to every member: they can decide (under their own name), and it can be closed again.
+        await adminS.setReviewBy('members')
+        check((await dana.info())?.reviewBy === 'members' && (await dana.canReview()), 'review: when the creator allows it, a member may approve')
+        const open1 = (await dana.suggestLesson(input('Member approves this'))) as { learning: { id: string } }
+        await dana.decide(proj, open1.learning.id, 'approve')
+        check((await admin.decisions(proj)).some((d) => d.subject === open1.learning.id && d.kind === 'approved' && d.actor === 'Dana' && d.by === 'person'), 'review: the history names the member who approved')
+        check(/403|creator/.test(await danaS.setReviewBy('admin').then(() => '', (e: Error) => e.message)), 'review: a member still cannot change the setting')
+        await adminS.setReviewBy('admin')
+        const closed = (await dana.suggestLesson(input('Member cannot approve this'))) as { learning: { id: string } }
+        check(/403|admin/.test(await dana.decide(proj, closed.learning.id, 'approve').then(() => '', (e: Error) => e.message)) && !(await dana.canReview()), 'review: closed again, a member cannot')
         // Project decisions: a member records one under their own name; only the admin may send lesson entries (a restore).
         const note = { id: crypto.randomUUID(), repo: proj, kind: 'decision' as const, subject: 'note-1', text: 'We chose Postgres', actor: 'Forged Name', by: 'agent' as const, agent: 'claude', at: new Date().toISOString() }
         await dana.record(note)
