@@ -5,6 +5,7 @@ import type { UpdateStatus } from '../shared/types'
 const u = vi.hoisted(() => {
   const handlers = new Map<string, (arg?: unknown) => void>()
   return {
+    version: '0.2.0',
     handlers,
     autoUpdater: {
       autoDownload: undefined as boolean | undefined,
@@ -19,7 +20,7 @@ const u = vi.hoisted(() => {
     }
   }
 })
-vi.mock('electron', () => ({ app: { isPackaged: true, getVersion: () => '0.2.0', getPath: () => '/x' } }))
+vi.mock('electron', () => ({ app: { isPackaged: true, getVersion: () => u.version, getPath: () => '/x' } }))
 // codesign's report on the app: what a Developer ID signature looks like, or an ad-hoc one.
 const sign = vi.hoisted(() => ({ calls: [] as string[][], stderr: 'Authority=Developer ID Application: Acme (ABC123)', fail: false }))
 vi.mock('node:child_process', () => ({
@@ -57,6 +58,16 @@ describe('Updates', () => {
     if (appImage === undefined) delete process.env.APPIMAGE
     else process.env.APPIMAGE = appImage
     vi.useRealTimers()
+  })
+
+  it('a pre-release build sees pre-releases; a full release does not', async () => {
+    u.version = '0.1.0-rc.7'
+    await start('win32')
+    expect(u.autoUpdater.allowPrerelease).toBe(true)
+    u.version = '0.1.0'
+    await start('win32')
+    expect(u.autoUpdater.allowPrerelease).toBe(false)
+    u.version = '0.2.0'
   })
 
   it('only announces a new version: nothing downloads or installs until you click Update', async () => {

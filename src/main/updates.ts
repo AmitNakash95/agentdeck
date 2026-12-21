@@ -7,12 +7,16 @@ const run = promisify(execFile)
 
 /**
  * Updates from AgentDeck's GitHub releases (electron-updater checks the release's latest*.yml and the file's sha512).
+ * Pre-release builds (0.1.0-rc.N) also see pre-releases; a full release only sees full releases.
  * A new version is announced, never installed behind your back: it downloads when you click Update, or by itself only
  * if you allowed that in Settings. In place where the platform allows it: Windows, the Linux AppImage, and a macOS
  * build signed with a Developer ID (macOS refuses to update an unsigned app in place). Elsewhere you get the download.
  */
 
-export const RELEASES = 'https://github.com/AmitNakash95/agentdeck/releases/latest'
+const REPO = 'https://github.com/AmitNakash95/agentdeck/releases'
+
+/** Where to download from. "latest" is only the newest full release: while every release is a pre-release it is a 404, so a pre-release build is sent to the list. */
+export const releasesUrl = (version = app.getVersion()): string => (isPrerelease(version) ? REPO : `${REPO}/latest`)
 
 /** How this build can update: in place, by download, or not at all (development). */
 export async function updateMode(platform = process.platform, packaged = app.isPackaged, env = process.env): Promise<UpdateStatus['mode']> {
@@ -28,11 +32,28 @@ export async function updateMode(platform = process.platform, packaged = app.isP
   return 'auto'
 }
 
-/** Is `latest` newer than `current`? (x.y.z, prerelease tags ignored) */
+const parse = (v: string): { core: number[]; pre: string[] } => {
+  const [core, ...rest] = v.replace(/^v/, '').split('+')[0].split('-')
+  return { core: core.split('.').map((x) => Number(x) || 0), pre: rest.length ? rest.join('-').split('.') : [] }
+}
+
+/** 0.1.0-rc.7 is a pre-release; 0.1.0 is not. */
+export const isPrerelease = (v: string): boolean => parse(v).pre.length > 0
+
+/** Is `latest` newer than `current`? Semver order: 0.1.0-rc.7 > 0.1.0-rc.2, and any rc comes before its release (0.1.0). */
 export function newer(latest: string, current: string): boolean {
-  const n = (v: string) => v.replace(/^v/, '').split(/[-+]/)[0].split('.').map((x) => Number(x) || 0)
-  const [a, b] = [n(latest), n(current)]
-  for (let i = 0; i < 3; i++) if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) > (b[i] ?? 0)
+  const [a, b] = [parse(latest), parse(current)]
+  for (let i = 0; i < 3; i++) if ((a.core[i] ?? 0) !== (b.core[i] ?? 0)) return (a.core[i] ?? 0) > (b.core[i] ?? 0)
+  if (!a.pre.length || !b.pre.length) return !a.pre.length && b.pre.length > 0 // a release beats its pre-releases
+  for (let i = 0; i < Math.max(a.pre.length, b.pre.length); i++) {
+    const [x, y] = [a.pre[i], b.pre[i]]
+    if (x === undefined || y === undefined) return x !== undefined // the longer one is newer
+    if (x === y) continue
+    const [nx, ny] = [/^\d+$/.test(x), /^\d+$/.test(y)]
+    if (nx && ny) return Number(x) > Number(y)
+    if (nx !== ny) return ny // numbers come before words
+    return x > y
+  }
   return false
 }
 
@@ -59,7 +80,8 @@ export class Updates {
     // Nothing downloads or installs without your permission (setAuto) or your click (download).
     autoUpdater.autoDownload = false
     autoUpdater.autoInstallOnAppQuit = false
-    autoUpdater.allowPrerelease = false
+    // A pre-release build follows the pre-releases (then the full release when there is one); a full release never offers one.
+    autoUpdater.allowPrerelease = isPrerelease(this.status.current)
     autoUpdater.allowDowngrade = false
     autoUpdater.logger = null
     autoUpdater.on('checking-for-update', () => this.set({ state: 'checking', error: undefined }))

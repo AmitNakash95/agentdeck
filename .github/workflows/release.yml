@@ -78,9 +78,13 @@ jobs:
           else
             echo "::notice::No signing certificate for $TARGET: building unsigned."
             export CSC_IDENTITY_AUTO_DISCOVERY=false
+            # macOS: the bundle Electron ships is signed ad hoc for its original files, and renaming the app, the asar and the
+            # fuses break that seal (codesign --verify fails, macOS may say the app is damaged). Seal the finished bundle ad hoc.
+            if [ "$TARGET" = "--mac" ]; then EXTRA="-c.mac.identity=- -c.mac.hardenedRuntime=false"; fi
           fi
           if [ -z "$APPLE_ID" ]; then unset APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; fi
-          npx electron-builder "$TARGET" --publish never
+          # shellcheck disable=SC2086
+          npx electron-builder "$TARGET" ${EXTRA:-} --publish never
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist-${{ matrix.os }}

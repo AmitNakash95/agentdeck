@@ -4,6 +4,7 @@
 
 First public release.
 
+- Updates: a pre-release build now finds newer pre-releases (it only looked at "latest", a 404 while every release is a pre-release), and `0.1.0-rc.7` is newer than `0.1.0-rc.2` (the rc part used to be ignored). On macOS the build is sealed ad hoc after packaging, so `codesign --verify` passes (it failed before); without a Developer ID the app still announces updates and links to the download, it cannot replace itself.
 - Website: a landing page at https://agentdeck.nakash.tech/ (source in `site/`, published by `.github/workflows/pages.yml`).
 
 - Sessions for Claude Code, Codex, Gemini CLI or a shell, each in its own git worktree and branch, in real terminals.
