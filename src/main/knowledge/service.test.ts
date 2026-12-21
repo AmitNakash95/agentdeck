@@ -127,3 +127,41 @@ describe('opt-in', () => {
     rmSync(h, { recursive: true, force: true })
   })
 })
+
+describe('the vault is an extra copy, never the only one', () => {
+  const agentCtx = { project: 'github.com/acme/shop', author: 'Amit', agent: 'claude', session: 'fix checkout', team: 'Acme', origin: 'agent' as const }
+  const lesson = { id: 'L1', repo: 'github.com/acme/shop', text: 'Start the db first. Then run the tests.', author: 'Sam', session: 's', agent: 'codex', createdAt: '2026-01-01T00:00:00Z' }
+
+  it('offers the lessons an agent wrote straight into the vault, and only those, to the project store', async () => {
+    const k = make()
+    const v = k.vault()!
+    await v.save({ title: 'Reset the cache after deploys', body: '**When:** stale pages. **Do:** clear it.', type: 'lesson' }, agentCtx)
+    await v.save({ title: 'We chose Postgres', body: 'Because of JSON support and tooling.', type: 'decision' }, agentCtx)
+    await v.save({ title: 'No project here', body: 'A lesson about nothing in particular.', type: 'lesson' }, { ...agentCtx, project: '' })
+    // Written by hand in Obsidian: no agent, so it stays in the vault.
+    await v.save({ title: 'My own scribble', body: 'Something only I wanted to remember.', type: 'lesson' }, { ...agentCtx, agent: '' })
+    // A lesson that came from the team is already in the primary store.
+    await k.importLessons('Acme', [lesson])
+    expect(k.pendingLessons().map((n) => n.title)).toEqual(['Reset the cache after deploys'])
+  })
+
+  it('sends a lesson once, and does not bring it back as a second note', async () => {
+    const k = make()
+    await k.vault()!.save({ title: 'Reset the cache after deploys', body: '**When:** stale pages. **Do:** clear it.', type: 'lesson' }, agentCtx)
+    const [n] = k.pendingLessons()
+    k.markShared(n.id, 'team-lesson-1')
+    expect(k.pendingLessons()).toEqual([])
+    expect(make().pendingLessons()).toEqual([])
+    // The same lesson now arrives from the primary store: it is not imported again.
+    const back = { ...lesson, id: 'team-lesson-1', text: 'Reset the cache after deploys\n**When:** stale pages. **Do:** clear it.' }
+    expect(await make().importLessons('Acme', [back])).toBe(0)
+    expect(make().vault()!.notes().map((n) => n.title)).toEqual(['Reset the cache after deploys'])
+  })
+
+  it('offers nothing while the vault is off, or broken', async () => {
+    settings = { ...DEFAULT_SETTINGS }
+    expect(make().pendingLessons()).toEqual([])
+    settings = { ...DEFAULT_SETTINGS, knowledgeDir: join(home, 'missing') }
+    expect(make().pendingLessons()).toEqual([])
+  })
+})

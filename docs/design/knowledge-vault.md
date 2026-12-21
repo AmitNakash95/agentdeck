@@ -173,10 +173,15 @@ and are rewritten when a note changes.
   `team: <name>`, `source: agentdeck-lesson:<id>` (what makes the import idempotent), author, agent and date kept, title = its
   first line, body = the lesson. Runs whenever lessons refresh (the moment `LEARNINGS.md` is rewritten), on a setting change
   and from **Sync now**. A note deleted in the vault is not re-created. No tags are invented.
-- **Vault → team (explicit, per note).** Only a note whose properties say `share: team` is ever posted (agents cannot set it; the tools
-  have no such field), through the existing `addLearning`, so the repository lock and team rules apply. Title and body go as one
-  lesson (cut at 4000 characters), once per note, to the team of a session on that project; Personal is skipped. The lesson that
-  comes back is recognised as the same note, not imported again.
+- **The vault is an extra copy, never the only one.** A lesson is always saved to the project's primary store first (this computer
+  for Personal, or the team's server, cloud or Supabase); the vault is written after it, and a vault that is off, full or
+  unreachable never affects it.
+- **Vault → primary store (lessons agents write).** A `type: lesson` note an agent saved with `knowledge_save`, or filed from an inbox,
+  is also saved as a lesson to the project's store (Personal included), once, through the existing `addLearning`, so the repository
+  lock and team rules apply. Notes you wrote by hand (no agent) and notes of other types stay in the vault.
+- **Vault → team (explicit, per note).** A note whose properties say `share: team` is posted the same way (agents cannot set it; the tools
+  have no such field), to the team of a session on that project; Personal is skipped. Title and body go as one lesson (cut at 4000
+  characters), once per note. In both cases the lesson that comes back is recognised as the same note, not imported again.
 - **Tools and skills** (accepted team tools, approved skills) appear as `type: tool` / `type: skill` notes, written by AgentDeck
   only (agents cannot write those kinds): what it is for, how to run it, and its script if short. They land in the project's
   folder (tools) or `General/` (skills) and are imported once each.

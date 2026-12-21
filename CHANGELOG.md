@@ -58,7 +58,7 @@ First public release.
 - Liquid-glass redesign: floating frosted panels over an ambient backdrop, glossy buttons, iOS-style switches, a window-button strip that never overlaps the interface, a sidebar whose team and settings footer stays visible in short windows, and solid fallbacks for reduced transparency and increased contrast.
 - Many sessions: the team server returns the newest 2,000 lessons (it returned the oldest) and up to 5,000 live sessions (it capped at 500); a write to a session that just exited no longer crashes the app.
 - The development app is named AgentDeck on macOS, never Electron, including on a fresh install from the repository.
-- Knowledge vault: point Settings at an Obsidian vault (or any folder) and agents write fixes, gotchas and decisions there as plain
+- Knowledge vault (opt-in, an extra copy): lessons are always saved to the project's own store first; lessons agents write into the vault are saved there too. Point Settings at an Obsidian vault (or any folder) and agents write fixes, gotchas and decisions there as plain
   Markdown notes (`knowledge_search`, `knowledge_get`, `knowledge_save` for Claude Code, Codex and local models), with duplicates
   folded, related notes linked, and index notes so you can browse it without any agent. Team lessons flow in as notes.
   Optional search by meaning with a local Ollama model (`bge-m3`). Notes you mark `share: team` reach the team; team tools and

@@ -172,8 +172,21 @@ export class KnowledgeService {
     return v.notes().filter((n) => n.share === 'team' && n.project && n.status === 'active' && !this.shared.has(n.id))
   }
 
-  markShared(id: string): void {
+  /**
+   * Lessons an agent wrote straight into the vault (knowledge_save, or a file left in an inbox) that have not been saved
+   * to the project's own team (or the local Personal store) yet. The vault is an extra copy, never the only one, so these
+   * are sent on. Notes you wrote by hand (no agent) and lessons that came from the team (source `agentdeck-…`) are never included.
+   */
+  pendingLessons(): Note[] {
+    const v = this.vault()
+    if (!v || v.check()) return []
+    return v.notes().filter((n) => n.type === 'lesson' && n.project && n.status === 'active' && !n.source.startsWith('agentdeck-') && !!n.agent && !this.shared.has(n.id))
+  }
+
+  /** Remember a note went to the team; `lessonId` is the team lesson it became, so it is not imported back as a second note. */
+  markShared(id: string, lessonId?: string): void {
     this.shared.add(id)
+    if (lessonId) this.seen.add(`agentdeck-lesson:${lessonId}`)
     this.persist()
   }
 
