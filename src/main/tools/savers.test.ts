@@ -42,7 +42,7 @@ describe('token savers are off until someone switches them on', () => {
     expect(bin(dirs.a)).toEqual(['ad-map', 'ad-show'])
     expect(bin(dirs.b)).toEqual(['ad-map', 'ad-show']) // the same project under another team
     expect(bin(dirs.api)).toEqual([]) // another project: still off
-    expect(statSync(join(dirs.a, 'bin', 'ad-map')).mode & 0o111).toBeGreaterThan(0)
+    if (process.platform !== 'win32') expect(statSync(join(dirs.a, 'bin', 'ad-map')).mode & 0o111).toBeGreaterThan(0)
     const md = toolsMd(dirs.a)
     expect(md).toContain('## Token savers')
     expect(md).toContain('.agentdeck/bin/ad-show')

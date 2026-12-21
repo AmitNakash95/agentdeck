@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -134,7 +134,8 @@ describe('ad-pr', () => {
     expect(one(undefined, 5)).toBe('')
   })
 
-  describe('through the real command', () => {
+  // The fake gh is a shell script, which Windows cannot run from PATH; the summaries above cover the logic there.
+  describe.skipIf(process.platform === 'win32')('through the real command', () => {
     /** A `gh` that answers from files, so nothing leaves the machine. */
     function fakeGh(prJson: unknown, threads: unknown | null) {
       const dir = tmp()
@@ -158,7 +159,7 @@ describe('ad-pr', () => {
       expect(r.status).toBe(0)
       expect(r.stdout).toContain('unresolved: 1')
       expect(r.stdout).toContain('@sam: fix this')
-      const log = execFileSync('cat', [join(dir, 'log')], { encoding: 'utf8' })
+      const log = readFileSync(join(dir, 'log'), 'utf8')
       expect(log).toContain('pr view 5 --json')
       expect(log).toContain('api graphql')
       expect(log).not.toMatch(/--method|-X|POST|--field.*mutation/) // read-only
@@ -185,9 +186,10 @@ describe('ad-pr', () => {
       expect(failed.stderr).toContain('no pull requests found')
     })
 
-    it('prints usage', () => {
-      expect(run('ad-pr', ['--help']).stdout).toContain('Usage: ad-pr')
-    })
+  })
+
+  it('prints usage', () => {
+    expect(run('ad-pr', ['--help']).stdout).toContain('Usage: ad-pr')
   })
 })
 
@@ -298,6 +300,18 @@ describe('ad-show', () => {
     expect(out[0]).toContain('  b.ts  2') // not totalCost
     show.main(['--find', 'zzz'], (s: string) => out.push(s), () => {}, dir)
     expect(out[1]).toContain('no definition of zzz recognised')
+  })
+
+  it('takes the name as plain text, never as a pattern', () => {
+    const dir = repo({ 'a.js': 'const x = 1\nfoo.bar(x)\nfooXbar()\n// a\\b (c\n' })
+    const out: string[] = []
+    for (const name of ['foo.bar', 'x', '(c', 'a\\b', '.*', '$'])
+      show.main(['--find', name], (s: string) => out.push(s), () => {}, dir)
+    expect(out[0]).toContain('mentioned on 1 lines in 1 files') // foo.bar, not fooXbar
+    expect(out[1]).toContain('mentioned on 2 lines') // x as a whole word only
+    expect(out[2]).toContain('mentioned on 1 lines') // "(c" literally
+    expect(out[3]).toContain('mentioned on 1 lines') // a backslash literally
+    for (const o of out.slice(4)) expect(o).not.toContain('mentioned') // ".*" and "$" match nothing
   })
 
   it('walks the folder when it is not a git repository', () => {

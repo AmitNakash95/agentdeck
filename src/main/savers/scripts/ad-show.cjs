@@ -8,7 +8,7 @@
 //         ad-show FILE NAME       the function, class or type NAME in FILE
 //         ad-show --find NAME     where NAME is defined, and how often it is used
 const { execFileSync } = require('node:child_process')
-const { existsSync, readdirSync, readFileSync, statSync } = require('node:fs')
+const { readdirSync, readFileSync } = require('node:fs')
 const { extname, join } = require('node:path')
 
 const SHORT = 120
@@ -65,8 +65,12 @@ function blockEnd(lines, start, indent, ext) {
 }
 
 function readText(file, shown = file) {
-  if (!existsSync(file) || !statSync(file).isFile()) throw new Error(`no such file: ${shown}`)
-  const buf = readFileSync(file)
+  let buf
+  try {
+    buf = readFileSync(file) // one read: no check-then-use on the file
+  } catch {
+    throw new Error(`no such file: ${shown}`)
+  }
   if (buf.subarray(0, 4096).includes(0)) throw new Error(`${shown} looks binary`)
   return buf.toString('utf8')
 }
@@ -123,19 +127,24 @@ function listFiles(root) {
 function find(root, name) {
   const defs = []
   const uses = new Map()
-  const word = new RegExp(`(^|[^\\w$])${name.replace(/[$]/g, '\\$')}($|[^\\w$])`)
+  const isWord = (c) => c !== undefined && /[\w$]/.test(c)
+  // Plain string search with word boundaries: the name is never turned into a pattern.
+  const mentions = (l) => {
+    for (let i = l.indexOf(name); i >= 0; i = l.indexOf(name, i + 1)) if (!isWord(l[i - 1]) && !isWord(l[i + name.length])) return true
+    return false
+  }
   for (const f of listFiles(root)) {
     let text
     try {
-      if (statSync(join(root, f)).size > 1_000_000) continue
       text = readText(join(root, f))
+      if (text.length > 1_000_000) continue
     } catch {
       continue
     }
     if (!text.includes(name)) continue
     const lines = text.split('\n')
     for (const s of symbols(text)) if (s.name === name) defs.push(`${f}:${s.line + 1}  ${clip(lines[s.line].trim())}`)
-    const n = lines.filter((l) => word.test(l)).length
+    const n = lines.filter(mentions).length
     if (n) uses.set(f, n)
   }
   const out = [defs.length ? `defined (${defs.length}):` : `no definition of ${name} recognised (a pattern match, not a parser)`, ...defs.slice(0, 10).map((d) => '  ' + d)]
@@ -157,7 +166,7 @@ function main(argv, write, fail, root = process.cwd()) {
       return write(find(root, argv[1]))
     }
     const m = /^(.*?):(\d+)(?:-(\d+))?$/.exec(argv[0])
-    if (m && !existsSync(join(root, argv[0]))) return write(showRange(m[1], readText(join(root, m[1]), m[1]), +m[2], m[3] ? +m[3] : +m[2]))
+    if (m) return write(showRange(m[1], readText(join(root, m[1]), m[1]), +m[2], m[3] ? +m[3] : +m[2]))
     const text = readText(join(root, argv[0]), argv[0])
     if (argv[1]) return write(showSymbol(argv[0], text, argv[1]))
     write(text.split('\n').length <= SHORT ? `${argv[0]}\n${numbered(text.split('\n'), 1)}` : outline(argv[0], text))
