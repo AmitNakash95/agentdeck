@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <b>Run Claude Code, Codex, Gemini and local Ollama models side by side, each on its own branch.<br>Share what they learn with your whole team.</b>
+  <b>What one agent learns, your whole team's agents know.<br>Claude Code, Codex, Gemini and local Ollama models side by side, each on its own branch.</b>
 </p>
 
 <p align="center">
@@ -30,7 +30,19 @@
   </picture>
 </p>
 
-> **Status: 0.1.0, an early release.** Expect rough edges, and please [open an issue](https://github.com/AmitNakash95/agentdeck/issues). Builds are not yet signed with a Developer ID, so on macOS the first launch needs right-click → **Open** (or `xattr -dr com.apple.quarantine /Applications/AgentDeck.app`), and Windows may show a SmartScreen notice (**More info → Run anyway**). Each release lists SHA-256 checksums and a build provenance attestation so you can verify what you downloaded. Works with the agent CLIs `claude`, `codex` and `gemini` and local Ollama models, on current macOS, Windows and Linux desktops.
+> **Status: 0.1.0, an early release.** Expect rough edges, and please [open an issue](https://github.com/AmitNakash95/agentdeck/issues). Builds are not yet signed with a Developer ID, so macOS blocks the first launch: open AgentDeck once, then go to **System Settings → Privacy & Security** and click **Open Anyway** (macOS 14 and earlier: right-click the app → **Open**), and Windows may show a SmartScreen notice (**More info → Run anyway**). Each release lists SHA-256 checksums and a build provenance attestation so you can verify what you downloaded. Works with the agent CLIs `claude`, `codex` and `gemini` and local Ollama models, on current macOS, Windows and Linux desktops.
+
+## Download
+
+[**macOS (Apple Silicon)**](https://github.com/AmitNakash95/agentdeck/releases/latest/download/AgentDeck-mac-arm64.dmg) · [**macOS (Intel)**](https://github.com/AmitNakash95/agentdeck/releases/latest/download/AgentDeck-mac-x64.dmg) · [**Windows**](https://github.com/AmitNakash95/agentdeck/releases/latest/download/AgentDeck-win-x64.exe) · [**Linux AppImage**](https://github.com/AmitNakash95/agentdeck/releases/latest/download/AgentDeck-linux-x86_64.AppImage) · [**Linux .deb**](https://github.com/AmitNakash95/agentdeck/releases/latest/download/AgentDeck-linux-amd64.deb)
+
+[All releases, checksums and release candidates](https://github.com/AmitNakash95/agentdeck/releases). First launch of an unsigned build: see the status note above. Later versions install from the app: **Settings → General → Updates → Update and restart**. To check what you downloaded: [verifying a download](docs/RELEASING.md#verifying-a-download).
+
+## Team memory in 30 seconds
+
+1. **An agent learns something.** A session finds that the tests hang unless the database container is up, and suggests it as a lesson.
+2. **You approve it.** It waits in **Tools → Lesson review**; no session reads it until you say so.
+3. **Everyone's next agent knows it.** A teammate starts a Codex session on the same repository, and the lesson is already in its `.agentdeck/LEARNINGS.md`.
 
 ## Why AgentDeck?
 
@@ -56,7 +68,7 @@ Spec frameworks such as [Agent OS](https://github.com/buildermethods/agent-os) t
 
 ### The Overview
 
-Press **⌘0** (Ctrl+0) for the whole picture: who is waiting on you and since when, what each session changed and how big it is, who (people and agents) is on which project right now, and what the team just learned. Click anything to jump to it.
+Press **⌘0** (Ctrl+0) to show or hide the whole picture beside your sessions (the expand button gives it the whole window): who is waiting on you and since when, what each session changed and how big it is, who (people and agents) is on which project right now, and what the team just learned. Click anything to jump to it.
 
 <p align="center">
   <picture>
@@ -65,7 +77,7 @@ Press **⌘0** (Ctrl+0) for the whole picture: who is waiting on you and since w
 </p>
 <p align="center"><sub>Light, dark or system theme, and a calmer solid style (Graphite, Slate, Sage or Sand): <b>Settings → Appearance</b> (⌘,).</sub></p>
 
-## Quick start
+## Build from source
 
 ```bash
 git clone https://github.com/AmitNakash95/agentdeck && cd agentdeck
@@ -75,7 +87,7 @@ npm run dev
 
 Press **⌘N**, pick a repo, an agent and a task name, and go. Runs on **macOS, Linux and Windows**. You need Node 22+, git, a C++ toolchain for the terminal module (Xcode Command Line Tools · `build-essential` + `python3` · Visual Studio Build Tools), and the agent CLIs you want (`claude`, `codex`, `gemini`) signed in. AgentDeck finds them on your `PATH` (through your login shell on macOS and Linux, PowerShell on Windows).
 
-Prefer an installer? `npm run dist:mac`, `dist:linux` (AppImage, .deb) or `dist:win` (setup .exe).
+To package installers yourself: `npm run dist:mac`, `dist:linux` (AppImage, .deb) or `dist:win` (setup .exe).
 
 ### 🤖 Or let your AI assistant set it up
 
@@ -96,7 +108,7 @@ live sessions and lessons with a team.
 2. Clone the repo into a folder I pick (default ~/agentdeck), run `npm install`, then `npm run dev`.
    If `npm install` fails while building node-pty, the toolchain from step 1 is missing: fix that and retry.
 3. Tell me how to start: ⌘N / Ctrl+N, pick a repo and an agent (★ makes it the default; a model is optional), then
-   a task, or a branch or pull request (#12) to work on. ⌘0 / Ctrl+0 opens the Overview, ⌘K / Ctrl+K searches,
+   a task, or a branch or pull request (#12) to work on. ⌘0 / Ctrl+0 shows or hides the Overview, ⌘K / Ctrl+K searches,
    ⌘, / Ctrl+, opens Settings (updates, open at login, menu bar icon, appearance, accessibility, Linear).
 4. Ask if I want to work with a team:
    - Joining: I paste my adk1_… invite code into Team → Add a team → Join a team. Never print the code anywhere else.
@@ -172,22 +184,33 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 - **Open a pull request** from a session: AgentDeck pushes the branch and creates it with `gh`, or opens GitHub's compare page. The Linear ticket goes in the description.
 - **Search** (`⌘K` / `Ctrl+K`) across session names, branches and tickets, then what you asked, what agents answered and what terminals show.
 - **Split view**: two sessions side by side. **Right-click** any session for its actions: rename, stop, resume, hand off, open folder, pull request, archive and more.
-- A **Changes** tab shows commits, edits and new files since the branch began; commit in one click.
+- A **Changes** tab lists every file changed since the branch began, each with a collapsible diff; commit everything, or only the files you tick.
+- **Remote control** (Claude Code sessions): switch it on in the session header, the right-click menu or New session, and steer the session from claude.ai or the Claude app. **Settings → General** turns it on for every new session. Switched while the agent works, it applies when the turn ends; switching it off restarts the agent and resumes its conversation. It is Claude Code's own [Remote Control](https://code.claude.com/docs/en/remote-control): it needs a claude.ai sign-in (not an API key or a local model), Team and Enterprise owners have to allow it, and the session's conversation then goes through your claude.ai account.
+- **Ready to run**: a new worktree gets the git-ignored files (such as `.env`) that the repository lists in `.worktreeinclude`, and an optional setup command of your own (`npm install`) runs before the agent. The command is remembered on your computer only; it is never read from the repository.
+- **First run** checks git, the agent CLIs and `gh`, and shows the command that fixes what is missing. A window error offers Reload instead of a blank screen, and errors are logged (**Settings → General → Open log folder**, secrets blanked).
 - **Resume** after a restart (`claude --continue`, `codex resume --last`); **Archive** removes the worktree and, if you want, the branch.
 - The task is optional, and you can **rename** a session any time: double-click its name (its branch keeps its own).
 - **Start from a Linear ticket**: connect Linear in Settings, and New session lists your open tickets (or search, or type `ENG-123`). The agent starts with the ticket as its first message, the ticket shows in the session header, and AgentDeck can move it to In Progress.
+
+**Parallel work**
+- **Task queue** (Overview): one task per line; a few run at a time (you choose how many), each in its own worktree, with an optional token limit after which no more start. A queued agent that asks for permission waits for you like any other.
+- **Splitting a job**: an agent can propose subtasks (`propose_tasks`). Nothing runs until you approve; each branches from the proposer's branch, and when they finish their reports are written to `.agentdeck-subtasks.md` and the proposer is told.
+- **Done means**: give a repository a check command (New session → More options). When an agent finishes a turn that changed something, it runs; a failure goes back to the agent with the output in `.agentdeck-check.log`, three times at most. Like the setup command it is stored on your computer and never read from the repository.
+- **Overlap warnings**: when two sessions on a repository change the same file, both get a warning icon that opens the details, and each agent is told in `.agentdeck-session.md`.
+- **Own ports and names**: every session gets `AGENTDECK_PORT` (a block of ten from 4100) and `AGENTDECK_SUFFIX` for database or container names, and its agent is told to use them.
+- **Recall**: agents ask who else is working (`parallel_work`) and search what earlier sessions concluded (`recall`), so nothing is investigated twice. Kept on your computer.
 
 **Team**
 - Be in any number of teams. Each session belongs to one; the sidebar groups Team › Project › sessions, with teammates inline.
 - Teammates' sessions appear by repo, matched on the `origin` URL (SSH and HTTPS count as the same repo).
 - **Repositories locked to teams**: the admin lists the repositories a team accepts (`github.com/acme/shop`, or `github.com/acme/*` for all of an owner), and the team server refuses sessions, lessons and tools from any other, over MCP too. A repository can pin itself with a committed `.agentdeck.json` (`{"teams": ["teams.acme.dev"]}`, or `[]` to stay Personal), and a repository AgentDeck has never seen starts Personal. A private repository never reaches the wrong team by a wrong click.
 - **Shared lessons**: saved to the project's primary store (this computer for Personal, or the team's server, cloud or Supabase), whatever else you turn on. `.agentdeck/LEARNINGS.md` in every worktree, kept out of git; agents are told to read it first. Optional extras such as the knowledge vault only add copies.
-- **Suggested lessons**: a lesson you save with "Save learning" is approved at once. A lesson an AI agent writes — with its own `save_lesson` tool, which every local session has regardless of backend, a remote agent over a team server's MCP endpoint, or, independently, a `type: lesson` note it saves in your optional knowledge vault — is kept as a *suggestion*: visible in **Overview → Review**, never lost, but not in `LEARNINGS.md`, not in the vault import and not read by any session until a person approves it. You can approve, edit then approve, or reject; rejecting an approved lesson removes it from future sessions. Review is a fixed-size window with a scrolling list that shows which agent and session suggested each one; the History tab adds a tally per agent (suggested, approved, edited, rejected, waiting). An agent session may suggest 5 lessons and an agent 20 a day (rolling 24 hours); text you rejected is not suggested again. The Overview tab shows a badge with the number of suggestions waiting. On a team server the admins and the creator decide by default, and the creator can open it to every member in Team → the team → Approving lessons; on Personal and Supabase you do. Every decision is kept in the project's history under the name of whoever made it. Review first is the only mode in this version (no auto-accept).
+- **Suggested lessons**: a lesson you save with "Save learning" is approved at once. A lesson an AI agent writes — with its own `save_lesson` tool, which every local session has regardless of backend, a remote agent over a team server's MCP endpoint, or, independently, a `type: lesson` note it saves in your optional knowledge vault — is kept as a *suggestion*: visible in **Tools → Lesson review**, never lost, but not in `LEARNINGS.md`, not in the vault import and not read by any session until a person approves it. You can approve, edit then approve, or reject; rejecting an approved lesson removes it from future sessions. Review is a fixed-size window with a scrolling list that shows which agent and session suggested each one; the History tab adds a tally per agent (suggested, approved, edited, rejected, waiting). An agent session may suggest 5 lessons and an agent 20 a day (rolling 24 hours); text you rejected is not suggested again. The Overview tab shows a badge with the number of suggestions waiting. On a team server the admins and the creator decide by default, and the creator can open it to every member in Team → the team → Approving lessons; on Personal and Supabase you do. Every decision is kept in the project's history under the name of whoever made it. Review first is the only mode in this version (no auto-accept).
 
   <p align="center"><img src="docs/review-light.png" alt="The Review dialog: suggestions from Claude Code, Codex and a remote agent waiting for approval, and a badge on the Overview tab" width="760"></p>
 - **Live lessons**: when a lesson for a repo is approved while an agent is working on it, that session shows a lightbulb count in the sidebar and a slim "N new lessons" bar above the terminal (checked every 30 seconds). Open the bar to read them, then **Send to agent**: a short note naming them is typed once the agent has finished its turn, never mid-work, into a permission prompt or onto something you have half typed. **Cancel** takes back a send that is still waiting, and **Dismiss** hides the lessons for that session. An agent that searches with `knowledge_search` is also told about lessons added since its session started. Nothing is sent without your click.
-- **Decision history per project**: an append-only log of who did what to each lesson (suggested by which agent and session, approved, edited with the text before and after, rejected, removed) and of project decisions an agent or you wrote as `type: decision` notes in the knowledge vault. It is stored with the lessons (this computer, the team server's database or Supabase), so everyone on the team reads the same history, it is part of every backup, and nothing can edit or delete an entry (the team server's database refuses it). See it in **Overview → Review → History**.
-- **Overview** (`⌘0` / `Ctrl+0`): what needs you, longest first; changes to review, sized in lines; who is on which project, with overlaps flagged; the **team activity** feed (who started and finished what, lessons, approved skills and tools, merged pull requests); the latest lessons, and a banner when suggested lessons wait for your review.
+- **Decision history per project**: an append-only log of who did what to each lesson (suggested by which agent and session, approved, edited with the text before and after, rejected, removed) and of project decisions an agent or you wrote as `type: decision` notes in the knowledge vault. It is stored with the lessons (this computer, the team server's database or Supabase), so everyone on the team reads the same history, it is part of every backup, and nothing can edit or delete an entry (the team server's database refuses it). See it in **Tools → Lesson review → History**.
+- **Overview** (`⌘0` / `Ctrl+0`): a panel beside your sessions that you show or hide, expand to the whole window, or pop out into its own window for a second screen. What needs you, longest first; changes to review, sized in lines; who is on which project, with overlaps flagged; the **team activity** feed (who started and finished what, lessons, approved skills and tools, merged pull requests); the latest lessons, and a banner when suggested lessons wait for your review.
 - **Admins**: whoever created the team is its creator and can make members admins (and take it back). Admins invite and remove members and approve shared tools, skills and context; only the creator manages admins.
 - **MCP endpoint** on every team server: remote agents do what a person in AgentDeck does.
 - **Your own hardware**: put the team server on a remote computer you reach over SSH. AgentDeck installs it there, keeps it closed to the network, and connects through an encrypted tunnel that reopens after sleep or a network change.
@@ -231,7 +254,7 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 - **Liquid-glass design** that follows your theme: light, dark or system, terminals and logo included. It falls back to solid surfaces with reduced transparency or increased contrast.
 - **Quiet styles**: prefer calm over glass? Pick Graphite, Slate, Sage or Sand in Settings → Appearance for solid colors with no blur or gradients, each in light and dark.
 - **Accessibility**: text size for the whole window (terminals too), reduced motion, increased contrast, always-visible focus rings, and real switches and radio groups for screen readers.
-- **Shortcuts**: `⌘N` / `Ctrl+N` new session, `⌘1`–`⌘9` / `Ctrl+1`–`9` switch session, `⌘0` / `Ctrl+0` Overview, `⌘K` / `Ctrl+K` search, `⌘,` / `Ctrl+,` Settings, `⌘+` / `⌘−` text size.
+- **Shortcuts**: `⌘N` / `Ctrl+N` new session, `⌘1`–`⌘9` / `Ctrl+1`–`9` switch session, `⌘0` / `Ctrl+0` show or hide the Overview, `⌘K` / `Ctrl+K` search, `⌘,` / `Ctrl+,` Settings, `⌘+` / `⌘−` text size.
 
 ## Trust and security
 
@@ -297,7 +320,7 @@ npm run dist           # unsigned, unpacked app for this OS in dist/
 
 ### Next up
 
-Remote control from your phone (see and answer your sessions away from the desk) · two-person approval for team commands ([design](docs/design/team-tools.md)) · pull Ollama models from inside AgentDeck.
+Agents that can ask each other questions over the team server · remote control from your phone for agents other than Claude Code · two-person approval for team commands ([design](docs/design/team-tools.md)) · pull Ollama models from inside AgentDeck.
 
 ## Contributing
 

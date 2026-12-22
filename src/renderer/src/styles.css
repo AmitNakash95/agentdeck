@@ -802,7 +802,7 @@ button.danger.solid:disabled { opacity: 0.45; }
 .tally th, .tally td { text-align: left; padding: 3px 12px 3px 0; }
 .tally th { color: var(--muted); font-weight: 500; }
 .review-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid var(--line-strong); border-radius: 12px; padding: 10px 14px; }
-.view-switch [role='tab'] { position: relative; }
+.view-switch button, .tools-tabs button { position: relative; }
 /* Sits on the tab's top corner so it never changes the tabs' widths. */
 .tab-badge { position: absolute; top: -7px; right: -7px; min-width: 17px; padding: 0 5px; height: 17px; border-radius: 9px; display: inline-grid; place-items: center; background: var(--accent, #2f6df6); color: #fff; font-size: 10.5px; font-weight: 700; line-height: 1; box-shadow: 0 0 0 2px var(--bg-solid, #fff); pointer-events: none; }
 
@@ -829,3 +829,108 @@ button.news-item:active:not(:disabled) { transform: none; box-shadow: none; }
 .news-author { color: var(--muted); font-size: 11.5px; white-space: nowrap; max-width: 16ch; overflow: hidden; text-overflow: ellipsis; }
 .session .news-count { display: inline-flex; align-items: center; gap: 3px; flex: none; color: var(--accent); font-size: 11px; font-weight: 650; }
 .news-list.more { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent); padding-bottom: 14px; }
+
+/* Remote control: the switch in the session header and in New session. */
+.actions .act.on { background: color-mix(in srgb, var(--accent) 24%, transparent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
+.remote-row { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+
+/* The Overview beside the sessions. In a narrow window it lies over them instead of squeezing the terminal. */
+.app.with-panel { grid-template-columns: 264px minmax(0, 1fr) 360px; }
+.overview-panel {
+  display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden;
+  background: var(--glass); border: 1px solid var(--glass-rim); border-radius: var(--r-xl);
+  box-shadow: inset 0 1px 0 var(--glass-edge), var(--panel-shadow); -webkit-app-region: no-drag;
+}
+.panel-bar { display: flex; justify-content: flex-end; gap: 4px; padding: 8px 8px 0; }
+.overview-panel .dash { flex: 1; min-height: 0; height: auto; padding: 4px 14px 20px; }
+.overview-panel .dash-head h1 { font-size: 19px; }
+.overview-panel .dash-head p { margin-bottom: 12px; }
+.overview-panel .dash-grid { grid-template-columns: minmax(0, 1fr); }
+.overview-panel .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.overview-panel .review-banner { flex-wrap: wrap; }
+@media (max-width: 1280px) {
+  .app.with-panel { grid-template-columns: 264px minmax(0, 1fr); }
+  .overview-panel { position: fixed; top: 10px; bottom: 10px; right: 10px; width: 360px; z-index: 5; background: var(--bg, Canvas); }
+}
+.overview-panel .row-item.change .bar { display: none; }
+.panel-bar .icon-button { height: 26px; width: 30px; flex: none; }
+
+/* Changes: one collapsible diff per file. */
+.file-list { list-style: none; margin: 0; padding: 0 0 12px; overflow: auto; flex: 1; min-height: 0; }
+.file-row { display: flex; align-items: center; gap: 8px; padding: 2px 14px; }
+.file-row input, .file-row .committed { width: 16px; flex: none; }
+.file-row .committed { color: var(--muted); display: grid; place-items: center; }
+.file-name { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; text-align: start; background: transparent; border-color: transparent; box-shadow: none; }
+.file-name .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-name .chev { transition: transform 0.15s ease; }
+.file-name[aria-expanded='true'] .chev { transform: rotate(90deg); }
+.letter { width: 12px; font-weight: 700; color: var(--amber); }
+.letter.A { color: var(--t-green); } .letter.D { color: var(--t-red); }
+.file-list .patch { flex: none; overflow-x: auto; }
+/* First run: what is missing, and how to fix it. */
+.setup-check { margin-top: 22px; text-align: start; }
+.setup-check ul { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 6px; }
+.setup-check li { display: flex; flex-wrap: wrap; gap: 4px 8px; }
+.setup-check li.ok > span:first-child { color: var(--green); }
+.setup-check li.bad > span:first-child { color: var(--t-red); }
+.setup-check li.missing { color: var(--muted); }
+.setup-check code { flex-basis: 100%; margin-inline-start: 20px; user-select: all; font-size: 11.5px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.empty:has(.setup-check) { overflow: auto; max-height: 100%; }
+.crash { margin: auto; max-width: 560px; padding: 24px; }
+.crash pre { overflow: auto; max-height: 30vh; white-space: pre-wrap; }
+
+/* Parallel work: the task queue. */
+.queue { margin-bottom: 16px; padding: 14px 16px; }
+.queue-head { display: flex; align-items: center; gap: 8px; }
+.queue-head h2 { flex: 1; margin: 0; font-size: 14px; }
+.queue ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.queue li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.queue li pre, .queue li p { flex-basis: 100%; margin: 0; white-space: pre-wrap; font-size: 11.5px; color: var(--muted); }
+.queue-title { flex: 1; min-width: 0; text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queue-status { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); width: 66px; flex: none; }
+.queue-status.proposed { color: var(--amber); } .queue-status.done { color: var(--t-green); } .queue-status.failed { color: var(--t-red); }
+.queue-add { display: grid; gap: 8px; margin-top: 10px; }
+.queue-add input[type='number'] { width: 110px; margin-inline-start: 6px; }
+
+/* The lesson review queue lives in Tools; the Overview only says that lessons wait. */
+.review-banner { margin-bottom: 16px; }
+.modal.review.inline { animation: none; box-shadow: none; width: 100%; max-width: 760px; height: min(620px, calc(100vh - 220px)); margin-top: 14px; }
+.setting button, .diagnostics button { white-space: nowrap; flex: none; }
+.queue button.queue-title { background: none; border-color: transparent; box-shadow: none; padding: 2px 0; text-decoration: underline; text-underline-offset: 3px; }
+/* A session's warnings: one icon, details on demand. */
+.warnings { position: relative; flex: none; }
+.warnings-button { display: flex; align-items: center; gap: 4px; padding: 4px 9px; color: var(--muted); }
+.warnings-button.has { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 45%, transparent); }
+.warnings-button span { font-size: 12px; font-weight: 700; }
+.warnings-pop {
+  position: absolute; top: calc(100% + 8px); right: 0; width: 340px; max-height: min(420px, 60vh); overflow: auto; z-index: 8;
+  background: var(--bg); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: var(--panel-shadow); padding: 4px 14px; -webkit-app-region: no-drag;
+}
+.warnings-pop section { padding: 10px 0; }
+.warnings-pop section + section { border-top: 1px solid var(--line); }
+.warnings-pop h3 { margin: 0 0 4px; font-size: 13px; }
+.warnings-pop h3.bad { color: var(--amber); } .warnings-pop h3.ok { color: var(--t-green); }
+.warnings-pop p { margin: 4px 0 8px; font-size: 12px; color: var(--muted); line-height: 1.45; }
+.warnings-pop ul { margin: 4px 0; padding-inline-start: 16px; font-size: 11.5px; overflow-wrap: anywhere; }
+.warn-mark { color: var(--amber); display: inline-flex; }
+.popout { height: 100%; padding: 10px; display: flex; }
+.popout > .main { flex: 1; }
+html[data-platform='darwin'] .popout { padding-top: 10px; }
+.warnings-pop.rightward { right: auto; left: 0; }
+/* The queue under the session list: folded to one line until you open it. */
+.queue.compact { margin: 0; padding: 6px 2px 0; border-top: 1px solid var(--line); max-height: 42%; overflow-y: auto; flex: 0 1 auto; min-height: 0; }
+.sidebar > .queue.compact { flex: 0 1 auto; }
+.queue.compact .queue-head { flex-wrap: wrap; }
+.queue.compact h2 { flex-basis: 100%; font-size: 12px; }
+.queue-fold { display: flex; align-items: center; gap: 6px; width: 100%; background: transparent; border-color: transparent; box-shadow: none; padding: 2px 6px; font-weight: 600; color: var(--muted); }
+.queue-fold .chev { display: inline-block; transition: transform 0.15s ease; }
+.queue-fold[aria-expanded='true'] .chev { transform: rotate(90deg); }
+.queue.compact .queue-status { width: auto; }
+.queue.compact li { gap: 4px; font-size: 12px; }
+.queue.compact li button:not(.queue-title) { padding: 2px 8px; }
+.queue.compact li .queue-title { flex-basis: 100%; order: -1; }
+.queue.compact .queue-add .row { flex-wrap: wrap; }
+.queue.compact ul { gap: 0; }
+.queue.compact li { padding: 7px 4px; }
+.queue.compact li + li { border-top: 1px solid var(--line); }

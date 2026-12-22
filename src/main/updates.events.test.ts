@@ -20,7 +20,17 @@ const u = vi.hoisted(() => {
     }
   }
 })
-vi.mock('electron', () => ({ app: { isPackaged: true, getVersion: () => u.version, getPath: () => '/x' } }))
+const shellOpen = vi.hoisted(() => ({ openPath: vi.fn(async () => ''), quit: vi.fn(), swap: vi.fn() }))
+vi.mock('electron', () => ({ app: { isPackaged: true, getVersion: () => u.version, getPath: () => '/x', quit: shellOpen.quit, runningUnderARM64Translation: false }, shell: { openPath: shellOpen.openPath } }))
+// Fetching and swapping are tested in self-update.test.ts; here, what the updater does with them.
+const own = vi.hoisted(() => ({ bundle: null as string | null, download: vi.fn(async (_v: string, f: { url: string }) => `/dl/${f.url}`) }))
+vi.mock('./self-update', async (load) => ({
+  ...(await load<typeof import('./self-update')>()),
+  replaceableBundle: () => own.bundle,
+  downloadFile: own.download,
+  unpackMac: async () => '/tmp/new/AgentDeck.app',
+  swapAfterQuit: shellOpen.swap
+}))
 // codesign's report on the app: what a Developer ID signature looks like, or an ad-hoc one.
 const sign = vi.hoisted(() => ({ calls: [] as string[][], stderr: 'Authority=Developer ID Application: Acme (ABC123)', fail: false }))
 vi.mock('node:child_process', () => ({
@@ -132,8 +142,9 @@ describe('Updates', () => {
     expect(updates.status.state).toBe('none')
   })
 
-  it('by download where it cannot install in place (Linux .deb): tells you a version is available', async () => {
-    const { updates } = await start('linux')
+  it('by download where the app cannot be replaced (unsigned macOS off a disk image): tells you a version is available', async () => {
+    sign.stderr = 'Signature=adhoc'
+    const { updates } = await start('darwin')
     expect(updates.status.mode).toBe('manual')
     expect(u.autoUpdater.autoDownload).toBe(false)
     expect(u.autoUpdater.autoInstallOnAppQuit).toBe(false)
@@ -192,5 +203,48 @@ describe('Updates', () => {
     sign.stderr = 'Authority=Developer ID Application: Acme (ABC123)'
     expect(await updateMode('darwin', true, {})).toBe('auto')
     sign.fail = false
+  })
+})
+
+describe('updating where electron-updater cannot', () => {
+  const release = { version: '0.3.0', files: [{ url: 'AgentDeck-linux-amd64.deb', sha512: 'x' }, { url: `AgentDeck-mac-${process.arch}.zip`, sha512: 'x' }] }
+  afterEach(() => {
+    setPlatform(realPlatform)
+    own.bundle = null
+  })
+
+  it('downloads a .deb, opens the installer and quits', async () => {
+    delete process.env.APPIMAGE
+    const { updates } = await start('linux')
+    expect(updates.status.mode).toBe('auto')
+    fire('update-available', release)
+    await updates.download()
+    expect(updates.status.state).toBe('ready')
+    shellOpen.openPath.mockResolvedValueOnce('no handler')
+    await updates.install()
+    expect(updates.status.error).toContain('/dl/AgentDeck-linux-amd64.deb')
+    fire('update-downloaded', { version: '0.3.0' })
+    await updates.install()
+    expect(shellOpen.quit).toHaveBeenCalled()
+  })
+
+  it('swaps an unsigned Mac app after quitting', async () => {
+    sign.stderr = 'Signature=adhoc'
+    own.bundle = '/Applications/AgentDeck.app'
+    const { updates } = await start('darwin')
+    await updates.setAuto(true)
+    expect(updates.status.mode).toBe('auto')
+    fire('update-available', release)
+    await vi.waitFor(() => expect(updates.status.state).toBe('ready'))
+    await updates.install()
+    expect(shellOpen.swap).toHaveBeenCalledWith('/tmp/new/AgentDeck.app', '/Applications/AgentDeck.app')
+  })
+
+  it('says so when the release has no file for this computer', async () => {
+    delete process.env.APPIMAGE
+    const { updates } = await start('linux')
+    fire('update-available', { version: '0.3.0', files: [] })
+    await updates.download()
+    expect(updates.status).toMatchObject({ state: 'error', error: expect.stringContaining('no file') })
   })
 })

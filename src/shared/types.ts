@@ -61,6 +61,16 @@ export interface Session {
   pr?: string
   /** Its branch's upstream and pull request, as last read (see branch.ts). */
   branchState?: BranchState
+  /** Its own ports and name suffix (see ports.ts). */
+  slot?: number
+  /** Other sessions on the repository that changed the same files. */
+  overlaps?: Overlap[]
+  /** The repository's "done means" check for its latest work. */
+  check?: { state: 'running' | 'passed' | 'failed' | 'gave-up'; attempts: number }
+  /** Claude Code only: steer it from claude.ai or the Claude app (its Remote Control). */
+  remoteControl?: boolean
+  /** remoteControl was switched while it was working: applied when the agent finishes its turn. */
+  remotePending?: boolean
   /** How many times its conversation was handed off to a fresh one. */
   handoffs?: number
   /** While waiting: the agent asked something or shows a prompt (input), or finished its turn (done). */
@@ -442,11 +452,73 @@ export interface NewSessionInput {
   from?: string
   /** The model to run (empty: the agent's default; required for Ollama). */
   model?: string
+  /** A command run once in the new worktree before the agent starts (npm install…). */
+  setup?: string
+  /** Claude Code only: start with Remote Control (missing: the setting). */
+  remoteControl?: boolean
+}
+
+export interface Overlap {
+  sessionId: string
+  title: string
+  files: string[]
+}
+
+export interface TaskProposal {
+  title: string
+  prompt: string
+}
+
+export interface QueueTask extends TaskProposal {
+  id: string
+  /** proposed: an agent suggested it and a person has not approved it. */
+  status: 'proposed' | 'queued' | 'running' | 'done' | 'failed'
+  repo: string
+  agent: AgentId
+  model?: string
+  teamId?: string
+  baseBranch?: string
+  /** The session that proposed it, told when it finishes. */
+  parent?: string
+  sessionId?: string
+  createdAt: number
+  startedAt?: number
+  report?: string
+  error?: string
+}
+
+export interface QueueState {
+  tasks: QueueTask[]
+  paused: boolean
+  /** Tokens used by finished tasks since the queue was last resumed. */
+  spentTokens: number
+}
+
+export interface ChangedFile {
+  path: string
+  /** git's letter: A added, M modified, D deleted, R renamed. */
+  status: string
+  /** It has changes that are not committed. */
+  uncommitted: boolean
+  /** Renamed and not committed yet: its old path, committed with it. */
+  from?: string
 }
 
 export interface DiffResult {
   stat: string
   patch: string
+  files: ChangedFile[]
+}
+
+/** What AgentDeck needs from this computer, for the first run. */
+export interface EnvironmentCheck {
+  id: string
+  label: string
+  ok: boolean
+  /** Needed for AgentDeck to work at all. */
+  required: boolean
+  /** When not ok: the command or step that fixes it. */
+  fix?: string
 }
 
 export interface Settings {
@@ -481,6 +553,16 @@ export interface Settings {
   backupKeep: number
   /** The agent New session starts with ('' : the last one used). */
   favoriteAgent: AgentId | ''
+  /** The setup command of each repository you gave one, by its folder. Yours only: never read from the repository. */
+  repoSetup: Record<string, string>
+  /** The command a repository's work must pass before it counts as done (yours only, like repoSetup). */
+  repoCheck: Record<string, string>
+  /** How many queued tasks run at once. */
+  maxParallel: number
+  /** Start no more queued tasks after this many tokens (0: no limit). */
+  queueTokenBudget: number
+  /** Start every new Claude Code session with Remote Control on. */
+  remoteControlDefault: boolean
   /** Each agent's default model ('' or missing: the agent's own default). */
   agentModels: Partial<Record<AgentId, string>>
   /** Check GitHub releases for a new version every 6 hours, and say when there is one. */
@@ -533,6 +615,11 @@ export interface KnowledgeStatus {
 
 export const DEFAULT_SETTINGS: Settings = {
   openAtLogin: false,
+  remoteControlDefault: false,
+  repoSetup: {},
+  repoCheck: {},
+  maxParallel: 3,
+  queueTokenBudget: 0,
   tray: true,
   theme: 'system',
   look: 'glass',
@@ -567,7 +654,7 @@ export interface LoginSupport {
 /** Things the menu bar / tray (or the app menu) asks the window to do. */
 export type AppCommand =
   | { type: 'session-action'; id: string; action: 'rename' | 'learning' | 'archived' | 'split' }
-  | { type: 'open-session'; id: string } | { type: 'new-session' } | { type: 'overview' } | { type: 'tools' } | { type: 'sessions' } | { type: 'settings' }
+  | { type: 'open-session'; id: string } | { type: 'new-session' } | { type: 'overview' } | { type: 'toggle-overview' } | { type: 'tools' } | { type: 'review' } | { type: 'sessions' } | { type: 'settings' }
 
 /** One team found in a backup file, and the lessons it holds. */
 export interface BackupFileTeam {
@@ -639,6 +726,21 @@ export interface Api {
   copy(text: string): Promise<void>
   /** Versions, installed tools and team/update state as text for a bug report (nothing personal). */
   diagnostics(): Promise<string>
+  environment(): Promise<EnvironmentCheck[]>
+  queue(): Promise<QueueState>
+  queueAdd(tasks: Pick<QueueTask, 'repo' | 'agent' | 'title' | 'prompt'>[]): Promise<void>
+  queueApprove(id: string): Promise<void>
+  queueRemove(id: string): Promise<void>
+  queuePause(paused: boolean): Promise<void>
+  recheck(id: string): Promise<void>
+  /** Brings the main window forward and runs a command there. */
+  showInMain(command: AppCommand): void
+  popOutOverview(): void
+  overviewWindowOpen(): Promise<boolean>
+  onOverviewWindow(cb: (open: boolean) => void): () => void
+  /** Writes a window error to the log file. */
+  reportError(text: string): void
+  openLogs(): void
   settings(): Promise<{ settings: Settings; login: LoginSupport }>
   setSettings(patch: Partial<Settings>): Promise<Settings>
   onSettings(cb: (s: Settings) => void): () => void
@@ -656,7 +758,7 @@ export interface Api {
   restart(id: string): Promise<void>
   backlog(id: string): Promise<string>
   diff(id: string): Promise<DiffResult>
-  commit(id: string, message: string): Promise<string>
+  commit(id: string, message: string, files?: string[]): Promise<string>
   archive(id: string, deleteBranch: boolean): Promise<void>
   addLearning(id: string, text: string): Promise<string>
   /** Turns, tool calls and tokens from the agent's transcript; null for agents without one. */
@@ -785,6 +887,7 @@ export interface Api {
   learnings(id: string): Promise<Learning[]>
   /** Tells the agent about its new lessons, now or when it finishes its turn. */
   sendNews(id: string): Promise<void>
+  setRemoteControl(id: string, on: boolean): Promise<void>
   dismissNews(id: string): Promise<void>
   /** Takes back a Send that is still waiting for the turn to end. */
   cancelNews(id: string): Promise<void>

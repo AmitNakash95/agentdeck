@@ -52,6 +52,9 @@ export async function ollamaModels(fetchFn: typeof fetch = fetch, env: NodeJS.Pr
   }
 }
 
+/** A session's name as claude.ai lists it: one line, and never something that reads as a flag. */
+export const remoteName = (title: string) => title.replace(/\s+/g, ' ').replace(/^[-\s]+/, '').trim() || 'AgentDeck session'
+
 /** What the knowledge vault adds to an agent's command line: its notes server (already shell-quoted) and a sentence for it to read. */
 export interface Extras {
   flags: string
@@ -63,7 +66,7 @@ export interface Extras {
  * the system prompt on every start; Codex and Gemini in the first message of a new conversation (a resumed one has it).
  * Only the fixed pointer sentence is ever put on the command line, never the context text itself.
  */
-export function agentCommand(agent: AgentId, bin: string, resume: boolean, cwd: string, prompt?: string, model?: string, extras?: Extras, initial = false): string {
+export function agentCommand(agent: AgentId, bin: string, resume: boolean, cwd: string, prompt?: string, model?: string, extras?: Extras, initial = false, remote?: string): string {
   const base = invoke(bin)
   // A model the agent runs; checked by MODEL_NAME and quoted anyway.
   const m = model && MODEL_NAME.test(model) ? ` --model ${quoteArg(model)}` : ''
@@ -76,9 +79,11 @@ export function agentCommand(agent: AgentId, bin: string, resume: boolean, cwd: 
     const hint =
       'Lessons from earlier sessions on this repo are in .agentdeck/LEARNINGS.md, tools made for it (if any) in .agentdeck/TOOLS.md, and team skills (if any) in .agentdeck/SKILLS.md. Read them before you start. The branch and pull request of this session, and what to do with them, are in .agentdeck-session.md.'
     const cont = resume && hasClaudeConversation(cwd) ? ' --continue' : ''
+    // Always with a name: --remote-control takes an optional value and would otherwise swallow the first message.
+    const rc = agent === 'claude' && remote !== undefined ? ` --remote-control ${quoteArg(remoteName(remote))}` : ''
     const text = initial ? `${hint} ${CONTEXT_POINTER}` : hint
     // --mcp-config takes any number of values: a flag must follow it, or it would swallow the first message.
-    return `${base}${cont}${m}${extras?.flags ? ` ${extras.flags}` : ''} --append-system-prompt ${JSON.stringify(extras?.hint ? `${text} ${extras.hint}` : text)}${first}`
+    return `${base}${cont}${m}${rc}${extras?.flags ? ` ${extras.flags}` : ''} --append-system-prompt ${JSON.stringify(extras?.hint ? `${text} ${extras.hint}` : text)}${first}`
   }
   const x = extras?.flags ? ` ${extras.flags}` : ''
   if (agent === 'codex' && resume) return `${base}${x} resume --last${m}`

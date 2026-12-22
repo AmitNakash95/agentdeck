@@ -47,7 +47,7 @@ export function installMenu(command: (c: AppCommand) => void, textSize: (next: (
       label: 'View',
       submenu: [
         { label: 'Sessions', click: () => command({ type: 'sessions' }) },
-        { label: 'Overview', accelerator: 'CmdOrCtrl+0', click: () => command({ type: 'overview' }) },
+        { label: 'Show or Hide Overview', accelerator: 'CmdOrCtrl+0', click: () => command({ type: 'toggle-overview' }) },
         { type: 'separator' },
         { label: 'Larger Text', accelerator: 'CmdOrCtrl+Plus', click: () => step(1) },
         { label: 'Larger Text', accelerator: 'CmdOrCtrl+=', click: () => step(1), visible: false, acceleratorWorksWhenHidden: true },

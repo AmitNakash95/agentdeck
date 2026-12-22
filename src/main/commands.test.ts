@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { agentCommand, hasClaudeConversation } from './commands'
+import { agentCommand, hasClaudeConversation, remoteName } from './commands'
 
 describe('agentCommand', () => {
   let cwd: string
@@ -93,5 +93,19 @@ describe('models and local agents', async () => {
       throw new Error('ECONNREFUSED')
     }) as unknown as typeof fetch
     expect(await ollamaModels(down, {})).toEqual([])
+  })
+})
+
+describe('Remote Control', () => {
+  it('is named, so the flag cannot swallow the first message, and only Claude Code takes it', () => {
+    const cwd = join(tmpdir(), 'wt-rc')
+    expect(agentCommand('claude', '/bin/claude', false, cwd, 'fix it', undefined, undefined, false, 'Fix checkout')).toMatch(/--remote-control 'Fix checkout' --append-system-prompt .* 'fix it'$/)
+    expect(agentCommand('claude', '/bin/claude', false, cwd)).not.toContain('--remote-control')
+    for (const agent of ['codex', 'gemini', 'ollama'] as const) expect(agentCommand(agent, '/bin/x', false, cwd, undefined, undefined, undefined, false, 'T')).not.toContain('--remote-control')
+  })
+
+  it('never passes a name that reads as a flag or breaks the line', () => {
+    expect(remoteName('  --dangerously\n things ')).toBe('dangerously things')
+    expect(remoteName('---')).toBe('AgentDeck session')
   })
 })

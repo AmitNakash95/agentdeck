@@ -1,10 +1,16 @@
+import { AGENTS } from '../shared/types'
+import { mkdirSync } from 'node:fs'
 import { basename, isAbsolute, join, sep } from 'node:path'
-import { BrowserWindow, Menu, Notification, app, clipboard, dialog, ipcMain, safeStorage, shell, nativeTheme } from 'electron'
+import { BrowserWindow, Menu, Notification, app, clipboard, dialog, ipcMain, safeStorage, shell, nativeTheme, screen } from 'electron'
 import type { AgentId, AppCommand, BranchState, TeamToolsView, LoginSupport, NewSessionInput, SkillsView, TeamSkill, TeamSkillsView, Session, Settings, ToolDraft, ToolImportChoice } from '../shared/types'
 import { sessionMetrics } from './metrics'
 import { CLAUDE_MODELS, ollamaModels } from './commands'
 import { releasesUrl, Updates } from './updates'
 import { diagnosticsText } from './diagnostics'
+import { checkEnvironment } from './environment'
+import { logError } from './log'
+import { Orchestrator } from './orchestrator'
+import { loadWindowState, saveWindowState } from './window-state'
 import { which } from './platform'
 import { ActivityLog, diffActivity, type Snapshot } from './activity'
 import { openPr } from './pr'
@@ -50,6 +56,13 @@ let win: BrowserWindow | null = null
 let quitting = false
 let settings: Settings = loadSettings()
 const teams = new Teams(HOME)
+const LOGS = join(HOME, 'logs')
+// An error nobody caught is written down and the app stays up: quitting would stop every running agent.
+process.on('uncaughtException', (e) => (console.error(e), logError(LOGS, 'main', e)))
+process.on('unhandledRejection', (e) => (console.error(e), logError(LOGS, 'main (promise)', e)))
+ipcMain.on('error:report', (_e, text: unknown) => logError(LOGS, 'window', String(text)))
+ipcMain.on('logs:open', () => (mkdirSync(LOGS, { recursive: true }), void shell.openPath(LOGS)))
+ipcMain.handle('environment', () => checkEnvironment())
 const sessions = new SessionManager(teams)
 const finder = new ToolFinder(() => sessions.list())
 sessions.onContext = (key) => finder.deliver(key)
@@ -63,6 +76,22 @@ sessions.lessons = lessons
 // Initial context (preprompt and files) of each team and project, given to every new agent session.
 const initialContext = new InitialContext(join(HOME, 'initial'))
 sessions.initial = initialContext
+const orchestrator = new Orchestrator(sessions.host(), () => settings, { queue: join(HOME, 'queue.json'), history: join(HOME, 'history.json') })
+setInterval(() => void orchestrator.tick().catch((e) => logError(LOGS, 'orchestrator', e)), 5000).unref()
+ipcMain.handle('queue:get', () => orchestrator.queue())
+ipcMain.handle('queue:add', (_e, tasks: unknown) =>
+  orchestrator.add(
+    (Array.isArray(tasks) ? tasks : [])
+      // Only repositories you already have sessions in: the window does not name folders.
+      .filter((t) => sessions.list().some((s) => s.repo === t?.repo) && t.agent in AGENTS)
+      .map((t) => ({ repo: String(t.repo), agent: t.agent, title: String(t.title).slice(0, 120), prompt: String(t.prompt).slice(0, 4000) }))
+  )
+)
+ipcMain.handle('queue:approve', (_e, id: string) => orchestrator.approve(id))
+ipcMain.handle('queue:remove', (_e, id: string) => orchestrator.remove(id))
+ipcMain.handle('queue:pause', (_e, paused: boolean) => orchestrator.pause(paused === true))
+ipcMain.handle('sessions:recheck', (_e, id: string) => orchestrator.recheck(id))
+sessions.remoteDefault = () => settings.remoteControlDefault
 setToolSource(() => finder.exportState())
 let scanning: ReturnType<typeof setTimeout> | undefined
 /** Looks for team-tool ideas in the background; runs at most once per minute. */
@@ -96,7 +125,53 @@ function showWindow(): void {
   win!.focus()
 }
 
+/** The Overview in its own window: a normal window, so it can go to a second screen and fill it. */
+let overviewWin: BrowserWindow | null = null
+function popOutOverview(): void {
+  if (overviewWin) return void (overviewWin.show(), overviewWin.focus())
+  const stateFile = join(HOME, 'overview-window.json')
+  const saved = loadWindowState(stateFile, screen.getAllDisplays().map((d) => d.workArea))
+  const w = new BrowserWindow({
+    width: 1100,
+    height: 800,
+    ...saved.bounds,
+    minWidth: 420,
+    minHeight: 420,
+    title: 'AgentDeck Overview',
+    ...(process.platform === 'darwin' ? {} : { icon: iconPath(), autoHideMenuBar: true }),
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#07090f' : '#eef1f8',
+    webPreferences: { preload: join(__dirname, '../preload/index.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true }
+  })
+  overviewWin = w
+  if (saved.maximized) w.maximize()
+  if (process.env.ELECTRON_RENDERER_URL) void w.loadURL(`${process.env.ELECTRON_RENDERER_URL}?window=overview`)
+  else void w.loadFile(join(__dirname, '../renderer/index.html'), { query: { window: 'overview' } })
+  w.webContents.on('did-finish-load', () => w.webContents.setZoomFactor(ZOOM[settings.textSize]))
+  w.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https:\/\//.test(url)) void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  w.webContents.on('will-navigate', (e, url) => url !== w.webContents.getURL() && e.preventDefault())
+  w.on('close', () => saveWindowState(stateFile, { bounds: w.getNormalBounds(), maximized: w.isMaximized() }))
+  w.on('closed', () => {
+    overviewWin = null
+    win?.webContents.send('overview:window', false)
+  })
+  win?.webContents.send('overview:window', true)
+}
+ipcMain.on('overview:popout', () => popOutOverview())
+ipcMain.handle('overview:open', () => !!overviewWin)
+ipcMain.on('main:show', (_e, c: AppCommand) => {
+  if (['open-session', 'tools', 'review'].includes(c?.type)) command(c)
+})
+
 function command(c: AppCommand): void {
+  // While it is popped out, ⌘0 and notifications go to that window; ⌘0 on it puts it away.
+  if (overviewWin && (c.type === 'overview' || c.type === 'toggle-overview')) {
+    if (c.type === 'toggle-overview' && overviewWin.isFocused()) overviewWin.close()
+    else popOutOverview()
+    return
+  }
   showWindow()
   if (loaded) win!.webContents.send('command', c)
   else pending.push(c)
@@ -130,9 +205,12 @@ function createWindow(visible = !startHidden()): void {
   loaded = false
   // The packaged app gets its icon from build/icon.png; in development, show it in the Dock too.
   if (!app.isPackaged && process.platform === 'darwin') app.dock?.setIcon(iconPath())
+  const stateFile = join(HOME, 'window.json')
+  const saved = loadWindowState(stateFile, screen.getAllDisplays().map((d) => d.workArea))
   win = new BrowserWindow({
     width: 1400,
     height: 900,
+    ...saved.bounds,
     minWidth: 900,
     minHeight: 560,
     title: 'AgentDeck',
@@ -150,7 +228,19 @@ function createWindow(visible = !startHidden()): void {
   })
   if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(process.env.ELECTRON_RENDERER_URL)
   else void win.loadFile(join(__dirname, '../renderer/index.html'))
-  win.on('closed', () => (win = null))
+  win.on('closed', () => {
+    win = null
+    overviewWin?.close()
+  })
+  if (saved.maximized && visible) win.maximize()
+  const window_ = win
+  win.on('close', () => saveWindowState(stateFile, { bounds: window_.getNormalBounds(), maximized: window_.isMaximized() }))
+  // A crashed window is reloaded (the sessions live in this process), but not forever.
+  let crashes = 0
+  win.webContents.on('render-process-gone', (_e, d) => {
+    logError(LOGS, 'window process gone', `${d.reason} (${d.exitCode})`)
+    if (d.reason !== 'clean-exit' && ++crashes <= 3) window_.webContents.reload()
+  })
   // With the menu bar / tray icon on, closing the window only hides it: agents keep running.
   win.on('close', (e) => {
     if (settings.tray && !quitting) {
@@ -193,7 +283,11 @@ function createWindow(visible = !startHidden()): void {
   }
 }
 
-const send = (channel: string, ...args: unknown[]) => win?.webContents.send(channel, ...args)
+const send = (channel: string, ...args: unknown[]) => {
+  win?.webContents.send(channel, ...args)
+  // Terminals are drawn in the main window only.
+  if (channel === 'sessions' || channel === 'settings') overviewWin?.webContents.send(channel, ...args)
+}
 sessions.on('data', (id: string, data: string) => send('session:data', id, data))
 sessions.on('sessions', (list) => {
   send('sessions', list)
@@ -588,10 +682,23 @@ let updates: Updates | undefined
 ipcMain.handle('updates:status', () => updates?.status ?? { state: 'idle', mode: 'off', current: app.getVersion() })
 ipcMain.handle('updates:check', () => updates?.check())
 ipcMain.handle('updates:install', async () => {
-  // Only ever on your click: restart into a downloaded version, download an announced one, or open the release page.
-  if (updates?.status.state === 'ready') await updates.install()
-  else if (updates?.status.state === 'available' && updates.status.mode === 'auto') await updates.download()
-  else void shell.openExternal(releasesUrl())
+  const state = updates?.status.state
+  if (state !== 'ready' && !(state === 'available' && updates!.status.mode === 'auto')) return void shell.openExternal(releasesUrl())
+  const working = sessions.list().filter((s) => s.status === 'running').length
+  if (working) {
+    const { response } = await dialog.showMessageBox(win!, {
+      type: 'question',
+      message: `Update and restart? ${working} agent${working === 1 ? ' is' : 's are'} working.`,
+      detail: 'Restarting stops them. Resume continues each conversation afterwards.',
+      buttons: ['Update and restart', 'Not now'],
+      defaultId: 1,
+      cancelId: 1
+    })
+    if (response !== 0) return
+  }
+  // One click: fetch what is missing, then quit and install.
+  if (state === 'available') await updates!.download()
+  if (updates!.status.state === 'ready') await updates!.install()
 })
 ipcMain.handle('sessions:list', () => sessions.list())
 ipcMain.handle('agents', () => agentAvailability())
@@ -690,6 +797,7 @@ ipcMain.handle('team:setupRemote', async (e, target: { host?: unknown; port?: un
 ipcMain.handle('team:presence', () => sessions.teamPresence())
 ipcMain.handle('sessions:learnings', (_e, id: string) => sessions.learnings(id))
 ipcMain.handle('sessions:sendNews', (_e, id: string) => sessions.sendNews(id))
+ipcMain.handle('sessions:remoteControl', (_e, id: string, on: boolean) => sessions.setRemoteControl(id, on === true))
 ipcMain.handle('sessions:dismissNews', (_e, id: string) => sessions.dismissNews(id))
 ipcMain.handle('sessions:cancelNews', (_e, id: string) => sessions.cancelNews(id))
 ipcMain.handle('sessions:create', async (_e, input: NewSessionInput) => {
@@ -771,6 +879,9 @@ ipcMain.on('sessions:menu', (e, id: string) => {
       ? { label: 'Reopen', click: () => sessions.resolve(id, false) }
       : { label: 'Mark resolved', toolTip: 'Done with it: it moves to the end of its project', click: () => sessions.resolve(id, true) },
     { label: 'Open in split view', click: () => command({ type: 'session-action', id, action: 'split' }) },
+    ...(s.agent === 'claude'
+      ? [{ label: 'Remote control', type: 'checkbox', checked: !!s.remoteControl, click: () => void sessions.setRemoteControl(id, !s.remoteControl).catch(fail) }]
+      : []),
     { type: 'separator' },
     live
       ? { label: 'Stop', toolTip: 'Stop the agent; Resume continues it', click: () => void sessions.pause(id).catch(fail) }
@@ -859,7 +970,7 @@ ipcMain.handle('sessions:handoff', (_e, id: string, force: boolean) => sessions.
 ipcMain.handle('sessions:rename', (_e, id: string, title: string) => sessions.rename(id, title))
 ipcMain.handle('sessions:backlog', (_e, id: string) => sessions.backlog(id))
 ipcMain.handle('sessions:diff', (_e, id: string) => sessions.diff(id))
-ipcMain.handle('sessions:commit', (_e, id: string, message: string) => sessions.commit(id, message))
+ipcMain.handle('sessions:commit', (_e, id: string, message: string, files?: string[]) => sessions.commit(id, message, Array.isArray(files) ? files.map(String) : undefined))
 ipcMain.handle('sessions:archive', (_e, id: string, deleteBranch: boolean) => sessions.archive(id, deleteBranch))
 ipcMain.handle('sessions:learning', (_e, id: string, text: string) => sessions.addLearning(id, text))
 ipcMain.handle('sessions:open', (_e, id: string) => shell.openPath(sessions.worktreeOf(id)))

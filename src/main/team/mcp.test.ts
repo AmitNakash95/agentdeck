@@ -53,7 +53,7 @@ describe('save_lesson', () => {
     const saved = await call(team, 'save_lesson', { text: 'Run `make db` before the tests.', task: 'fixing checkout' })
     expect(saved).toMatchObject({ error: false })
     expect(saved.text).toContain('Saved as a suggestion')
-    expect(saved.text).toContain('Overview → Review')
+    expect(saved.text).toContain('Tools → Lesson review')
     const all = await team.learnings(REPO)
     expect(all).toHaveLength(1)
     expect(all[0].status).toBe('suggested')

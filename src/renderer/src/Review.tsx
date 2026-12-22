@@ -53,7 +53,7 @@ function ScrollList({ children }: { children: ReactNode }) {
  * Review: lessons AI agents suggested wait here until a person approves them (nothing a session reads changes before
  * that); approved lessons can be removed again; the history shows every decision on every project, and never changes.
  */
-export function ReviewDialog({ onClose, onChanged }: { onClose: () => void; onChanged?: () => void }) {
+export function ReviewDialog({ onClose, onChanged, inline }: { onClose: () => void; onChanged?: () => void; inline?: boolean }) {
   const [view, setView] = useState<ReviewView | null>(null)
   const [tab, setTab] = useState<Tab>('suggested')
   const [error, setError] = useState('')
@@ -98,9 +98,8 @@ export function ReviewDialog({ onClose, onChanged }: { onClose: () => void; onCh
   const history = (view?.history ?? []).filter((h) => !only || h.repo === only)
   const open = (view?.suggested ?? []).filter((l) => l.canReview)
 
-  return (
-    <div className="modal-bg" onClick={onClose}>
-      <div className="modal review" role="dialog" aria-modal="true" aria-labelledby="review-title" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.key === 'Escape' && onClose()}>
+  const body = (
+      <div className={`modal review ${inline ? 'inline' : ''}`} role={inline ? 'region' : 'dialog'} aria-modal={inline ? undefined : true} aria-labelledby="review-title" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => !inline && e.key === 'Escape' && onClose()}>
         <h2 id="review-title">Review lessons</h2>
         <p className="muted">Lessons an AI agent writes wait here until a person approves them. No session reads one before that.</p>
 
@@ -276,10 +275,16 @@ export function ReviewDialog({ onClose, onChanged }: { onClose: () => void; onCh
           </ScrollList>
         )}
 
-        <div className="row end">
-          <button onClick={onClose}>Close</button>
-        </div>
+        {!inline && (
+          <div className="row end">
+            <button onClick={onClose}>Close</button>
+          </div>
+        )}
       </div>
+  )
+  return inline ? body : (
+    <div className="modal-bg" onClick={onClose}>
+      {body}
     </div>
   )
 }

@@ -87,6 +87,14 @@ export function SettingsDialog({ settings, onClose }: { settings: Settings; onCl
                         onChange={(v) => set({ tray: v })}
                       />
                     </section>
+                    <section aria-label="Claude Code">
+                      <Toggle
+                        label="Remote control for every new session"
+                        hint="New Claude Code sessions can be steered from claude.ai and the Claude app. Needs a claude.ai sign-in (not an API key). Sessions already open keep their own switch."
+                        checked={settings.remoteControlDefault}
+                        onChange={(v) => set({ remoteControlDefault: v })}
+                      />
+                    </section>
                     <UpdatesSection settings={settings} set={set} />
                   </>
                 )}
@@ -251,7 +259,7 @@ function UpdatesSection({ settings, set }: { settings: Settings; set: (p: Partia
                 : u.state === 'error'
                   ? u.error
                   : u.mode === 'auto' && settings.autoUpdate
-                    ? 'New versions download by themselves, checked against their checksum, and install when you restart.'
+                    ? 'New versions download by themselves, checked against their checksum, ready to install when you restart.'
                     : 'You are told when there is a new version; nothing is installed until you say so.'
   return (
     <section aria-labelledby="s-updates">
@@ -269,7 +277,7 @@ function UpdatesSection({ settings, set }: { settings: Settings; set: (p: Partia
         <span className="row">
           {u.state === 'ready' || u.state === 'available' ? (
             <button className="primary" onClick={() => void window.api.installUpdate()}>
-              {u.state === 'ready' ? 'Restart to update' : u.mode === 'auto' ? 'Update' : 'Download'}
+              {u.state === 'ready' ? 'Restart to update' : u.mode === 'auto' ? 'Update and restart' : 'Download'}
             </button>
           ) : (
             <button disabled={u.mode === 'off' || u.state === 'checking' || u.state === 'downloading'} onClick={() => void window.api.checkForUpdates().then(setU)}>
@@ -317,6 +325,7 @@ function DiagnosticsRow() {
           {done ? 'Copied. Paste it into your issue.' : 'Copies your version, system and which tools are installed, with no names, paths, addresses or keys, to paste into an issue.'}
         </span>
       </span>
+      <button onClick={() => window.api.openLogs()}>Open log folder</button>
       <button onClick={() => void copy()}>Copy diagnostics</button>
     </div>
   )

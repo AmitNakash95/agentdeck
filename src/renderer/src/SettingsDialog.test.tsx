@@ -197,3 +197,11 @@ describe('Settings dialog', () => {
     })
   })
 })
+
+describe('Remote control setting', () => {
+  it('saves the default for new sessions', async () => {
+    const { calls } = open({}, { setSettings: vi.fn(() => Promise.resolve(DEFAULT_SETTINGS)) })
+    await userEvent.click(screen.getByRole('switch', { name: /Remote control for every new session/ }))
+    expect(calls.setSettings).toHaveBeenCalledWith({ remoteControlDefault: true })
+  })
+})

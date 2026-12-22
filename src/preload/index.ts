@@ -31,6 +31,24 @@ const api: Api = {
   teamPresence: () => ipcRenderer.invoke('team:presence'),
   learnings: (id) => ipcRenderer.invoke('sessions:learnings', id),
   sendNews: (id) => ipcRenderer.invoke('sessions:sendNews', id),
+  showInMain: (command) => ipcRenderer.send('main:show', command),
+  popOutOverview: () => ipcRenderer.send('overview:popout'),
+  overviewWindowOpen: () => ipcRenderer.invoke('overview:open'),
+  onOverviewWindow: (cb) => {
+    const l = (_e: unknown, open: boolean) => cb(open)
+    ipcRenderer.on('overview:window', l)
+    return () => void ipcRenderer.removeListener('overview:window', l)
+  },
+  queue: () => ipcRenderer.invoke('queue:get'),
+  queueAdd: (tasks) => ipcRenderer.invoke('queue:add', tasks),
+  queueApprove: (id) => ipcRenderer.invoke('queue:approve', id),
+  queueRemove: (id) => ipcRenderer.invoke('queue:remove', id),
+  queuePause: (paused) => ipcRenderer.invoke('queue:pause', paused),
+  recheck: (id) => ipcRenderer.invoke('sessions:recheck', id),
+  environment: () => ipcRenderer.invoke('environment'),
+  reportError: (text) => ipcRenderer.send('error:report', text),
+  openLogs: () => ipcRenderer.send('logs:open'),
+  setRemoteControl: (id, on) => ipcRenderer.invoke('sessions:remoteControl', id, on),
   dismissNews: (id) => ipcRenderer.invoke('sessions:dismissNews', id),
   cancelNews: (id) => ipcRenderer.invoke('sessions:cancelNews', id),
   createSession: (input) => ipcRenderer.invoke('sessions:create', input),
@@ -41,7 +59,7 @@ const api: Api = {
   restart: (id) => ipcRenderer.invoke('sessions:restart', id),
   backlog: (id) => ipcRenderer.invoke('sessions:backlog', id),
   diff: (id) => ipcRenderer.invoke('sessions:diff', id),
-  commit: (id, message) => ipcRenderer.invoke('sessions:commit', id, message),
+  commit: (id, message, files) => ipcRenderer.invoke('sessions:commit', id, message, files),
   archive: (id, deleteBranch) => ipcRenderer.invoke('sessions:archive', id, deleteBranch),
   addLearning: (id, text) => ipcRenderer.invoke('sessions:learning', id, text),
   sessionMetrics: (id) => ipcRenderer.invoke('sessions:metrics', id),

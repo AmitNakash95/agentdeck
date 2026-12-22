@@ -1,6 +1,6 @@
+import { Queue } from './Queue'
 import { Icon, type IconName } from './Icon'
 import { useEffect, useMemo, useState } from 'react'
-import { REVIEW_CHANGED, ReviewDialog } from './Review'
 import { AGENTS, needsYou, sessionState, type ActivityEvent, type Insights, type Presence, type Session, type TeamsView } from '../../shared/types'
 
 /**
@@ -12,19 +12,20 @@ export function Dashboard({
   teammates,
   teams,
   onOpen,
-  onTools
+  onTools,
+  onReview
 }: {
   sessions: Session[]
   teammates: Presence[]
   teams: TeamsView | null
   onOpen: (id: string) => void
   onTools?: () => void
+  onReview?: () => void
 }) {
   const [insights, setInsights] = useState<Insights | null>(null)
   const [now, setNow] = useState(Date.now())
   const [ideas, setIdeas] = useState(0)
   const [feed, setFeed] = useState<ActivityEvent[]>([])
-  const [reviewing, setReviewing] = useState(false)
   useEffect(() => {
     const load = () => (
       void window.api.insights().then(setInsights),
@@ -65,12 +66,11 @@ export function Dashboard({
           <span>
             <strong>{insights.suggested}</strong> suggested lesson{insights.suggested === 1 ? '' : 's'} waiting for you. No session reads {insights.suggested === 1 ? 'it' : 'them'} until you approve.
           </span>
-          <button className="primary" onClick={() => setReviewing(true)}>
+          <button className="primary" onClick={onReview}>
             Review
           </button>
         </div>
       )}
-      {reviewing && <ReviewDialog onClose={() => setReviewing(false)} onChanged={() => (void window.api.insights().then(setInsights), window.dispatchEvent(new Event(REVIEW_CHANGED)))} />}
 
       {ideas > 0 && onTools && (
         <button className="tools-line" onClick={onTools}>
@@ -95,6 +95,8 @@ export function Dashboard({
           ) : 'no changes yet'}
         />
       </section>
+
+      <Queue sessions={sessions} onOpen={onOpen} />
 
       <div className="dash-grid">
         <div className="dash-col">
@@ -210,7 +212,7 @@ export function Dashboard({
             title="Recently learned"
             note="Approved lessons every new session on these projects starts with"
             action={
-              <button className="small" onClick={() => setReviewing(true)}>
+              <button className="small" onClick={onReview}>
                 Review and history
               </button>
             }

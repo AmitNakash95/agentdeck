@@ -1,3 +1,4 @@
+import { REVIEW_CHANGED, ReviewBadge, ReviewDialog, useReviewCount } from './Review'
 import { useEffect, useState } from 'react'
 import { Icon, type IconName } from './Icon'
 import { TeamSkills } from './Skills'
@@ -46,10 +47,14 @@ const ago = (t?: number) => {
   return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`
 }
 
-export function ToolsPanel() {
+export type ToolsTab = 'ideas' | 'team' | 'savers' | 'skills' | 'context' | 'review'
+
+export function ToolsPanel({ tab = 'ideas' }: { tab?: ToolsTab }) {
+  const waiting = useReviewCount()
   const [view, setView] = useState<ToolsView | null>(null)
   const [busy, setBusy] = useState(false)
-  const [sub, setSub] = useState<'ideas' | 'team' | 'savers' | 'skills' | 'context'>('ideas')
+  const [sub, setSub] = useState<ToolsTab>(tab)
+  useEffect(() => setSub(tab), [tab])
   const [error, setError] = useState('')
   useEffect(() => {
     void window.api.tools().then((v) => (v.scannedAt ? setView(v) : scan()))
@@ -107,14 +112,17 @@ export function ToolsPanel() {
             ['team', 'Team tools'],
             ['savers', 'Token savers'],
             ['skills', 'Skills'],
-            ['context', 'Initial context']
+            ['context', 'Initial context'],
+            ['review', 'Lesson review']
           ] as const
         ).map(([id, label]) => (
           <button key={id} role="tab" aria-selected={sub === id} className={sub === id ? 'on' : ''} onClick={() => setSub(id)}>
             {label}
+            {id === 'review' && <ReviewBadge count={waiting} />}
           </button>
         ))}
       </div>
+      {sub === 'review' && <ReviewDialog inline onClose={() => undefined} onChanged={() => window.dispatchEvent(new Event(REVIEW_CHANGED))} />}
       {sub === 'ideas' && error && <div className="error">{error}</div>}
 
       {sub === 'ideas' && (

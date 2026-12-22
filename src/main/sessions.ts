@@ -17,7 +17,7 @@ import type { KnowledgeService } from './knowledge/service'
 import type { LessonsService } from './team/lessons'
 import { Team } from './team'
 import { NewsTracker, newsNote } from './lessonnews'
-import { linkDir, shellArgs, unlinkDir, userShell, which } from './platform'
+import { linkDir, shellArgs, unlinkDir, userShell, quoteArg, which } from './platform'
 import { PERSONAL, type Teams } from './team/registry'
 import type { InitialContext } from './initialcontext'
 
@@ -54,7 +54,10 @@ function contextDir(teamId: string, repoKey: string): string {
 
 
 export { agentCommand, hasClaudeConversation } from './commands'
-import { agentCommand, ollamaEnv, ollamaModels } from './commands'
+import { copyIncluded } from './worktree-files'
+import { freeSlot, portEnv } from './ports'
+import { CHECK_LOG, SUBTASKS_FILE, type Host } from './orchestrator'
+import { agentCommand, remoteName, ollamaEnv, ollamaModels } from './commands'
 
 export class SessionManager extends EventEmitter {
   private sessions: Session[] = loadSessions()
@@ -81,12 +84,21 @@ export class SessionManager extends EventEmitter {
   /** Initial context (preprompt and files) of teams and projects; delivered to every agent session when it starts. */
   initial?: InitialContext
 
+  /** Setup commands of sessions not yet started; used once, never saved. */
+  private setups = new Map<string, string>()
+
+  /** Whether new Claude Code sessions start with Remote Control (the setting). */
+  remoteDefault: () => boolean = () => false
+
   constructor(readonly teams: Teams) {
     super()
     // Sessions saved before repo keys existed get one now.
     for (const s of this.sessions) {
       delete s.news
       delete s.newsQueued
+      delete s.remotePending
+      delete s.check
+      delete s.overlaps
     }
     for (const s of this.sessions) s.repoKey ??= `local/${basename(s.repo).toLowerCase()}`
     // Sessions from before multiple teams, or whose team was left, belong to the repo's team.
@@ -276,7 +288,7 @@ export class SessionManager extends EventEmitter {
   /** First messages for agents not yet started (a Linear ticket); used once, never saved. */
   private firstPrompt = new Map<string, string>()
 
-  async create(input: NewSessionInput, from?: { prompt: string; ticket: NonNullable<Session['ticket']> }): Promise<Session> {
+  async create(input: NewSessionInput, from?: { prompt: string; ticket?: NonNullable<Session['ticket']> }): Promise<Session> {
     const repo = await g.repoRoot(input.repo)
     let model = input.model?.trim() || ''
     if (model && !MODEL_NAME.test(model)) throw new Error(`"${model}" is not a model name.`)
@@ -315,6 +327,10 @@ export class SessionManager extends EventEmitter {
     if (existing) await g.addExistingWorktree(repo, worktree, branch)
     else await g.addWorktree(repo, worktree, branch, baseBranch)
     await g.excludeInRepo(repo, `/${SESSION_FILE}`)
+    await g.excludeInRepo(repo, `/${CHECK_LOG}`)
+    await g.excludeInRepo(repo, `/${SUBTASKS_FILE}`)
+    // Only a new worktree: one that already exists keeps its own files.
+    await copyIncluded(repo, worktree).catch((e) => console.error('.worktreeinclude:', e))
 
     // Link the shared context folder into the worktree and keep it out of git.
     this.teams.assign(key, teamId)
@@ -339,9 +355,13 @@ export class SessionManager extends EventEmitter {
       createdAt: Date.now(),
       status: 'running',
       ...(model && { model }),
-      ...(from && { ticket: from.ticket })
+      ...(input.agent === 'claude' && (input.remoteControl ?? this.remoteDefault()) && { remoteControl: true }),
+      ...(from?.ticket && { ticket: from.ticket }),
+      slot: freeSlot(this.sessions)
     }
     if (from) this.firstPrompt.set(id, from.prompt)
+    const setup = input.setup?.replace(/[\r\n]+/g, ' ').trim()
+    if (setup) this.setups.set(id, setup)
     this.sessions.unshift(session)
     this.changed()
     await this.refreshBranch(id).catch(() => undefined)
@@ -506,6 +526,8 @@ export class SessionManager extends EventEmitter {
     this.news.start(session.id)
     delete session.news
     delete session.newsQueued
+    // The new process takes the switch as it is now.
+    delete session.remotePending
     const prompt = this.firstPrompt.get(session.id)
     this.firstPrompt.delete(session.id)
     const team = session.agent === 'shell' ? undefined : this.teams.get(session.teamId)
@@ -525,10 +547,13 @@ export class SessionManager extends EventEmitter {
     const merged = { flags: [extras?.flags, lessonExtras?.flags].filter(Boolean).join(' '), hint: [extras?.hint, lessonExtras?.hint].filter(Boolean).join(' ') }
     const initial = this.deliverInitial(session)
     const cmd =
-      session.agent === 'shell' ? undefined : agentCommand(session.agent, bin, resume && !!session.ran, session.worktree, prompt, session.model, merged, initial)
+      session.agent === 'shell' ? undefined : agentCommand(session.agent, bin, resume && !!session.ran, session.worktree, prompt, session.model, merged, initial, session.remoteControl ? session.title : undefined)
     session.ran = true
+    session.slot ??= freeSlot(this.sessions)
+    const setup = this.setups.get(session.id)
+    this.setups.delete(session.id)
     // A login shell gives the agent the same PATH the user has in their terminal.
-    const proc = pty.spawn(userShell(), shellArgs(cmd), {
+    const proc = pty.spawn(userShell(), shellArgs(setup ? withSetup(setup, cmd) : cmd), {
       name: 'xterm-256color',
       cwd: session.worktree,
       cols: 120,
@@ -536,6 +561,7 @@ export class SessionManager extends EventEmitter {
       env: {
         ...process.env,
         TERM: 'xterm-256color',
+        ...portEnv(session),
         COLORTERM: 'truecolor',
         ...(session.agent === 'ollama' ? ollamaEnv() : {}),
         AGENTDECK_SESSION: session.id,
@@ -582,7 +608,8 @@ export class SessionManager extends EventEmitter {
         this.emit('attention', s, 'waiting')
         this.changed()
       }
-      if (s.newsQueued && this.canTell(s)) void this.tellNews(s)
+      if (s.remotePending && this.canTell(s)) void this.applyRemote(s).catch((e) => console.error('Remote Control:', e))
+      else if (s.newsQueued && this.canTell(s)) void this.tellNews(s)
     }
   }
 
@@ -725,8 +752,8 @@ export class SessionManager extends EventEmitter {
     return g.diffSinceBase(s.worktree, s.baseBranch)
   }
 
-  commit(id: string, message: string): Promise<string> {
-    return g.commitAll(this.get(id).worktree, message)
+  commit(id: string, message: string, files?: string[]): Promise<string> {
+    return g.commitAll(this.get(id).worktree, message, files)
   }
 
   async addLearning(id: string, text: string): Promise<string> {
@@ -787,6 +814,52 @@ export class SessionManager extends EventEmitter {
     this.write(s.id, newsNote(news))
     await new Promise((r) => setTimeout(r, 250))
     this.write(s.id, '\r')
+  }
+
+  /**
+   * Switches Remote Control for a Claude Code session, only between turns. On: `/remote-control` is typed. Off: the agent is
+   * restarted without it and resumes its conversation (the CLI's own way off is a menu). A stopped agent just takes it
+   * when it next starts.
+   */
+  async setRemoteControl(id: string, on: boolean): Promise<void> {
+    const s = this.get(id)
+    if (s.agent !== 'claude') throw new Error('Remote control works with Claude Code sessions only.')
+    if (!!s.remoteControl === on) return
+    s.remoteControl = on || undefined
+    // Switched back before it was applied: the running agent is already in that state.
+    const undone = s.remotePending
+    delete s.remotePending
+    if (!undone && this.live.has(id)) {
+      if (this.canTell(s)) return this.applyRemote(s)
+      s.remotePending = true
+    }
+    this.changed()
+  }
+
+  private async applyRemote(s: Session): Promise<void> {
+    delete s.remotePending
+    this.changed()
+    if (!s.remoteControl) return this.restart(s.id)
+    this.write(s.id, `/remote-control ${remoteName(s.title)}`)
+    await new Promise((r) => setTimeout(r, 250))
+    this.write(s.id, '\r')
+  }
+
+  /** What the orchestrator (queue, checks, overlaps) may do with sessions. */
+  host(): Host {
+    return {
+      list: () => this.sessions,
+      isLive: (id) => this.live.has(id),
+      canTell: (s) => this.canTell(s),
+      tell: async (id, line) => {
+        this.write(id, line)
+        await new Promise((r) => setTimeout(r, 250))
+        this.write(id, '\r')
+      },
+      create: (input, from) => this.create(input, from),
+      changed: () => this.changed(),
+      teamDir: (teamId) => this.teams.get(teamId).dir
+    }
   }
 
   cancelNews(id: string): void {
@@ -960,4 +1033,10 @@ export class SessionManager extends EventEmitter {
     clearTimeout(this.publishTimer)
     for (const l of this.live.values()) l.proc.kill()
   }
+}
+
+/** The setup command, then the agent (or, for a shell session, a shell that stays open). A failed setup still starts it. */
+export function withSetup(setup: string, cmd?: string): string {
+  if (cmd) return `${setup}; ${cmd}`
+  return process.platform === 'win32' ? `${setup}; powershell -NoLogo` : `${setup}; exec ${quoteArg(userShell())} -l -i`
 }

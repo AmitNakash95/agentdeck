@@ -22,7 +22,7 @@ export interface Who {
 }
 
 const HINT =
-  "Save anything that cost you time to discover with save_lesson; a person reviews it first (Overview → Review) and it reaches future sessions once approved. team_lessons reads what's already approved for a project."
+  "Save anything that cost you time to discover with save_lesson; a person reviews it first (Tools → Lesson review) and it reaches future sessions once approved. team_lessons reads what's already approved for a project. parallel_work shows who else is editing this repository, recall searches what earlier sessions found, and propose_tasks splits a big job into parallel sessions (a person approves)."
 
 /**
  * The app's side of local lessons: the notes server every session starts (copied out of the app bundle to a plain
