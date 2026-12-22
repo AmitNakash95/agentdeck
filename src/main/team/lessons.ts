@@ -1,9 +1,12 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { AgentId } from '../../shared/types'
 import type { Extras } from '../commands'
 import { quoteArg, which } from '../platform'
 import { excludeInRepo } from '../git'
+import { installMcpScript } from '../mcpscript'
+import { LessonsHttp } from './http'
+import type { Team } from './index'
 
 /** What one session needs to get its own save_lesson / team_lessons server. */
 export interface Who {
@@ -11,6 +14,8 @@ export interface Who {
   agent: AgentId
   repoKey: string
   worktree: string
+  /** This session's team, for the app to serve the tools itself when there is no `node`. */
+  team?: Team
   /** This session's team: its own folder (config, outbox, cache) and id in the Teams registry. */
   teamDir: string
   teamId: string
@@ -27,6 +32,7 @@ const HINT =
  */
 export class LessonsService {
   private readonly mcpDir: string
+  private readonly http = new LessonsHttp()
 
   constructor(
     private readonly home: string,
@@ -39,21 +45,7 @@ export class LessonsService {
 
   /** The server script in a folder `node` can read. Returns its path, or null when the build has none. */
   installScript(): string | null {
-    let source: Buffer
-    try {
-      source = readFileSync(this.script)
-    } catch {
-      return null
-    }
-    const dest = join(this.mcpDir, 'lessons-mcp.js')
-    mkdirSync(this.mcpDir, { recursive: true })
-    try {
-      if (readFileSync(dest).equals(source)) return dest
-    } catch {
-      /* not there yet */
-    }
-    writeFileSync(dest, source)
-    return dest
+    return installMcpScript(this.script, this.mcpDir)
   }
 
   /**
@@ -64,7 +56,7 @@ export class LessonsService {
     if (w.agent !== 'claude' && w.agent !== 'ollama' && w.agent !== 'codex' && w.agent !== 'gemini') return null
     const script = this.installScript()
     const node = await this.findNode()
-    if (!script || !node) return null
+    if (!script || !node) return this.overHttp(w)
     const args = [script, '--home', this.home, '--team-dir', w.teamDir, '--team-id', w.teamId, '--repo', w.repoKey, '--agent', w.agent, '--session', w.sessionId]
     if (w.agent === 'gemini') {
       // Gemini CLI has no flag for it: its project settings file lists the server. Merged, never replaced, and kept out of git.
@@ -78,10 +70,26 @@ export class LessonsService {
         hint: HINT
       }
     }
-    const file = join(this.mcpDir, 'lessons', `${w.sessionId.replace(/[^\w-]/g, '')}.json`)
-    mkdirSync(dirname(file), { recursive: true })
+    const file = this.sessionFile(w.sessionId)
     writeFileSync(file, JSON.stringify({ mcpServers: { 'agentdeck-lessons': { command: node, args } } }, null, 2))
     return { flags: `--mcp-config ${quoteArg(file)}`, hint: HINT }
+  }
+
+  /** No `node` on this machine (Claude Code's native installer brings none): the app serves the tools itself. */
+  private async overHttp(w: Who): Promise<Extras | null> {
+    if ((w.agent !== 'claude' && w.agent !== 'ollama') || !w.team) return null
+    const server = await this.http.register(w.team, { repo: w.repoKey, agent: w.agent, session: w.sessionId })
+    const file = this.sessionFile(w.sessionId)
+    // The file holds this session's token: for this user only.
+    writeFileSync(file, JSON.stringify({ mcpServers: { 'agentdeck-lessons': { type: 'http', ...server } } }, null, 2), { mode: 0o600 })
+    chmodSync(file, 0o600)
+    return { flags: `--mcp-config ${quoteArg(file)}`, hint: HINT }
+  }
+
+  private sessionFile(sessionId: string): string {
+    const file = join(this.mcpDir, 'lessons', `${sessionId.replace(/[^\w-]/g, '')}.json`)
+    mkdirSync(dirname(file), { recursive: true })
+    return file
   }
 
   /** Merges this session's server into .gemini/settings.json under its own key, keeping whatever else (incl. the knowledge vault's own key) is already there. */

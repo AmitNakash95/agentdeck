@@ -520,7 +520,7 @@ export class SessionManager extends EventEmitter {
       session.agent === 'shell'
         ? undefined
         : await this.lessons
-            ?.extras({ sessionId: session.id, agent: session.agent, repoKey: session.repoKey, worktree: session.worktree, teamDir: team!.dir, teamId: team!.id })
+            ?.extras({ sessionId: session.id, agent: session.agent, repoKey: session.repoKey, worktree: session.worktree, teamDir: team!.dir, teamId: team!.id, team: team! })
             .catch(() => null)
     const merged = { flags: [extras?.flags, lessonExtras?.flags].filter(Boolean).join(' '), hint: [extras?.hint, lessonExtras?.hint].filter(Boolean).join(' ') }
     const initial = this.deliverInitial(session)

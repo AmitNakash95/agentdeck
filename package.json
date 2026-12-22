@@ -1,12 +1,12 @@
 {
   "name": "agentdeck",
-  "version": "0.1.0-rc.12",
+  "version": "0.1.0-rc.13",
   "description": "Run Claude Code, Codex and Gemini side by side, each in its own git worktree, and share what they learn with your team.",
   "license": "MIT",
   "main": "out/main/index.js",
   "scripts": {
     "dev": "node scripts/dev-app-name.mjs && electron-vite dev",
-    "build": "electron-vite build",
+    "build": "electron-vite build && node scripts/smoke-mcp.mjs",
     "start": "node scripts/dev-app-name.mjs && electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "rebuild": "electron-rebuild -f -w node-pty",

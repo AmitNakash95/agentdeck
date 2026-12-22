@@ -99,7 +99,7 @@ export async function handle(team: Team, ctx: Context, msg: Rpc): Promise<unknow
         capabilities: { tools: {} },
         serverInfo: { name: SERVER_NAME, version: '1' },
         instructions:
-          "Save anything that cost you time to discover with save_lesson; a person reviews it first (Overview → Review) and it reaches future sessions once approved. team_lessons reads what's already approved for a project."
+          "Save anything that cost you time to discover with save_lesson; a person reviews it first (Overview → Review) and it reaches future sessions once approved. team_lessons reads what's already approved for a project. Before you start, also read .agentdeck/LEARNINGS.md, .agentdeck/TOOLS.md, .agentdeck/SKILLS.md and .agentdeck-session.md, where they exist."
       })
     }
     case 'ping':

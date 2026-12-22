@@ -4,6 +4,7 @@ import type { AgentId, KnowledgeStatus, Settings } from '../../shared/types'
 import { ollamaUrl, type Extras } from '../commands'
 import { quoteArg, which } from '../platform'
 import { excludeInRepo } from '../git'
+import { installMcpScript } from '../mcpscript'
 import { ollamaEmbedder } from './embed'
 import { ingestInbox } from './inbox'
 import { importItems, lessonItems, referenceItems, type LessonLike, type Reference } from './lessons'
@@ -70,21 +71,7 @@ export class KnowledgeService {
 
   /** The server script in a folder `node` can read. Returns its path, or null when the build has none. */
   installScript(): string | null {
-    let source: Buffer
-    try {
-      source = readFileSync(this.script)
-    } catch {
-      return null
-    }
-    const dest = join(this.mcpDir, 'knowledge-mcp.js')
-    mkdirSync(this.mcpDir, { recursive: true })
-    try {
-      if (readFileSync(dest).equals(source)) return dest
-    } catch {
-      /* not there yet */
-    }
-    writeFileSync(dest, source)
-    return dest
+    return installMcpScript(this.script, this.mcpDir)
   }
 
   /**
