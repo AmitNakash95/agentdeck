@@ -10,18 +10,16 @@ export function logError(dir: string, kind: string, error: unknown): void {
     mkdirSync(dir, { recursive: true, mode: 0o700 })
     const file = join(dir, 'agentdeck.log')
     const text = error instanceof Error ? (error.stack ?? error.message) : String(error)
-    // Sized and written through one handle, so there is no gap between the check and the write.
-    let fd = openSync(file, 'a', 0o600)
+    // Opened once: the line is written, then the size read from the same handle. A full log is moved aside afterwards.
+    const fd = openSync(file, 'a', 0o600)
+    let full = false
     try {
-      if (fstatSync(fd).size > MAX_BYTES) {
-        closeSync(fd)
-        renameSync(file, `${file}.1`)
-        fd = openSync(file, 'a', 0o600)
-      }
       writeSync(fd, `${new Date().toISOString()} ${kind}: ${redact(text).slice(0, 8000)}\n`)
+      full = fstatSync(fd).size > MAX_BYTES
     } finally {
       closeSync(fd)
     }
+    if (full) renameSync(file, `${file}.1`)
   } catch {
     /* a full or read-only disk must not turn an error into a crash */
   }

@@ -102,6 +102,8 @@ describe('small edges', () => {
   it('keeps one older log when the file grows large', () => {
     const dir = temp()
     writeFileSync(join(dir, 'agentdeck.log'), 'x'.repeat(1_000_001))
+    logError(dir, 'main', 'fills it')
+    expect(readFileSync(join(dir, 'agentdeck.log.1'), 'utf8')).toContain('fills it') // moved aside, line and all
     logError(dir, 'main', 'after rotation')
     expect(statSync(join(dir, 'agentdeck.log.1')).size).toBeGreaterThan(1_000_000)
     expect(readFileSync(join(dir, 'agentdeck.log'), 'utf8')).toContain('after rotation')
