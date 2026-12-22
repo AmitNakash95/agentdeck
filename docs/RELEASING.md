@@ -27,12 +27,15 @@ downloads only when they click Update, or by itself if they turned that on in Se
 `latest*.yml` files the workflow attaches (`latest-mac.yml`, `latest-linux.yml`, `latest.yml`), so keep them in the
 release. The download is checked against the sha512 in those files, and a version that is not newer is ignored.
 
-| Build | Updates |
+| Build | Update and restart |
 |---|---|
-| Windows setup .exe | Update downloads it; installs on restart |
-| Linux AppImage | Update downloads it; installs on restart |
-| macOS, signed with a Developer ID | Update downloads it; installs on restart (macOS refuses to swap an unsigned app) |
-| macOS unsigned, Linux .deb | AgentDeck says a version is out and links the release |
+| Windows setup .exe, Linux AppImage, macOS signed with a Developer ID | electron-updater downloads and installs it |
+| macOS unsigned | The app downloads the zip, checks its sha512, and a script swaps the app after it quits (`src/main/self-update.ts`) |
+| Linux .deb | The .deb is downloaded, checked and opened in the system's installer |
+| macOS run from the disk image, or a folder it cannot write | Announced, with a link to the release |
+
+Unsigned builds are verified against the sha512 in the release's `latest*.yml` only: whoever can publish a release can
+update every installed copy. Protect the repository accordingly (two-factor sign-in, who may push tags).
 
 The repository must be public for the app to read its releases.
 

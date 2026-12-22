@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react'
 import { AGENTS, type AgentId, type QueueState, type Session, type Settings } from '../../shared/types'
 
 /** One task a line: run a few at a time, each in its own session. Agents' proposals wait here for your approval. */
-export function Queue({ sessions, onOpen }: { sessions: Session[]; onOpen: (id: string) => void }) {
+export function Queue({ sessions, onOpen, compact }: { sessions: Session[]; onOpen: (id: string) => void; compact?: boolean }) {
+  // In the sidebar it folds to its title and how many tasks are still to do.
+  const [shown, setShown] = useState(() => !compact || localStorage.getItem('agentdeck.queue') === 'open')
   const [queue, setQueue] = useState<QueueState>({ tasks: [], paused: false, spentTokens: 0 })
   const [settings, setSettings] = useState<Settings | null>(null)
   const [adding, setAdding] = useState(false)
@@ -29,14 +31,29 @@ export function Queue({ sessions, onOpen }: { sessions: Session[]; onOpen: (id: 
     setAdding(false)
   }
 
+  const left = queue.tasks.filter((t) => t.status !== 'done').length
+  const proposals = queue.tasks.filter((t) => t.status === 'proposed').length
+  const fold = () => (localStorage.setItem('agentdeck.queue', shown ? 'closed' : 'open'), setShown(!shown))
   const overBudget = !!settings?.queueTokenBudget && queue.spentTokens >= settings.queueTokenBudget
   return (
-    <section className="panel queue" aria-label="Task queue">
+    <section className={compact ? 'queue compact' : 'panel queue'} aria-label="Task queue">
       <div className="queue-head">
-        <h2>Task queue</h2>
+        <h2>
+          {compact ? (
+            <button className="queue-fold" aria-expanded={shown} onClick={fold}>
+              <span className="chev">›</span> Task queue{left > 0 && ` · ${left}`}
+              {proposals > 0 && <span className="badge" title="Proposed by an agent, waiting for your approval">{proposals}</span>}
+            </button>
+          ) : (
+            'Task queue'
+          )}
+        </h2>
+        {shown && (<>
         {queue.tasks.length > 0 && <button onClick={() => then(window.api.queuePause(!queue.paused && !overBudget))}>{queue.paused || overBudget ? 'Resume' : 'Pause'}</button>}
         <button disabled={!repos.length} title={repos.length ? 'Add tasks' : 'Start one session on a repository first'} onClick={() => setAdding(!adding)}>Add tasks</button>
+        </>)}
       </div>
+      {shown && (<>
       {overBudget && <p className="warn">Token limit reached. Resume to count again from zero.</p>}
       {adding && (
         <div className="queue-add">
@@ -73,6 +90,7 @@ export function Queue({ sessions, onOpen }: { sessions: Session[]; onOpen: (id: 
           </li>
         ))}
       </ul>
+      </>)}
     </section>
   )
 }

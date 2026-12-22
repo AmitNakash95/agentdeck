@@ -682,10 +682,23 @@ let updates: Updates | undefined
 ipcMain.handle('updates:status', () => updates?.status ?? { state: 'idle', mode: 'off', current: app.getVersion() })
 ipcMain.handle('updates:check', () => updates?.check())
 ipcMain.handle('updates:install', async () => {
-  // Only ever on your click: restart into a downloaded version, download an announced one, or open the release page.
-  if (updates?.status.state === 'ready') await updates.install()
-  else if (updates?.status.state === 'available' && updates.status.mode === 'auto') await updates.download()
-  else void shell.openExternal(releasesUrl())
+  const state = updates?.status.state
+  if (state !== 'ready' && !(state === 'available' && updates!.status.mode === 'auto')) return void shell.openExternal(releasesUrl())
+  const working = sessions.list().filter((s) => s.status === 'running').length
+  if (working) {
+    const { response } = await dialog.showMessageBox(win!, {
+      type: 'question',
+      message: `Update and restart? ${working} agent${working === 1 ? ' is' : 's are'} working.`,
+      detail: 'Restarting stops them. Resume continues each conversation afterwards.',
+      buttons: ['Update and restart', 'Not now'],
+      defaultId: 1,
+      cancelId: 1
+    })
+    if (response !== 0) return
+  }
+  // One click: fetch what is missing, then quit and install.
+  if (state === 'available') await updates!.download()
+  if (updates!.status.state === 'ready') await updates!.install()
 })
 ipcMain.handle('sessions:list', () => sessions.list())
 ipcMain.handle('agents', () => agentAvailability())

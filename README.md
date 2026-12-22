@@ -36,7 +36,7 @@
 
 [**macOS (Apple Silicon)**](https://github.com/AmitNakash95/agentdeck/releases/latest/download/AgentDeck-mac-arm64.dmg) · [**macOS (Intel)**](https://github.com/AmitNakash95/agentdeck/releases/latest/download/AgentDeck-mac-x64.dmg) · [**Windows**](https://github.com/AmitNakash95/agentdeck/releases/latest/download/AgentDeck-win-x64.exe) · [**Linux AppImage**](https://github.com/AmitNakash95/agentdeck/releases/latest/download/AgentDeck-linux-x86_64.AppImage) · [**Linux .deb**](https://github.com/AmitNakash95/agentdeck/releases/latest/download/AgentDeck-linux-amd64.deb)
 
-[All releases, checksums and release candidates](https://github.com/AmitNakash95/agentdeck/releases). First launch of an unsigned build: see the status note above. To check what you downloaded: [verifying a download](docs/RELEASING.md#verifying-a-download).
+[All releases, checksums and release candidates](https://github.com/AmitNakash95/agentdeck/releases). First launch of an unsigned build: see the status note above. Later versions install from the app: **Settings → General → Updates → Update and restart**. To check what you downloaded: [verifying a download](docs/RELEASING.md#verifying-a-download).
 
 ## Team memory in 30 seconds
 

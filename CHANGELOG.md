@@ -26,4 +26,4 @@ First public release.
 **The app**
 - macOS (Apple Silicon and Intel), Windows and Linux. No account, no telemetry.
 - First-run check of the tools you need, window size remembered, several styles and accessibility settings, lesson backups.
-- Errors are logged and a window error offers Reload. New versions are announced, and installed when you say so.
+- Errors are logged and a window error offers Reload. New versions are announced; **Update and restart** downloads the right file for your system, installs it and reopens (a .deb opens in your system's installer).

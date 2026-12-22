@@ -2,6 +2,7 @@ import { ReviewBadge, useReviewCount } from './Review'
 import { NextStep, PrChip } from './Branch'
 import { NewLessons } from './NewLessons'
 import { Changes } from './Changes'
+import { Queue } from './Queue'
 import { warningCount, WorkNotices } from './WorkNotices'
 import { SetupCheck } from './Setup'
 import { SubAgents } from './SubAgents'
@@ -358,6 +359,7 @@ export function App() {
           })}
         </nav>
         )}
+        {view === 'sessions' && sessions.length > 0 && <Queue compact sessions={sessions} onOpen={openSession} />}
         <div className="spacer" />
         <div className="footer">
         <button className="team-status" onClick={() => setShowTeam(true)} title={offline.map((t) => `${t.name}: ${t.error}`).join('\n') || 'Your teams'}>

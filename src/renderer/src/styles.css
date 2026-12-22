@@ -918,3 +918,19 @@ button.news-item:active:not(:disabled) { transform: none; box-shadow: none; }
 .popout > .main { flex: 1; }
 html[data-platform='darwin'] .popout { padding-top: 10px; }
 .warnings-pop.rightward { right: auto; left: 0; }
+/* The queue under the session list: folded to one line until you open it. */
+.queue.compact { margin: 0; padding: 6px 2px 0; border-top: 1px solid var(--line); max-height: 42%; overflow-y: auto; flex: 0 1 auto; min-height: 0; }
+.sidebar > .queue.compact { flex: 0 1 auto; }
+.queue.compact .queue-head { flex-wrap: wrap; }
+.queue.compact h2 { flex-basis: 100%; font-size: 12px; }
+.queue-fold { display: flex; align-items: center; gap: 6px; width: 100%; background: transparent; border-color: transparent; box-shadow: none; padding: 2px 6px; font-weight: 600; color: var(--muted); }
+.queue-fold .chev { display: inline-block; transition: transform 0.15s ease; }
+.queue-fold[aria-expanded='true'] .chev { transform: rotate(90deg); }
+.queue.compact .queue-status { width: auto; }
+.queue.compact li { gap: 4px; font-size: 12px; }
+.queue.compact li button:not(.queue-title) { padding: 2px 8px; }
+.queue.compact li .queue-title { flex-basis: 100%; order: -1; }
+.queue.compact .queue-add .row { flex-wrap: wrap; }
+.queue.compact ul { gap: 0; }
+.queue.compact li { padding: 7px 4px; }
+.queue.compact li + li { border-top: 1px solid var(--line); }

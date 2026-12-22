@@ -1,6 +1,8 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { app } from 'electron'
+import { join } from 'node:path'
+import { app, shell } from 'electron'
+import { downloadFile, pickFile, replaceableBundle, swapAfterQuit, unpackMac, type ReleaseFile } from './self-update'
 import type { UpdateStatus } from '../shared/types'
 
 const run = promisify(execFile)
@@ -10,7 +12,7 @@ const run = promisify(execFile)
  * Pre-release builds (0.1.0-rc.N) also see pre-releases; a full release only sees full releases.
  * A new version is announced, never installed behind your back: it downloads when you click Update, or by itself only
  * if you allowed that in Settings. In place where the platform allows it: Windows, the Linux AppImage, and a macOS
- * build signed with a Developer ID (macOS refuses to update an unsigned app in place). Elsewhere you get the download.
+ * build signed with a Developer ID. An unsigned macOS app and a .deb are handled by self-update.ts.
  */
 
 const REPO = 'https://github.com/AmitNakash95/agentdeck/releases'
@@ -70,6 +72,11 @@ export class Updates {
   private timer?: NodeJS.Timeout
   /** Your permission to download and install by itself (Settings). Off: a new version waits for your click. */
   private auto = false
+  /** Set when this app installs the update itself, not electron-updater. */
+  private own?: { kind: 'mac'; bundle: string } | { kind: 'deb' }
+  private files: ReleaseFile[] = []
+  /** What was downloaded and is ready to install: the new .app, or the .deb. */
+  private fetched = ''
   private ready = this.init()
 
   constructor(private onChange: (s: UpdateStatus, prev: UpdateStatus) => void) {}
@@ -81,7 +88,12 @@ export class Updates {
   }
 
   private async init(): Promise<typeof import('electron-updater').autoUpdater | null> {
-    const mode = await updateMode().catch(() => 'manual' as const)
+    let mode = await updateMode().catch(() => 'manual' as const)
+    if (mode === 'manual') {
+      const bundle = process.platform === 'darwin' ? replaceableBundle(app.getPath('exe')) : null
+      this.own = bundle ? { kind: 'mac', bundle } : process.platform === 'linux' ? { kind: 'deb' } : undefined
+      if (this.own) mode = 'auto'
+    }
     this.set({ mode })
     if (mode === 'off') return null
     const autoUpdater = await loadUpdater().catch((e: Error) => {
@@ -98,12 +110,13 @@ export class Updates {
     autoUpdater.logger = null
     autoUpdater.on('checking-for-update', () => this.set({ state: 'checking', error: undefined }))
     autoUpdater.on('update-not-available', () => this.set({ state: 'none', checkedAt: Date.now() }))
-    autoUpdater.on('update-available', (i) =>
+    autoUpdater.on('update-available', (i) => {
       // Never a downgrade, whatever the feed says.
-      newer(i.version, this.status.current)
-        ? this.set({ state: mode === 'auto' && this.auto ? 'downloading' : 'available', version: i.version, checkedAt: Date.now() })
-        : this.set({ state: 'none', checkedAt: Date.now() })
-    )
+      if (!newer(i.version, this.status.current)) return this.set({ state: 'none', checkedAt: Date.now() })
+      this.files = (i.files ?? []) as ReleaseFile[]
+      this.set({ state: mode === 'auto' && this.auto && !this.own ? 'downloading' : 'available', version: i.version, checkedAt: Date.now() })
+      if (this.own && this.auto) void this.download()
+    })
     autoUpdater.on('download-progress', (p) => this.set({ state: 'downloading', percent: Math.round(p.percent) }))
     autoUpdater.on('update-downloaded', (i) => this.set({ state: 'ready', version: i.version, percent: 100 }))
     autoUpdater.on('error', (e) => this.set({ state: 'error', error: friendly(e), checkedAt: Date.now() }))
@@ -114,7 +127,7 @@ export class Updates {
   async setAuto(allowed: boolean): Promise<void> {
     this.auto = allowed
     const u = await this.ready
-    if (!u || this.status.mode !== 'auto') return
+    if (!u || this.status.mode !== 'auto' || this.own) return
     u.autoDownload = allowed
     u.autoInstallOnAppQuit = allowed
   }
@@ -124,6 +137,7 @@ export class Updates {
     const u = await this.ready
     if (!u || this.status.mode !== 'auto' || this.status.state !== 'available') return
     this.set({ state: 'downloading', percent: 0 })
+    if (this.own) return this.downloadOwn().catch((e: Error) => this.set({ state: 'error', error: friendly(e) }))
     await u.downloadUpdate().catch((e: Error) => this.set({ state: 'error', error: friendly(e) }))
   }
 
@@ -146,7 +160,26 @@ export class Updates {
   /** Restarts into the downloaded version. */
   async install(): Promise<void> {
     const u = await this.ready
-    if (u && this.status.state === 'ready') u.quitAndInstall(false, true)
+    if (!u || this.status.state !== 'ready') return
+    if (!this.own) return u.quitAndInstall(false, true)
+    if (this.own.kind === 'mac') swapAfterQuit(this.fetched, this.own.bundle)
+    else {
+      const error = await shell.openPath(this.fetched)
+      if (error) return this.set({ state: 'error', error: `Could not open the installer. It is at ${this.fetched}.` })
+    }
+    app.quit()
+  }
+
+  private async downloadOwn(): Promise<void> {
+    const kind = this.own!.kind
+    // An Intel build running under Rosetta moves to the Apple Silicon one.
+    const arch = app.runningUnderARM64Translation ? 'arm64' : process.arch
+    const file = pickFile(this.files, kind, arch)
+    if (!file) throw new Error('This release has no file for this computer.')
+    const dir = kind === 'deb' ? app.getPath('downloads') : join(app.getPath('temp'), 'agentdeck-download')
+    const path = await downloadFile(this.status.version!, file, dir, (percent) => this.set({ percent }))
+    this.fetched = kind === 'mac' ? await unpackMac(path) : path
+    this.set({ state: 'ready', percent: 100 })
   }
 }
 

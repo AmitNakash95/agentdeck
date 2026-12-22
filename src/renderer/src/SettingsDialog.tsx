@@ -259,7 +259,7 @@ function UpdatesSection({ settings, set }: { settings: Settings; set: (p: Partia
                 : u.state === 'error'
                   ? u.error
                   : u.mode === 'auto' && settings.autoUpdate
-                    ? 'New versions download by themselves, checked against their checksum, and install when you restart.'
+                    ? 'New versions download by themselves, checked against their checksum, ready to install when you restart.'
                     : 'You are told when there is a new version; nothing is installed until you say so.'
   return (
     <section aria-labelledby="s-updates">
@@ -277,7 +277,7 @@ function UpdatesSection({ settings, set }: { settings: Settings; set: (p: Partia
         <span className="row">
           {u.state === 'ready' || u.state === 'available' ? (
             <button className="primary" onClick={() => void window.api.installUpdate()}>
-              {u.state === 'ready' ? 'Restart to update' : u.mode === 'auto' ? 'Update' : 'Download'}
+              {u.state === 'ready' ? 'Restart to update' : u.mode === 'auto' ? 'Update and restart' : 'Download'}
             </button>
           ) : (
             <button disabled={u.mode === 'off' || u.state === 'checking' || u.state === 'downloading'} onClick={() => void window.api.checkForUpdates().then(setU)}>
