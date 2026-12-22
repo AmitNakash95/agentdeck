@@ -4,9 +4,11 @@ Decided by the owner on 2026-12-21.
 
 ## Problem
 
-Agents write lessons: over MCP (`save_lesson`) and, with the knowledge vault on, as `type: lesson` notes (`knowledge_save`). Both went
-straight into `LEARNINGS.md`, so one agent's wrong guess became an instruction-like note that every later session reads first. People
-need to see what agents learned, and to decide what the team enforces. They also want to know, per project, who decided what and when.
+Agents write lessons: every local session has its own `save_lesson` tool, always on, backed by its project's team; a remote agent gets
+the same tool over a team server's MCP endpoint; and, independently, with the knowledge vault on, as `type: lesson` notes (`knowledge_save`).
+All of these went straight into `LEARNINGS.md`, so one agent's wrong guess became an instruction-like note that every later session reads
+first. People need to see what agents learned, and to decide what the team enforces. They also want to know, per project, who decided what
+and when.
 
 ## Rules
 

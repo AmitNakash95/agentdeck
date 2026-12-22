@@ -7,8 +7,13 @@ export default defineConfig({
     plugins: [externalizeDepsPlugin()],
     build: {
       rollupOptions: {
-        // The knowledge vault's MCP server is a second program: agents start it with `node`, outside Electron.
-        input: { index: resolve(__dirname, 'src/main/index.ts'), 'knowledge-mcp': resolve(__dirname, 'src/main/knowledge/mcp-main.ts') }
+        // The knowledge vault's MCP server, and every local session's save_lesson/team_lessons server, are second
+        // programs: agents start them with `node`, outside Electron.
+        input: {
+          index: resolve(__dirname, 'src/main/index.ts'),
+          'knowledge-mcp': resolve(__dirname, 'src/main/knowledge/mcp-main.ts'),
+          'lessons-mcp': resolve(__dirname, 'src/main/team/mcp-main.ts')
+        }
       }
     }
   },
