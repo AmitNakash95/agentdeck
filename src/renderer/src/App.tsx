@@ -2,6 +2,7 @@ import { ReviewBadge, useReviewCount } from './Review'
 import { NextStep, PrChip } from './Branch'
 import { NewLessons } from './NewLessons'
 import { Changes } from './Changes'
+import { WorkNotices } from './WorkNotices'
 import { SetupCheck } from './Setup'
 import { SubAgents } from './SubAgents'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -12,7 +13,7 @@ import { TicketPicker } from './Linear'
 import { SessionStats } from './SessionStats'
 import { SearchBox, SearchResults } from './Search'
 import { Icon, type IconName } from './Icon'
-import { ToolsPanel } from './Tools'
+import { ToolsPanel, type ToolsTab } from './Tools'
 import { TeamDialog } from './TeamDialog'
 import { ContextNote } from './InitialContext'
 import { SettingsDialog } from './SettingsDialog'
@@ -153,6 +154,11 @@ export function App() {
     else setActiveId(id)
     setView('sessions')
   }
+  const [toolsTab, setToolsTab] = useState<ToolsTab>('ideas')
+  const openTools = (tab: ToolsTab) => {
+    setToolsTab(tab)
+    setView('tools')
+  }
   const [query, setQuery] = useState('')
   const toggle = (key: string) =>
     setCollapsed((cur) => {
@@ -231,7 +237,7 @@ export function App() {
             Overview
             <ReviewBadge count={suggested} />
           </button>
-          <button aria-current={view === 'tools' ? 'page' : undefined} className={view === 'tools' ? 'on' : ''} onClick={() => setView('tools')}>
+          <button aria-current={view === 'tools' ? 'page' : undefined} className={view === 'tools' ? 'on' : ''} onClick={() => openTools('ideas')}>
             <Icon name="wand" size={14} />
             Tools
           </button>
@@ -360,9 +366,9 @@ export function App() {
       </aside>
       <main className="main">
         {view === 'overview' ? (
-          <Dashboard sessions={sessions} teammates={teammates} teams={teams} onOpen={openSession} onTools={() => setView('tools')} />
+          <Dashboard sessions={sessions} teammates={teammates} teams={teams} onOpen={openSession} onTools={() => openTools('ideas')} onReview={() => openTools('review')} />
         ) : view === 'tools' ? (
-          <ToolsPanel />
+          <ToolsPanel tab={toolsTab} />
         ) : active ? (
           <div className={`split ${split ? 'on' : ''}`}>
             <div className={`pane ${split && !rightFocused ? 'focused' : ''}`} onMouseDownCapture={() => setRightFocused(false)}>
@@ -414,7 +420,7 @@ export function App() {
               <Icon name="close" size={14} />
             </button>
           </div>
-          <Dashboard sessions={sessions} teammates={teammates} teams={teams} onOpen={openSession} onTools={() => setView('tools')} />
+          <Dashboard sessions={sessions} teammates={teammates} teams={teams} onOpen={openSession} onTools={() => openTools('ideas')} onReview={() => openTools('review')} />
         </aside>
       )}
       {(showTeam || teamSettingsId) && (
@@ -602,6 +608,7 @@ function SessionView({
       </header>
       <NextStep session={session} onError={setError} />
       <NewLessons session={session} onError={setError} />
+      <WorkNotices session={session} />
       <SubAgents session={session} />
       <SessionStats session={session} onError={setError} />
       {error && <div className="error" onClick={() => setError('')}>{error}</div>}
@@ -671,6 +678,8 @@ function NewSession({
   const [from, setFrom] = useState('')
   const [setups, setSetups] = useState<Settings['repoSetup']>({})
   const [setup, setSetup] = useState('')
+  const [checks, setChecks] = useState<Settings['repoCheck']>({})
+  const [check, setCheck] = useState('')
   const [remote, setRemote] = useState(false)
   const [remoteDefault, setRemoteDefault] = useState(false)
   const [more, setMore] = useState(false)
@@ -681,6 +690,7 @@ function NewSession({
       setFavorite(settings.favoriteAgent)
       setDefaults(settings.agentModels)
       setSetups(settings.repoSetup)
+      setChecks(settings.repoCheck)
       setRemote(settings.remoteControlDefault)
       setRemoteDefault(settings.remoteControlDefault)
       // The favorite agent first, then the last one used; always one that is installed.
@@ -722,6 +732,7 @@ function NewSession({
   }, [repo])
 
   useEffect(() => setSetup(setups[repo] ?? ''), [repo, setups])
+  useEffect(() => setCheck(checks[repo] ?? ''), [repo, checks])
 
   const submit = async () => {
     setBusy(true)
@@ -740,6 +751,7 @@ function NewSession({
       })
       if (ticket) localStorage.setItem('agentdeck.startTicket', String(startTicket))
       rememberRepo(repo)
+      if (check.trim() !== (checks[repo] ?? '')) void window.api.setSettings({ repoCheck: { ...checks, [repo]: check.trim() } })
       if (setup.trim() !== (setups[repo] ?? '')) void window.api.setSettings({ repoSetup: { ...setups, [repo]: setup.trim() } })
       localStorage.setItem('agentdeck.agent', agent)
       onCreated(s)
@@ -821,7 +833,7 @@ function NewSession({
         )}
         <details className="more-options" open={more} onToggle={(e) => setMore(e.currentTarget.open)}>
           <summary>
-            More options <span className="optional">branch or pull request, model, setup command, Linear ticket</span>
+            More options <span className="optional">branch or pull request, model, setup and check commands, Linear ticket</span>
           </summary>
           <div className="more-body">
           <label htmlFor="ns-from">
@@ -876,6 +888,10 @@ function NewSession({
           </label>
           <input id="ns-setup" value={setup} onChange={(e) => setSetup(e.target.value)} placeholder="npm install" spellCheck={false} />
           <div className="muted">Ignored files such as <code>.env</code> are copied when the repository lists them in <code>.worktreeinclude</code>.</div>
+          <label htmlFor="ns-check">
+            Done means <span className="optional">optional · a command the work must pass, such as npm test; failures go back to the agent</span>
+          </label>
+          <input id="ns-check" value={check} onChange={(e) => setCheck(e.target.value)} placeholder="npm run check" spellCheck={false} />
           <label>Linear ticket</label>
           <TicketPicker
             picked={ticket}

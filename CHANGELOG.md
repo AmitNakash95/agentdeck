@@ -13,8 +13,13 @@ First public release.
 - Changes tab with a diff per file and commits of just the files you choose.
 - Overview as a side panel or full window; search; split view.
 
+**Parallel work**
+- A task queue with a limit on how many run at once and an optional token limit; agents can propose subtasks that run when you approve them.
+- A per-repository "done means" check whose failures go back to the agent.
+- Warnings when two sessions change the same file, ports and names of its own for each session, and agent tools to see other work and recall earlier findings.
+
 **Team memory**
-- Lessons saved once reach every later session. What an agent suggests waits for a person's approval, with a decision history.
+- Lessons saved once reach every later session. What an agent suggests waits in Tools → Lesson review for a person's approval, with a decision history.
 - Teams on your own hardware, a cloud of yours or Supabase: live sessions, lessons, shared tools, skills and initial context, repositories locked to teams, and an MCP endpoint for cloud and CI agents.
 - Optional knowledge vault (Obsidian or any folder), and tool ideas from work your agents keep repeating.
 

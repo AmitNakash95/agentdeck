@@ -1,3 +1,4 @@
+import { AGENTS } from '../shared/types'
 import { mkdirSync } from 'node:fs'
 import { basename, isAbsolute, join, sep } from 'node:path'
 import { BrowserWindow, Menu, Notification, app, clipboard, dialog, ipcMain, safeStorage, shell, nativeTheme, screen } from 'electron'
@@ -8,6 +9,7 @@ import { releasesUrl, Updates } from './updates'
 import { diagnosticsText } from './diagnostics'
 import { checkEnvironment } from './environment'
 import { logError } from './log'
+import { Orchestrator } from './orchestrator'
 import { loadWindowState, saveWindowState } from './window-state'
 import { which } from './platform'
 import { ActivityLog, diffActivity, type Snapshot } from './activity'
@@ -74,6 +76,21 @@ sessions.lessons = lessons
 // Initial context (preprompt and files) of each team and project, given to every new agent session.
 const initialContext = new InitialContext(join(HOME, 'initial'))
 sessions.initial = initialContext
+const orchestrator = new Orchestrator(sessions.host(), () => settings, { queue: join(HOME, 'queue.json'), history: join(HOME, 'history.json') })
+setInterval(() => void orchestrator.tick().catch((e) => logError(LOGS, 'orchestrator', e)), 5000).unref()
+ipcMain.handle('queue:get', () => orchestrator.queue())
+ipcMain.handle('queue:add', (_e, tasks: unknown) =>
+  orchestrator.add(
+    (Array.isArray(tasks) ? tasks : [])
+      // Only repositories you already have sessions in: the window does not name folders.
+      .filter((t) => sessions.list().some((s) => s.repo === t?.repo) && t.agent in AGENTS)
+      .map((t) => ({ repo: String(t.repo), agent: t.agent, title: String(t.title).slice(0, 120), prompt: String(t.prompt).slice(0, 4000) }))
+  )
+)
+ipcMain.handle('queue:approve', (_e, id: string) => orchestrator.approve(id))
+ipcMain.handle('queue:remove', (_e, id: string) => orchestrator.remove(id))
+ipcMain.handle('queue:pause', (_e, paused: boolean) => orchestrator.pause(paused === true))
+ipcMain.handle('sessions:recheck', (_e, id: string) => orchestrator.recheck(id))
 sessions.remoteDefault = () => settings.remoteControlDefault
 setToolSource(() => finder.exportState())
 let scanning: ReturnType<typeof setTimeout> | undefined

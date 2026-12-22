@@ -53,7 +53,7 @@ The owner asked for "an audit of decisions made by agents and users for each pro
 - **Project decisions second**: a `type: decision` vault note with a project is written once to the log (author, agent, text as first seen).
   Later edits of the note are not logged.
 - **Synced** through the same backends as lessons; **in backups** (a `## Decisions` section, restored idempotently by id); **shown** in
-  Overview → Review → History, filterable by project. A team server gives every member the same history.
+  Tools → Lesson review → History, filterable by project. A team server gives every member the same history.
 - On a team server the **server** writes lesson entries from the signed-in token, so a member cannot forge another name; members may add
   `decision` entries (under their own name); only the admin may restore other kinds from a backup. On Supabase there is one shared key.
 

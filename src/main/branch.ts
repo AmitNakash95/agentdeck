@@ -1,3 +1,4 @@
+import { PORTS_EACH, portEnv } from './ports'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import type { BranchState, PrChecks, PrInfo, Session, SessionNext } from '../shared/types'
@@ -119,13 +120,18 @@ export function nextStep(s: Pick<Session, 'branch' | 'baseBranch'>, st: BranchSt
 }
 
 /** What the agent is told about its branch and pull request, in its worktree (kept out of git). */
-export function sessionContext(s: Pick<Session, 'branch' | 'baseBranch' | 'title' | 'ticket'>, st: BranchState): string {
+export function sessionContext(s: Pick<Session, 'branch' | 'baseBranch' | 'title' | 'ticket'> & Partial<Pick<Session, 'id' | 'slot' | 'overlaps'>>, st: BranchState): string {
   const lines = [
     '# This session',
     '',
     `AgentDeck keeps this file current. Work on branch \`${s.branch}\`; it merges into \`${s.baseBranch}\`.`,
     ''
   ]
+  if (s.id && s.slot !== undefined) {
+    const env = portEnv({ id: s.id, slot: s.slot })
+    lines.push(`- Other sessions run beside you. Use ports ${env.AGENTDECK_PORT} to ${Number(env.AGENTDECK_PORT) + PORTS_EACH - 1} (\$AGENTDECK_PORT) for anything you start, and add \`${env.AGENTDECK_SUFFIX}\` (\$AGENTDECK_SUFFIX) to the name of any database or container you create.`)
+  }
+  for (const o of s.overlaps ?? []) lines.push(`- Another session, "${o.title}", also changed: ${o.files.slice(0, 10).join(', ')}. Keep your edits there small, and tell the user before reworking them.`)
   if (s.ticket) lines.push(`- Ticket: ${s.ticket.identifier} ${s.ticket.title} (${s.ticket.url})`)
   if (st.upstream) lines.push(`- Pushed to origin; ${st.upstream.ahead} local commit(s) not pushed, ${st.upstream.behind} on origin not pulled.`)
   else lines.push('- Not pushed to origin yet.')

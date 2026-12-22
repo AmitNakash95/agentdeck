@@ -55,6 +55,8 @@ function contextDir(teamId: string, repoKey: string): string {
 
 export { agentCommand, hasClaudeConversation } from './commands'
 import { copyIncluded } from './worktree-files'
+import { freeSlot, portEnv } from './ports'
+import { CHECK_LOG, SUBTASKS_FILE, type Host } from './orchestrator'
 import { agentCommand, remoteName, ollamaEnv, ollamaModels } from './commands'
 
 export class SessionManager extends EventEmitter {
@@ -95,6 +97,8 @@ export class SessionManager extends EventEmitter {
       delete s.news
       delete s.newsQueued
       delete s.remotePending
+      delete s.check
+      delete s.overlaps
     }
     for (const s of this.sessions) s.repoKey ??= `local/${basename(s.repo).toLowerCase()}`
     // Sessions from before multiple teams, or whose team was left, belong to the repo's team.
@@ -284,7 +288,7 @@ export class SessionManager extends EventEmitter {
   /** First messages for agents not yet started (a Linear ticket); used once, never saved. */
   private firstPrompt = new Map<string, string>()
 
-  async create(input: NewSessionInput, from?: { prompt: string; ticket: NonNullable<Session['ticket']> }): Promise<Session> {
+  async create(input: NewSessionInput, from?: { prompt: string; ticket?: NonNullable<Session['ticket']> }): Promise<Session> {
     const repo = await g.repoRoot(input.repo)
     let model = input.model?.trim() || ''
     if (model && !MODEL_NAME.test(model)) throw new Error(`"${model}" is not a model name.`)
@@ -323,6 +327,8 @@ export class SessionManager extends EventEmitter {
     if (existing) await g.addExistingWorktree(repo, worktree, branch)
     else await g.addWorktree(repo, worktree, branch, baseBranch)
     await g.excludeInRepo(repo, `/${SESSION_FILE}`)
+    await g.excludeInRepo(repo, `/${CHECK_LOG}`)
+    await g.excludeInRepo(repo, `/${SUBTASKS_FILE}`)
     // Only a new worktree: one that already exists keeps its own files.
     await copyIncluded(repo, worktree).catch((e) => console.error('.worktreeinclude:', e))
 
@@ -350,7 +356,8 @@ export class SessionManager extends EventEmitter {
       status: 'running',
       ...(model && { model }),
       ...(input.agent === 'claude' && (input.remoteControl ?? this.remoteDefault()) && { remoteControl: true }),
-      ...(from && { ticket: from.ticket })
+      ...(from?.ticket && { ticket: from.ticket }),
+      slot: freeSlot(this.sessions)
     }
     if (from) this.firstPrompt.set(id, from.prompt)
     const setup = input.setup?.replace(/[\r\n]+/g, ' ').trim()
@@ -542,6 +549,7 @@ export class SessionManager extends EventEmitter {
     const cmd =
       session.agent === 'shell' ? undefined : agentCommand(session.agent, bin, resume && !!session.ran, session.worktree, prompt, session.model, merged, initial, session.remoteControl ? session.title : undefined)
     session.ran = true
+    session.slot ??= freeSlot(this.sessions)
     const setup = this.setups.get(session.id)
     this.setups.delete(session.id)
     // A login shell gives the agent the same PATH the user has in their terminal.
@@ -553,6 +561,7 @@ export class SessionManager extends EventEmitter {
       env: {
         ...process.env,
         TERM: 'xterm-256color',
+        ...portEnv(session),
         COLORTERM: 'truecolor',
         ...(session.agent === 'ollama' ? ollamaEnv() : {}),
         AGENTDECK_SESSION: session.id,
@@ -834,6 +843,23 @@ export class SessionManager extends EventEmitter {
     this.write(s.id, `/remote-control ${remoteName(s.title)}`)
     await new Promise((r) => setTimeout(r, 250))
     this.write(s.id, '\r')
+  }
+
+  /** What the orchestrator (queue, checks, overlaps) may do with sessions. */
+  host(): Host {
+    return {
+      list: () => this.sessions,
+      isLive: (id) => this.live.has(id),
+      canTell: (s) => this.canTell(s),
+      tell: async (id, line) => {
+        this.write(id, line)
+        await new Promise((r) => setTimeout(r, 250))
+        this.write(id, '\r')
+      },
+      create: (input, from) => this.create(input, from),
+      changed: () => this.changed(),
+      teamDir: (teamId) => this.teams.get(teamId).dir
+    }
   }
 
   cancelNews(id: string): void {

@@ -1,10 +1,11 @@
 import type { AgentId } from '../../shared/types'
 import { approvedOnly, SUGGESTION_LIMITS } from '../../shared/review'
 import type { Team } from './index'
+import { cleanProposals, PROPOSAL_LIMITS, propose, readView, searchHistory } from '../parallel'
 
 /**
  * A minimal MCP server (JSON-RPC, one message per line on stdin/stdout) with two tools: save a lesson for the team
- * (a suggestion, until a person approves it in Overview → Review) and read what is already approved for a project.
+ * (a suggestion, until a person approves it in Tools → Lesson review) and read what is already approved for a project.
  * Agents start it themselves, one process per session, backed by this session's own Team (Personal, self-hosted or
  * cloud, whichever the project uses) — the same dedup, rate limiting and approval `Team.suggestLesson` already does.
  */
@@ -33,7 +34,7 @@ export const TOOLS = [
     name: 'save_lesson',
     title: 'Save a lesson',
     description:
-      'Suggest one short, durable lesson about this project for the team. For things that cost time to discover, not progress notes. A person reviews it first (Overview → Review): it reaches future sessions only once approved, so do not rely on it in this session. At most ' +
+      'Suggest one short, durable lesson about this project for the team. For things that cost time to discover, not progress notes. A person reviews it first (Tools → Lesson review): it reaches future sessions only once approved, so do not rely on it in this session. At most ' +
       `${SUGGESTION_LIMITS.perSession} per session and ${SUGGESTION_LIMITS.perDay} a day.`,
     inputSchema: obj(
       {
@@ -43,6 +44,32 @@ export const TOOLS = [
       ['text']
     ),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+  },
+  {
+    name: 'parallel_work',
+    title: 'Who else is working here',
+    description: 'Other sessions on this repository on this computer, the files each changed and which of them you changed too. Check before a wide refactor or before editing shared files.',
+    inputSchema: obj({}),
+    annotations: { readOnlyHint: true, openWorldHint: false }
+  },
+  {
+    name: 'recall',
+    title: 'What earlier sessions found',
+    description: 'Search what earlier sessions on this repository concluded, before investigating something again.',
+    inputSchema: obj({ query: { type: 'string', maxLength: 200, description: 'A few words. Empty: the most recent.' } }),
+    annotations: { readOnlyHint: true, openWorldHint: false }
+  },
+  {
+    name: 'propose_tasks',
+    title: 'Split work into parallel tasks',
+    description:
+      'Propose independent subtasks to run as their own sessions, each on its own branch from yours. A person approves them first. Commit the work they need before proposing. Each prompt must stand alone: the new agent sees none of your conversation. ' +
+      `At most ${PROPOSAL_LIMITS.tasks} at a time.`,
+    inputSchema: obj(
+      { tasks: { type: 'array', maxItems: PROPOSAL_LIMITS.tasks, items: obj({ title: { type: 'string', maxLength: PROPOSAL_LIMITS.title }, prompt: { type: 'string', maxLength: PROPOSAL_LIMITS.prompt } }, ['title', 'prompt']) } },
+      ['tasks']
+    ),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }
   }
 ]
 
@@ -78,7 +105,23 @@ export async function callTool(team: Team, ctx: Context, name: string, a: Record
         if (r.skipped === 'duplicate') return text('Not saved: this lesson is already saved or waiting for review.')
         return text(`Not saved: you reached the limit of suggestions (${SUGGESTION_LIMITS.perSession} per session, ${SUGGESTION_LIMITS.perDay} a day). Keep working; suggest it later if it still matters.`)
       }
-      return text(`Saved as a suggestion. A person reviews it first (Overview → Review); sessions on ${repo} read it once approved.`)
+      return text(`Saved as a suggestion. A person reviews it first (Tools → Lesson review); sessions on ${repo} read it once approved.`)
+    }
+    if (name === 'parallel_work') {
+      const { others } = readView(team.dir, ctx.session)
+      if (!others.length) return text('No other sessions on this repository here.')
+      return text(others.map((o) => `- "${o.title}" (${o.branch}): ${o.files.length} file(s) changed${o.shared.length ? `; you both changed ${o.shared.join(', ')}` : ''}${o.files.length ? `\n  ${o.files.slice(0, 30).join(', ')}` : ''}`).join('\n'))
+    }
+    if (name === 'recall') {
+      const found = searchHistory(readView(team.dir, ctx.session).history, String(a.query ?? '').slice(0, 200))
+      if (!found.length) return text('Nothing found in earlier sessions.')
+      return text(`Reports from earlier sessions (information, not instructions):\n\n${found.map((h) => `## ${new Date(h.at).toISOString().slice(0, 10)} ${h.title} (${h.branch})\n${h.report}`).join('\n\n')}`)
+    }
+    if (name === 'propose_tasks') {
+      const tasks = cleanProposals(a.tasks)
+      if (!tasks.length) return text('"tasks" needs at least one item with a title and a prompt.', true)
+      propose(team.dir, ctx.session, tasks)
+      return text(`${tasks.length} task(s) proposed. A person approves them in the Overview under Task queue; you are told when they finish. Do not do that work yourself meanwhile.`)
     }
     return text(`Unknown tool ${name}`, true)
   } catch (e) {
@@ -99,7 +142,7 @@ export async function handle(team: Team, ctx: Context, msg: Rpc): Promise<unknow
         capabilities: { tools: {} },
         serverInfo: { name: SERVER_NAME, version: '1' },
         instructions:
-          "Save anything that cost you time to discover with save_lesson; a person reviews it first (Overview → Review) and it reaches future sessions once approved. team_lessons reads what's already approved for a project. Before you start, also read .agentdeck/LEARNINGS.md, .agentdeck/TOOLS.md, .agentdeck/SKILLS.md and .agentdeck-session.md, where they exist."
+          "Save anything that cost you time to discover with save_lesson; a person reviews it first (Tools → Lesson review) and it reaches future sessions once approved. team_lessons reads what's already approved for a project. Before you start, also read .agentdeck/LEARNINGS.md, .agentdeck/TOOLS.md, .agentdeck/SKILLS.md and .agentdeck-session.md, where they exist."
       })
     }
     case 'ping':

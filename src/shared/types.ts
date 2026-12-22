@@ -61,6 +61,12 @@ export interface Session {
   pr?: string
   /** Its branch's upstream and pull request, as last read (see branch.ts). */
   branchState?: BranchState
+  /** Its own ports and name suffix (see ports.ts). */
+  slot?: number
+  /** Other sessions on the repository that changed the same files. */
+  overlaps?: Overlap[]
+  /** The repository's "done means" check for its latest work. */
+  check?: { state: 'running' | 'passed' | 'failed' | 'gave-up'; attempts: number }
   /** Claude Code only: steer it from claude.ai or the Claude app (its Remote Control). */
   remoteControl?: boolean
   /** remoteControl was switched while it was working: applied when the agent finishes its turn. */
@@ -452,6 +458,42 @@ export interface NewSessionInput {
   remoteControl?: boolean
 }
 
+export interface Overlap {
+  sessionId: string
+  title: string
+  files: string[]
+}
+
+export interface TaskProposal {
+  title: string
+  prompt: string
+}
+
+export interface QueueTask extends TaskProposal {
+  id: string
+  /** proposed: an agent suggested it and a person has not approved it. */
+  status: 'proposed' | 'queued' | 'running' | 'done' | 'failed'
+  repo: string
+  agent: AgentId
+  model?: string
+  teamId?: string
+  baseBranch?: string
+  /** The session that proposed it, told when it finishes. */
+  parent?: string
+  sessionId?: string
+  createdAt: number
+  startedAt?: number
+  report?: string
+  error?: string
+}
+
+export interface QueueState {
+  tasks: QueueTask[]
+  paused: boolean
+  /** Tokens used by finished tasks since the queue was last resumed. */
+  spentTokens: number
+}
+
 export interface ChangedFile {
   path: string
   /** git's letter: A added, M modified, D deleted, R renamed. */
@@ -513,6 +555,12 @@ export interface Settings {
   favoriteAgent: AgentId | ''
   /** The setup command of each repository you gave one, by its folder. Yours only: never read from the repository. */
   repoSetup: Record<string, string>
+  /** The command a repository's work must pass before it counts as done (yours only, like repoSetup). */
+  repoCheck: Record<string, string>
+  /** How many queued tasks run at once. */
+  maxParallel: number
+  /** Start no more queued tasks after this many tokens (0: no limit). */
+  queueTokenBudget: number
   /** Start every new Claude Code session with Remote Control on. */
   remoteControlDefault: boolean
   /** Each agent's default model ('' or missing: the agent's own default). */
@@ -569,6 +617,9 @@ export const DEFAULT_SETTINGS: Settings = {
   openAtLogin: false,
   remoteControlDefault: false,
   repoSetup: {},
+  repoCheck: {},
+  maxParallel: 3,
+  queueTokenBudget: 0,
   tray: true,
   theme: 'system',
   look: 'glass',
@@ -676,6 +727,12 @@ export interface Api {
   /** Versions, installed tools and team/update state as text for a bug report (nothing personal). */
   diagnostics(): Promise<string>
   environment(): Promise<EnvironmentCheck[]>
+  queue(): Promise<QueueState>
+  queueAdd(tasks: Pick<QueueTask, 'repo' | 'agent' | 'title' | 'prompt'>[]): Promise<void>
+  queueApprove(id: string): Promise<void>
+  queueRemove(id: string): Promise<void>
+  queuePause(paused: boolean): Promise<void>
+  recheck(id: string): Promise<void>
   /** Writes a window error to the log file. */
   reportError(text: string): void
   openLogs(): void

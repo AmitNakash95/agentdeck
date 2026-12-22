@@ -31,6 +31,11 @@ export function sanitize(raw: unknown): Settings {
     repoSetup: Object.fromEntries(
       Object.entries(typeof r.repoSetup === 'object' && r.repoSetup ? r.repoSetup : {}).filter(([, v]) => typeof v === 'string' && v.trim() && v.length <= 1000)
     ) as Record<string, string>,
+    repoCheck: Object.fromEntries(
+      Object.entries(typeof r.repoCheck === 'object' && r.repoCheck ? r.repoCheck : {}).filter(([, v]) => typeof v === 'string' && v.trim() && v.length <= 1000)
+    ) as Record<string, string>,
+    maxParallel: typeof r.maxParallel === 'number' && Number.isInteger(r.maxParallel) && r.maxParallel >= 1 && r.maxParallel <= 20 ? r.maxParallel : d.maxParallel,
+    queueTokenBudget: typeof r.queueTokenBudget === 'number' && r.queueTokenBudget >= 0 && r.queueTokenBudget <= 1e10 ? Math.round(r.queueTokenBudget) : d.queueTokenBudget,
     remoteControlDefault: bool(r.remoteControlDefault, d.remoteControlDefault),
     theme: pick(r.theme, ['system', 'light', 'dark'] as const, d.theme),
     look: pick(r.look, ['glass', 'graphite', 'slate', 'sage', 'sand'] as const, d.look),

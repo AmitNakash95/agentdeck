@@ -879,3 +879,23 @@ button.news-item:active:not(:disabled) { transform: none; box-shadow: none; }
 .empty:has(.setup-check) { overflow: auto; max-height: 100%; }
 .crash { margin: auto; max-width: 560px; padding: 24px; }
 .crash pre { overflow: auto; max-height: 30vh; white-space: pre-wrap; }
+
+/* Parallel work: notices above the terminal, and the task queue. */
+.work-notice { padding: 4px 14px; font-size: 12px; border-bottom: 1px solid var(--line); color: var(--muted); }
+.work-notice.warn-notice { color: var(--amber); }
+.work-notice.ok-notice { color: var(--t-green); }
+.queue { margin-bottom: 16px; padding: 14px 16px; }
+.queue-head { display: flex; align-items: center; gap: 8px; }
+.queue-head h2 { flex: 1; margin: 0; font-size: 14px; }
+.queue ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.queue li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.queue li pre, .queue li p { flex-basis: 100%; margin: 0; white-space: pre-wrap; font-size: 11.5px; color: var(--muted); }
+.queue-title { flex: 1; min-width: 0; text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queue-status { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); width: 66px; flex: none; }
+.queue-status.proposed { color: var(--amber); } .queue-status.done { color: var(--t-green); } .queue-status.failed { color: var(--t-red); }
+.queue-add { display: grid; gap: 8px; margin-top: 10px; }
+.queue-add input[type='number'] { width: 110px; margin-inline-start: 6px; }
+
+/* The lesson review queue lives in Tools; the Overview only says that lessons wait. */
+.review-banner { margin-bottom: 16px; }
+.modal.review.inline { animation: none; box-shadow: none; width: 100%; max-width: 760px; height: min(620px, calc(100vh - 220px)); margin-top: 14px; }
