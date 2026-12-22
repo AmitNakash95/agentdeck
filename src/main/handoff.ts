@@ -26,6 +26,15 @@ export const WRAP_UP =
 export const EXIT_COMMAND: Record<AgentId, string> = { claude: '/exit', ollama: '/exit', codex: '/quit', gemini: '/quit', shell: 'exit' }
 
 /** A permission or choice prompt on screen: typed text would answer it, so it is dismissed (Esc) first. */
+/**
+ * Output that only moves the cursor and paints decoration (Claude Code's falling snow redraws an idle screen many
+ * times a second) is not the agent working: it must not keep a finished session "working", or bury a question.
+ */
+export function onlyDecoration(data: string): boolean {
+  const text = data.replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]|\x1b./g, '')
+  return !/[^\s\u2800-\u28ff·•∙*+.✢✳✶✻✽❄❅❆]/.test(text)
+}
+
 export function awaitingChoice(screen: string): boolean {
   const tail = screen.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').slice(-1500)
   return /Do you want to|\[y\/n\]|\(y\/N\)|❯\s*\d\.\s|Allow (once|always)|Approve\?/i.test(tail)

@@ -8,7 +8,7 @@ import { approvedOnly, tally } from '../shared/review'
 import { SESSION_FILE, findPr, nextStep, prNumber, sessionContext, upstreamOf } from './branch'
 import * as g from './git'
 import { handoffPrompt, sessionRecap } from './metrics'
-import { HANDOFF_PHASE, quietReason, stopAgent, type HandoffPhase } from './handoff'
+import { HANDOFF_PHASE, onlyDecoration, quietReason, stopAgent, type HandoffPhase } from './handoff'
 import { readSubagents } from './subagents'
 import { claudeFiles } from './tools/reader'
 import { INSTALL_HINT, resolveAgent } from './agents'
@@ -28,6 +28,8 @@ interface Live {
   proc: pty.IPty
   backlog: string
   lastOutput: number
+  /** Recent output without decoration-only redraws: what a question is looked for in. */
+  said: string
   cols: number
   rows: number
 }
@@ -570,19 +572,21 @@ export class SessionManager extends EventEmitter {
         PATH: `${join(session.worktree, '.agentdeck', 'bin')}${delimiter}${process.env.PATH ?? ''}`
       } as Record<string, string>
     })
-    const live: Live = { proc, backlog: '', lastOutput: Date.now(), cols: 120, rows: 32 }
+    const live: Live = { proc, backlog: '', said: '', lastOutput: Date.now(), cols: 120, rows: 32 }
     this.live.set(session.id, live)
     session.status = 'running'
     delete session.exitCode
 
     proc.onData((data) => {
       live.backlog = (live.backlog + data).slice(-BACKLOG_LIMIT)
+      this.emit('data', session.id, data)
+      if ((session.agent === 'claude' || session.agent === 'ollama') && onlyDecoration(data)) return
+      live.said = (live.said + data).slice(-20_000)
       live.lastOutput = Date.now()
       if (session.status !== 'running') {
         session.status = 'running'
         this.changed()
       }
-      this.emit('data', session.id, data)
     })
     proc.onExit(({ exitCode }) => {
       if (this.live.get(session.id)?.proc !== proc) return
@@ -604,7 +608,7 @@ export class SessionManager extends EventEmitter {
       const live = this.live.get(s.id)
       if (live && s.status === 'running' && now - live.lastOutput > QUIET_MS) {
         s.status = 'waiting'
-        s.attention = quietReason(live.backlog.slice(-20_000), s.agent === 'shell' ? undefined : (sessionRecap(s)?.lastReport ?? undefined))
+        s.attention = quietReason(live.said, s.agent === 'shell' ? undefined : (sessionRecap(s)?.lastReport ?? undefined))
         this.emit('attention', s, 'waiting')
         this.changed()
       }
