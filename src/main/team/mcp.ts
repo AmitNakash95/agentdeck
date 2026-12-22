@@ -25,23 +25,22 @@ export const TOOLS = [
   {
     name: 'team_lessons',
     title: 'Lessons for a project',
-    description: "The team's approved lessons for a project: gotchas, setup steps, conventions. Read them before starting work.",
-    inputSchema: obj({ repo: { type: 'string', description: 'The project: its git remote URL or host/owner/name, e.g. github.com/acme/shop.' } }, ['repo']),
+    description: "The team's approved lessons for this project: gotchas, setup steps, conventions. Read them before starting work.",
+    inputSchema: obj({}),
     annotations: { readOnlyHint: true, openWorldHint: false }
   },
   {
     name: 'save_lesson',
     title: 'Save a lesson',
     description:
-      'Suggest one short, durable lesson about a project for the team. For things that cost time to discover, not progress notes. A person reviews it first (Overview → Review): it reaches future sessions only once approved, so do not rely on it in this session. At most ' +
+      'Suggest one short, durable lesson about this project for the team. For things that cost time to discover, not progress notes. A person reviews it first (Overview → Review): it reaches future sessions only once approved, so do not rely on it in this session. At most ' +
       `${SUGGESTION_LIMITS.perSession} per session and ${SUGGESTION_LIMITS.perDay} a day.`,
     inputSchema: obj(
       {
-        repo: { type: 'string', description: 'The project: its git remote URL or host/owner/name, e.g. github.com/acme/shop.' },
         text: { type: 'string', maxLength: 4000, description: 'The lesson, one or two sentences.' },
         task: { type: 'string', maxLength: 500, description: 'What you were working on, for context.' }
       },
-      ['repo', 'text']
+      ['text']
     ),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   }
@@ -58,10 +57,10 @@ const text = (t: string, isError = false) => ({ content: [{ type: 'text', text: 
 
 /** The tool's answer for one call (never throws: a failure is a result the agent can read). */
 export async function callTool(team: Team, ctx: Context, name: string, a: Record<string, unknown>): Promise<ReturnType<typeof text>> {
+  // The project is the session's own, never the agent's to name: another spelling would file a lesson where Review never looks.
+  const { repo } = ctx
   try {
     if (name === 'team_lessons') {
-      const repo = String(a.repo ?? '').trim()
-      if (!repo) return text('"repo" is required.', true)
       const lessons = approvedOnly(await team.learnings(repo))
       if (!lessons.length) return text(`No lessons saved for ${repo} yet. If you work something out, save it with save_lesson.`)
       return text(
@@ -70,9 +69,7 @@ export async function callTool(team: Team, ctx: Context, name: string, a: Record
       )
     }
     if (name === 'save_lesson') {
-      const repo = String(a.repo ?? '').trim()
       const body = String(a.text ?? '').trim()
-      if (!repo) return text('"repo" is required.', true)
       if (!body) return text('"text" is required.', true)
       const task = a.task === undefined ? '' : String(a.task).trim()
       const r = await team.suggestLesson({ repo, text: body.slice(0, 4000), agent: ctx.agent, session: task || ctx.session })

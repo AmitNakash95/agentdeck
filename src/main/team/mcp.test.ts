@@ -50,7 +50,7 @@ describe('MCP server', () => {
 describe('save_lesson', () => {
   it('creates a suggestion that approvedOnly excludes, and team_lessons does not show it yet', async () => {
     const team = new Team(home)
-    const saved = await call(team, 'save_lesson', { repo: REPO, text: 'Run `make db` before the tests.', task: 'fixing checkout' })
+    const saved = await call(team, 'save_lesson', { text: 'Run `make db` before the tests.', task: 'fixing checkout' })
     expect(saved).toMatchObject({ error: false })
     expect(saved.text).toContain('Saved as a suggestion')
     expect(saved.text).toContain('Overview → Review')
@@ -58,23 +58,23 @@ describe('save_lesson', () => {
     expect(all).toHaveLength(1)
     expect(all[0].status).toBe('suggested')
     expect(approvedOnly(all)).toEqual([])
-    expect((await call(team, 'team_lessons', { repo: REPO })).text).toContain('No lessons saved')
+    expect((await call(team, 'team_lessons', {})).text).toContain('No lessons saved')
   })
 
   it('a duplicate suggestion is not saved twice', async () => {
     const team = new Team(home)
-    await call(team, 'save_lesson', { repo: REPO, text: 'Seed the database first.' })
-    const again = await call(team, 'save_lesson', { repo: REPO, text: 'Seed the database first.' })
+    await call(team, 'save_lesson', { text: 'Seed the database first.' })
+    const again = await call(team, 'save_lesson', { text: 'Seed the database first.' })
     expect(again.text).toContain('already saved or waiting for review')
     expect(await team.learnings(REPO)).toHaveLength(1)
   })
 
   it('a rejected lesson is not accepted again', async () => {
     const team = new Team(home)
-    await call(team, 'save_lesson', { repo: REPO, text: 'Restart the queue after deploy.' })
+    await call(team, 'save_lesson', { text: 'Restart the queue after deploy.' })
     const [lesson] = await team.learnings(REPO)
     await team.decide(REPO, lesson.id, 'reject')
-    const again = await call(team, 'save_lesson', { repo: REPO, text: 'Restart the queue after deploy.' })
+    const again = await call(team, 'save_lesson', { text: 'Restart the queue after deploy.' })
     expect(again.text).toContain('already rejected this lesson')
     expect(await team.learnings(REPO)).toHaveLength(1)
   })
@@ -82,21 +82,21 @@ describe('save_lesson', () => {
   it('stops at the per-session limit without writing a second entry', async () => {
     const team = new Team(home)
     for (let i = 0; i < 5; i++) {
-      const r = await call(team, 'save_lesson', { repo: REPO, text: `Distinct lesson number ${i}.` })
+      const r = await call(team, 'save_lesson', { text: `Distinct lesson number ${i}.` })
       expect(r.error).toBe(false)
     }
-    const sixth = await call(team, 'save_lesson', { repo: REPO, text: 'One lesson too many.' })
+    const sixth = await call(team, 'save_lesson', { text: 'One lesson too many.' })
     expect(sixth.text).toContain('reached the limit of suggestions')
     expect(await team.learnings(REPO)).toHaveLength(5)
   })
 
   it('team_lessons only ever returns approved lessons', async () => {
     const team = new Team(home)
-    await call(team, 'save_lesson', { repo: REPO, text: 'Clear the cache after deploy.' })
+    await call(team, 'save_lesson', { text: 'Clear the cache after deploy.' })
     const [lesson] = await team.learnings(REPO)
-    expect((await call(team, 'team_lessons', { repo: REPO })).text).toContain('No lessons saved')
+    expect((await call(team, 'team_lessons', {})).text).toContain('No lessons saved')
     await team.decide(REPO, lesson.id, 'approve')
-    const after = await call(team, 'team_lessons', { repo: REPO })
+    const after = await call(team, 'team_lessons', {})
     expect(after.text).toContain('Clear the cache after deploy.')
     expect(after.error).toBe(false)
   })
@@ -104,21 +104,21 @@ describe('save_lesson', () => {
   it('missing or malformed arguments come back as isError, never a thrown exception', async () => {
     const team = new Team(home)
     expect(await call(team, 'save_lesson', { text: 'no repo' })).toMatchObject({ error: true })
-    expect(await call(team, 'save_lesson', { repo: REPO })).toMatchObject({ error: true })
-    expect(await call(team, 'save_lesson', { repo: '', text: '' })).toMatchObject({ error: true })
+    expect(await call(team, 'save_lesson', {})).toMatchObject({ error: true })
+    expect(await call(team, 'save_lesson', { text: '  ' })).toMatchObject({ error: true })
     expect(await call(team, 'team_lessons', {})).toMatchObject({ error: true })
     expect(await callTool(team, ctx, 'unknown_tool', {})).toMatchObject({ isError: true })
   })
 
   it('caps the saved text at 4000 characters', async () => {
     const team = new Team(home)
-    await call(team, 'save_lesson', { repo: REPO, text: 'x'.repeat(5000) })
+    await call(team, 'save_lesson', { text: 'x'.repeat(5000) })
     const [lesson] = await team.learnings(REPO)
     expect(lesson.text).toHaveLength(4000)
   })
 
   it('an unexpected error becomes a text reply, not a thrown exception', async () => {
     const broken = { learnings: () => { throw new Error('boom') } } as unknown as Team
-    expect(await callTool(broken, ctx, 'team_lessons', { repo: REPO })).toMatchObject({ isError: true })
+    expect(await callTool(broken, ctx, 'team_lessons', {})).toMatchObject({ isError: true })
   })
 })
