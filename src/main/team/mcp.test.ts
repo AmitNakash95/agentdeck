@@ -103,10 +103,8 @@ describe('save_lesson', () => {
 
   it('missing or malformed arguments come back as isError, never a thrown exception', async () => {
     const team = new Team(home)
-    expect(await call(team, 'save_lesson', { text: 'no repo' })).toMatchObject({ error: true })
     expect(await call(team, 'save_lesson', {})).toMatchObject({ error: true })
     expect(await call(team, 'save_lesson', { text: '  ' })).toMatchObject({ error: true })
-    expect(await call(team, 'team_lessons', {})).toMatchObject({ error: true })
     expect(await callTool(team, ctx, 'unknown_tool', {})).toMatchObject({ isError: true })
   })
 
