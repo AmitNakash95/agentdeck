@@ -880,10 +880,7 @@ button.news-item:active:not(:disabled) { transform: none; box-shadow: none; }
 .crash { margin: auto; max-width: 560px; padding: 24px; }
 .crash pre { overflow: auto; max-height: 30vh; white-space: pre-wrap; }
 
-/* Parallel work: notices above the terminal, and the task queue. */
-.work-notice { padding: 4px 14px; font-size: 12px; border-bottom: 1px solid var(--line); color: var(--muted); }
-.work-notice.warn-notice { color: var(--amber); }
-.work-notice.ok-notice { color: var(--t-green); }
+/* Parallel work: the task queue. */
 .queue { margin-bottom: 16px; padding: 14px 16px; }
 .queue-head { display: flex; align-items: center; gap: 8px; }
 .queue-head h2 { flex: 1; margin: 0; font-size: 14px; }
@@ -901,3 +898,23 @@ button.news-item:active:not(:disabled) { transform: none; box-shadow: none; }
 .modal.review.inline { animation: none; box-shadow: none; width: 100%; max-width: 760px; height: min(620px, calc(100vh - 220px)); margin-top: 14px; }
 .setting button, .diagnostics button { white-space: nowrap; flex: none; }
 .queue button.queue-title { background: none; border-color: transparent; box-shadow: none; padding: 2px 0; text-decoration: underline; text-underline-offset: 3px; }
+/* A session's warnings: one icon, details on demand. */
+.warnings { position: relative; flex: none; }
+.warnings-button { display: flex; align-items: center; gap: 4px; padding: 4px 9px; color: var(--muted); }
+.warnings-button.has { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 45%, transparent); }
+.warnings-button span { font-size: 12px; font-weight: 700; }
+.warnings-pop {
+  position: absolute; top: calc(100% + 8px); right: 0; width: 340px; max-height: min(420px, 60vh); overflow: auto; z-index: 8;
+  background: var(--bg); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: var(--panel-shadow); padding: 4px 14px; -webkit-app-region: no-drag;
+}
+.warnings-pop section { padding: 10px 0; }
+.warnings-pop section + section { border-top: 1px solid var(--line); }
+.warnings-pop h3 { margin: 0 0 4px; font-size: 13px; }
+.warnings-pop h3.bad { color: var(--amber); } .warnings-pop h3.ok { color: var(--t-green); }
+.warnings-pop p { margin: 4px 0 8px; font-size: 12px; color: var(--muted); line-height: 1.45; }
+.warnings-pop ul { margin: 4px 0; padding-inline-start: 16px; font-size: 11.5px; overflow-wrap: anywhere; }
+.warn-mark { color: var(--amber); display: inline-flex; }
+.popout { height: 100%; padding: 10px; display: flex; }
+.popout > .main { flex: 1; }
+html[data-platform='darwin'] .popout { padding-top: 10px; }
+.warnings-pop.rightward { right: auto; left: 0; }

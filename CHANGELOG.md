@@ -11,12 +11,12 @@ First public release.
 - Start from a branch, a pull request or a Linear ticket; follow each pull request's checks and reviews; hand a long conversation off to a fresh one.
 - Remote control for Claude Code sessions, per session or for every new one.
 - Changes tab with a diff per file and commits of just the files you choose.
-- Overview as a side panel or full window; search; split view.
+- Overview as a side panel, full window or its own window for a second screen; search; split view.
 
 **Parallel work**
 - A task queue with a limit on how many run at once and an optional token limit; agents can propose subtasks that run when you approve them.
 - A per-repository "done means" check whose failures go back to the agent.
-- Warnings when two sessions change the same file, ports and names of its own for each session, and agent tools to see other work and recall earlier findings.
+- A warning icon, with details, when two sessions change the same file or a check fails; ports and names of its own for each session, and agent tools to see other work and recall earlier findings.
 
 **Team memory**
 - Lessons saved once reach every later session. What an agent suggests waits in Tools → Lesson review for a person's approval, with a decision history.

@@ -922,7 +922,7 @@ export const boost = 2
     </article>
     <article class="tile">
       <h3>Review in one tab</h3>
-      <p>Commits, edits and new files since the branch began. Commit in one click.</p>
+      <p>A diff per file since the branch began. Commit everything, or only the files you tick.</p>
       <div class="viz diff"><span class="c-grn">+ dedupeOnEventId(evt)</span><br><span class="c-red">− hash(payload)</span></div>
     </article>
     <article class="tile">
@@ -952,6 +952,50 @@ export const boost = 2
       <h3>Teams with admins</h3>
       <p>Make members admins, approve what the team shares, lock a repository to its teams, and follow the team's activity in the Overview.</p>
       <div class="viz roles"><span><span class="av" style="--c:var(--blue)">BD</span>creator</span><span><span class="av" style="--c:#e08bd0">DL</span>admin</span><span><span class="av" style="--c:#c9b458">SO</span>member</span><span class="lock">billing-api · Acme only</span></div>
+    </article>
+    <article class="tile">
+      <h3>A task queue</h3>
+      <p>Line up one task per line. A few run at a time, each on its own branch, with an optional token limit.</p>
+      <div class="viz chips"><span>running 3</span><span>queued 12</span></div>
+    </article>
+    <article class="tile">
+      <h3>Agents split the job</h3>
+      <p>An agent proposes subtasks. Nothing runs until you approve, and their reports come back to it.</p>
+      <div class="viz chips"><span>propose_tasks</span><span>you approve</span></div>
+    </article>
+    <article class="tile">
+      <h3>Done means done</h3>
+      <p>Set a check such as your tests. It runs when an agent finishes, and failures go straight back to it.</p>
+      <div class="viz chips"><span>npm test</span><span>3 tries</span></div>
+    </article>
+    <article class="tile">
+      <h3>No silent collisions</h3>
+      <p>Warnings when two sessions change the same file, and ports and database names of their own for each.</p>
+      <div class="viz chips"><span>AGENTDECK_PORT</span></div>
+    </article>
+    <article class="tile">
+      <h3>Nothing investigated twice</h3>
+      <p>Agents can see who else is working on the repository and recall what earlier sessions concluded.</p>
+      <div class="viz chips"><span>parallel_work</span><span>recall</span></div>
+    </article>
+    <article class="tile">
+      <h3>Away from your desk</h3>
+      <p>Turn on remote control for a Claude Code session, or every new one, and steer it from claude.ai or your phone.</p>
+      <div class="viz chips"><span>/remote-control</span></div>
+    </article>
+    <article class="tile">
+      <h3>Ready to run</h3>
+      <p>New worktrees get your ignored files, such as .env, and your setup command runs first. A first-run check shows what is missing.</p>
+      <div class="viz chips"><span>.worktreeinclude</span><span>npm install</span></div>
+    </article>
+    <article class="tile">
+      <h3>Overview on a second screen</h3>
+      <p>Keep it beside your sessions, or pop it out into its own window and fill another display.</p>
+      <div class="viz chips"><span>⌘0</span></div>
+    </article>
+    <article class="tile">
+      <h3>Crash-safe</h3>
+      <p>A window error offers Reload while your agents keep running, and errors are logged with secrets blanked.</p>
     </article>
     <article class="tile">
       <h3>Local models</h3>

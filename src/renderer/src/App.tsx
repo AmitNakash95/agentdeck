@@ -2,7 +2,7 @@ import { ReviewBadge, useReviewCount } from './Review'
 import { NextStep, PrChip } from './Branch'
 import { NewLessons } from './NewLessons'
 import { Changes } from './Changes'
-import { WorkNotices } from './WorkNotices'
+import { warningCount, WorkNotices } from './WorkNotices'
 import { SetupCheck } from './Setup'
 import { SubAgents } from './SubAgents'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -113,6 +113,7 @@ export function App() {
         else if (c.type === 'overview') setPanel(true)
         else if (c.type === 'toggle-overview') toggleOverview()
         else if (c.type === 'tools') setView('tools')
+        else if (c.type === 'review') openTools('review')
         else if (c.type === 'sessions') setView('sessions')
         else if (c.type === 'settings') setShowSettings(true)
       }),
@@ -154,6 +155,11 @@ export function App() {
     else setActiveId(id)
     setView('sessions')
   }
+  const [popped, setPopped] = useState(false)
+  useEffect(() => {
+    void window.api.overviewWindowOpen().then(setPopped)
+    return window.api.onOverviewWindow(setPopped)
+  }, [])
   const [toolsTab, setToolsTab] = useState<ToolsTab>('ideas')
   const openTools = (tab: ToolsTab) => {
     setToolsTab(tab)
@@ -216,7 +222,7 @@ export function App() {
   const split = splitId && splitId !== active?.id ? (sessions.find((s) => s.id === splitId) ?? null) : null
 
   return (
-    <div className={`app ${panel && view !== 'overview' ? 'with-panel' : ''}`}>
+    <div className={`app ${panel && !popped && view !== 'overview' ? 'with-panel' : ''}`}>
       <aside className="sidebar">
         <div className="brand">
           <img className="for-dark" src={mark} alt="" />
@@ -232,7 +238,7 @@ export function App() {
             <Icon name="terminal" size={14} />
             Sessions
           </button>
-          <button aria-pressed={panel || view === 'overview'} className={panel || view === 'overview' ? 'on' : ''} onClick={toggleOverview} title={`Show or hide the Overview (${MOD}0)`}>
+          <button aria-pressed={panel || view === 'overview'} className={panel || view === 'overview' ? 'on' : ''} onClick={popped ? () => window.api.popOutOverview() : toggleOverview} title={`Show or hide the Overview (${MOD}0)`}>
             <Icon name="overview" size={14} />
             Overview
             <ReviewBadge count={suggested} />
@@ -310,6 +316,7 @@ export function App() {
                                 >
                                   <span className={`dot ${sessionState(s)}`} title={STATE_LABEL[sessionState(s)]} />
                                   <span className="session-title">{s.title}</span>
+                                  {warningCount(s) > 0 && <span className="warn-mark" title="Has warnings: open the session for details"><Icon name="alert" size={12} /></span>}
                                   {!!s.subagents?.running && (
                                     <span className="sub-count" title={`${s.subagents.running} sub-agent${s.subagents.running === 1 ? '' : 's'} working`}>
                                       <Icon name="users" size={11} />
@@ -410,9 +417,12 @@ export function App() {
           </div>
         )}
       </main>
-      {panel && view !== 'overview' && (
+      {panel && !popped && view !== 'overview' && (
         <aside className="overview-panel" aria-label="Overview">
           <div className="panel-bar">
+            <button className="icon-button" title="Open in its own window (for a second screen)" aria-label="Pop the Overview out" onClick={() => window.api.popOutOverview()}>
+              <Icon name="popout" size={14} />
+            </button>
             <button className="icon-button" title="Expand to the whole window" aria-label="Expand the Overview" onClick={() => setView('overview')}>
               <Icon name="expand" size={14} />
             </button>
@@ -574,6 +584,7 @@ function SessionView({
             </span>
           </div>
         </div>
+        <WorkNotices session={session} />
         <div className="tabs" role="tablist" aria-label="View">
           <Act icon="terminal" label="Terminal" role="tab" on={tab === 'terminal'} onClick={() => setTab('terminal')} />
           <Act icon="changes" label="Changes" role="tab" on={tab === 'changes'} onClick={() => setTab('changes')} />
@@ -608,7 +619,6 @@ function SessionView({
       </header>
       <NextStep session={session} onError={setError} />
       <NewLessons session={session} onError={setError} />
-      <WorkNotices session={session} />
       <SubAgents session={session} />
       <SessionStats session={session} onError={setError} />
       {error && <div className="error" onClick={() => setError('')}>{error}</div>}
@@ -923,7 +933,7 @@ function NewSession({
  * Puts the settings on <html> for the CSS (theme, reduced motion, contrast, focus rings) and on the terminals. "System"
  * theme follows the OS live: the main process sets nativeTheme, which drives prefers-color-scheme here.
  */
-function useAppearance(settings: Settings | null): void {
+export function useAppearance(settings: Settings | null): void {
   useEffect(() => {
     if (!settings) return
     const root = document.documentElement

@@ -31,6 +31,14 @@ const api: Api = {
   teamPresence: () => ipcRenderer.invoke('team:presence'),
   learnings: (id) => ipcRenderer.invoke('sessions:learnings', id),
   sendNews: (id) => ipcRenderer.invoke('sessions:sendNews', id),
+  showInMain: (command) => ipcRenderer.send('main:show', command),
+  popOutOverview: () => ipcRenderer.send('overview:popout'),
+  overviewWindowOpen: () => ipcRenderer.invoke('overview:open'),
+  onOverviewWindow: (cb) => {
+    const l = (_e: unknown, open: boolean) => cb(open)
+    ipcRenderer.on('overview:window', l)
+    return () => void ipcRenderer.removeListener('overview:window', l)
+  },
   queue: () => ipcRenderer.invoke('queue:get'),
   queueAdd: (tasks) => ipcRenderer.invoke('queue:add', tasks),
   queueApprove: (id) => ipcRenderer.invoke('queue:approve', id),

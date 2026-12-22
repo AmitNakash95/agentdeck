@@ -125,7 +125,53 @@ function showWindow(): void {
   win!.focus()
 }
 
+/** The Overview in its own window: a normal window, so it can go to a second screen and fill it. */
+let overviewWin: BrowserWindow | null = null
+function popOutOverview(): void {
+  if (overviewWin) return void (overviewWin.show(), overviewWin.focus())
+  const stateFile = join(HOME, 'overview-window.json')
+  const saved = loadWindowState(stateFile, screen.getAllDisplays().map((d) => d.workArea))
+  const w = new BrowserWindow({
+    width: 1100,
+    height: 800,
+    ...saved.bounds,
+    minWidth: 420,
+    minHeight: 420,
+    title: 'AgentDeck Overview',
+    ...(process.platform === 'darwin' ? {} : { icon: iconPath(), autoHideMenuBar: true }),
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#07090f' : '#eef1f8',
+    webPreferences: { preload: join(__dirname, '../preload/index.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true }
+  })
+  overviewWin = w
+  if (saved.maximized) w.maximize()
+  if (process.env.ELECTRON_RENDERER_URL) void w.loadURL(`${process.env.ELECTRON_RENDERER_URL}?window=overview`)
+  else void w.loadFile(join(__dirname, '../renderer/index.html'), { query: { window: 'overview' } })
+  w.webContents.on('did-finish-load', () => w.webContents.setZoomFactor(ZOOM[settings.textSize]))
+  w.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https:\/\//.test(url)) void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  w.webContents.on('will-navigate', (e, url) => url !== w.webContents.getURL() && e.preventDefault())
+  w.on('close', () => saveWindowState(stateFile, { bounds: w.getNormalBounds(), maximized: w.isMaximized() }))
+  w.on('closed', () => {
+    overviewWin = null
+    win?.webContents.send('overview:window', false)
+  })
+  win?.webContents.send('overview:window', true)
+}
+ipcMain.on('overview:popout', () => popOutOverview())
+ipcMain.handle('overview:open', () => !!overviewWin)
+ipcMain.on('main:show', (_e, c: AppCommand) => {
+  if (['open-session', 'tools', 'review'].includes(c?.type)) command(c)
+})
+
 function command(c: AppCommand): void {
+  // While it is popped out, ⌘0 and notifications go to that window; ⌘0 on it puts it away.
+  if (overviewWin && (c.type === 'overview' || c.type === 'toggle-overview')) {
+    if (c.type === 'toggle-overview' && overviewWin.isFocused()) overviewWin.close()
+    else popOutOverview()
+    return
+  }
   showWindow()
   if (loaded) win!.webContents.send('command', c)
   else pending.push(c)
@@ -182,7 +228,10 @@ function createWindow(visible = !startHidden()): void {
   })
   if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(process.env.ELECTRON_RENDERER_URL)
   else void win.loadFile(join(__dirname, '../renderer/index.html'))
-  win.on('closed', () => (win = null))
+  win.on('closed', () => {
+    win = null
+    overviewWin?.close()
+  })
   if (saved.maximized && visible) win.maximize()
   const window_ = win
   win.on('close', () => saveWindowState(stateFile, { bounds: window_.getNormalBounds(), maximized: window_.isMaximized() }))
@@ -234,7 +283,11 @@ function createWindow(visible = !startHidden()): void {
   }
 }
 
-const send = (channel: string, ...args: unknown[]) => win?.webContents.send(channel, ...args)
+const send = (channel: string, ...args: unknown[]) => {
+  win?.webContents.send(channel, ...args)
+  // Terminals are drawn in the main window only.
+  if (channel === 'sessions' || channel === 'settings') overviewWin?.webContents.send(channel, ...args)
+}
 sessions.on('data', (id: string, data: string) => send('session:data', id, data))
 sessions.on('sessions', (list) => {
   send('sessions', list)
