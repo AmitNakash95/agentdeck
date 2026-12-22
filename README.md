@@ -58,7 +58,7 @@ AgentDeck deals each agent its own hand:
 | 👥 **Teams** | "Is anyone on the checkout bug?" | Teammates' live sessions show up next to yours, grouped by team and project. Be in as many teams as you like |
 | 🌐 **Remote agents** | Cloud and CI agents are invisible and start from zero | Over MCP they register sessions that show up in everyone's sidebar, read and save lessons, and see who is on what |
 | 📊 **Overview** | Status meetings and Slack pings | One screen: what waits for you and since when, what changed and needs review, who is on which project, what the team just learned |
-| ✅ **Review** | `git diff` gymnastics | A Changes tab shows everything since the branch began; commit in one click |
+| ✅ **Review** | `git diff` gymnastics | A Changes tab shows everything since the branch began, per file; commit all of it or the files you tick |
 | 🔀 **Pull requests** | Check GitHub for CI and reviews | Each session knows its branch and PR: checks, review, conflicts, merged. One click asks the agent to fix what failed |
 | 🔒 **Privacy** | n/a | No account, no telemetry; code stays in git. Team data is only titles, statuses and lessons |
 
@@ -68,7 +68,7 @@ Spec frameworks such as [Agent OS](https://github.com/buildermethods/agent-os) t
 
 ### The Overview
 
-Press **⌘0** (Ctrl+0) to show or hide the whole picture beside your sessions (the expand button gives it the whole window): who is waiting on you and since when, what each session changed and how big it is, who (people and agents) is on which project right now, and what the team just learned. Click anything to jump to it.
+Press **⌘0** (Ctrl+0) to show or hide the whole picture beside your sessions (its other buttons give it the whole window, or a window of its own for a second screen): who is waiting on you and since when, what each session changed and how big it is, who (people and agents) is on which project right now, and what the team just learned. Click anything to jump to it.
 
 <p align="center">
   <picture>
@@ -193,7 +193,7 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 - **Start from a Linear ticket**: connect Linear in Settings, and New session lists your open tickets (or search, or type `ENG-123`). The agent starts with the ticket as its first message, the ticket shows in the session header, and AgentDeck can move it to In Progress.
 
 **Parallel work**
-- **Task queue** (Overview): one task per line; a few run at a time (you choose how many), each in its own worktree, with an optional token limit after which no more start. A queued agent that asks for permission waits for you like any other.
+- **Task queue** (under the session list, and in the Overview): one task per line; a few run at a time (you choose how many), each in its own worktree, with an optional token limit after which no more start. A queued agent that asks for permission waits for you like any other.
 - **Splitting a job**: an agent can propose subtasks (`propose_tasks`). Nothing runs until you approve; each branches from the proposer's branch, and when they finish their reports are written to `.agentdeck-subtasks.md` and the proposer is told.
 - **Done means**: give a repository a check command (New session → More options). When an agent finishes a turn that changed something, it runs; a failure goes back to the agent with the output in `.agentdeck-check.log`, three times at most. Like the setup command it is stored on your computer and never read from the repository.
 - **Overlap warnings**: when two sessions on a repository change the same file, both get a warning icon that opens the details, and each agent is told in `.agentdeck-session.md`.
@@ -247,7 +247,7 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 - **Import** asks about each lesson or tool that changed since the backup: keep current, use the backup's, or keep both. Tools from a backup are added only if you tick them, with their scripts shown, since a script runs on your computer. AgentDeck keeps a private snapshot before anything that would lose history.
 
 **Updates**
-- AgentDeck checks its GitHub releases every 6 hours and **tells you** when there is a new version. Nothing downloads or installs until you click **Update and restart**, unless you allow it in Settings: then it downloads in the background and installs when you restart. Every download is checked against its checksum, and it is never a downgrade. In place on Windows, the Linux AppImage and macOS builds signed with a Developer ID; elsewhere (today's macOS builds, a `.deb`) you are told about the new version and **Update** opens the download page. A pre-release build (`0.1.0-rc.N`) is offered newer pre-releases and then the full release; a full release is only ever offered full releases.
+- AgentDeck checks its GitHub releases every 6 hours and **tells you** when there is a new version. Nothing downloads or installs until you click **Update and restart**, unless you allow it in Settings: then it downloads in the background and installs when you restart. Every download is checked against its checksum, and it is never a downgrade. One click downloads the right file for your computer, installs it and reopens AgentDeck, asking first if an agent is working. Windows, the Linux AppImage and macOS install it themselves; a `.deb` opens in your system's installer; a copy running from the disk image, or from a folder it cannot write to, gets the download page. A pre-release build (`0.1.0-rc.N`) is offered newer pre-releases and then the full release; a full release is only ever offered full releases.
 
 **Comfort**
 - **Menu bar / tray icon** with the sessions that need you; closing the window keeps agents running. **Open at login**, quietly into the menu bar or tray.
@@ -266,7 +266,7 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 - **Team code runs only when you trust it.** A shared command needs the admin's approval, then your own Trust after reading it, pinned to its sha256; content that does not match its hash is refused, and the server rejects commands that download and run code.
 - **Initial context only with an admin's approval.** A shared preprompt steers every teammate's agent, so on a team server a member's change reaches nobody until the admin has read and approved it. Only a fixed sentence is put on the agent's command line, never the text itself; attached files are plain data, copied under checked names, never made executable or run.
 - **Skills only with an admin's approval.** On a team server, a member's skill reaches nobody until the admin has read and approved it; the server refuses file paths that leave the skill's folder.
-- **Signed, attested releases.** Release builds are signed when certificates are set, and every file has a Sigstore build-provenance attestation and a checksum ([how to verify](docs/RELEASING.md#verifying-a-download)).
+- **Attested releases.** Today's builds are not signed with a developer certificate (they are when one is set). Every file has a Sigstore build-provenance attestation and a checksum ([how to verify](docs/RELEASING.md#verifying-a-download)). An unsigned build updates itself after checking the checksum listed in the release, so it trusts whoever can publish a release here.
 - **Lessons are notes, not orders, and agents' lessons wait for a person.** Agents get every approved lesson quoted, with a header saying they never outrank you. A lesson an agent writes is only a suggestion until a person approves it, so one agent cannot teach the next one something you never saw.
 - **Hardened app.** A sandboxed renderer with a strict CSP; Electron fuses set (no running as Node, ASAR integrity); `~/.agentdeck` and backups readable only by you.
 - **Small attack surface.** The team server image is Alpine with Node and the app only (no npm), scanned for vulnerabilities on every change.
@@ -304,7 +304,8 @@ npm run dist           # unsigned, unpacked app for this OS in dist/
 | Branch and pull request state, next step | `src/main/branch.ts`, `src/renderer/src/Branch.tsx` |
 | Session states, spawned agents, team activity | `src/shared/types.ts` (`sessionState`), `src/main/subagents.ts`, `src/main/activity.ts` |
 | Agents, models, Ollama | `src/main/commands.ts`, `src/main/agents.ts` |
-| Updates (announce, install on your click) | `src/main/updates.ts` |
+| Updates (announce, install on your click) | `src/main/updates.ts`, `src/main/self-update.ts` |
+| Parallel work: task queue, proposed subtasks, done check, overlaps, ports, recall | `src/main/orchestrator.ts`, `src/main/parallel.ts`, `src/main/ports.ts`, `src/renderer/src/Queue.tsx` |
 | Team skills; backups versioned in git | `src/main/skills.ts`, `src/main/gitbackup.ts` |
 | Initial context (preprompt and files per team and project) | `src/shared/context.ts`, `src/main/initialcontext.ts`, `server/context.mjs`, `src/renderer/src/InitialContext.tsx` |
 | Website (landing page, published to GitHub Pages when `site/` changes on main) | `site/index.html`, `.github/workflows/pages.yml` |
