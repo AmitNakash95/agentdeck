@@ -56,7 +56,7 @@ Spec frameworks such as [Agent OS](https://github.com/buildermethods/agent-os) t
 
 ### The Overview
 
-Press **⌘0** (Ctrl+0) for the whole picture: who is waiting on you and since when, what each session changed and how big it is, who (people and agents) is on which project right now, and what the team just learned. Click anything to jump to it.
+Press **⌘0** (Ctrl+0) to show or hide the whole picture beside your sessions (the expand button gives it the whole window): who is waiting on you and since when, what each session changed and how big it is, who (people and agents) is on which project right now, and what the team just learned. Click anything to jump to it.
 
 <p align="center">
   <picture>
@@ -96,7 +96,7 @@ live sessions and lessons with a team.
 2. Clone the repo into a folder I pick (default ~/agentdeck), run `npm install`, then `npm run dev`.
    If `npm install` fails while building node-pty, the toolchain from step 1 is missing: fix that and retry.
 3. Tell me how to start: ⌘N / Ctrl+N, pick a repo and an agent (★ makes it the default; a model is optional), then
-   a task, or a branch or pull request (#12) to work on. ⌘0 / Ctrl+0 opens the Overview, ⌘K / Ctrl+K searches,
+   a task, or a branch or pull request (#12) to work on. ⌘0 / Ctrl+0 shows or hides the Overview, ⌘K / Ctrl+K searches,
    ⌘, / Ctrl+, opens Settings (updates, open at login, menu bar icon, appearance, accessibility, Linear).
 4. Ask if I want to work with a team:
    - Joining: I paste my adk1_… invite code into Team → Add a team → Join a team. Never print the code anywhere else.
@@ -173,6 +173,7 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 - **Search** (`⌘K` / `Ctrl+K`) across session names, branches and tickets, then what you asked, what agents answered and what terminals show.
 - **Split view**: two sessions side by side. **Right-click** any session for its actions: rename, stop, resume, hand off, open folder, pull request, archive and more.
 - A **Changes** tab shows commits, edits and new files since the branch began; commit in one click.
+- **Remote control** (Claude Code sessions): switch it on in the session header, the right-click menu or New session, and steer the session from claude.ai or the Claude app. **Settings → General** turns it on for every new session. Switched while the agent works, it applies when the turn ends; switching it off restarts the agent and resumes its conversation. It is Claude Code's own [Remote Control](https://code.claude.com/docs/en/remote-control): it needs a claude.ai sign-in (not an API key or a local model), Team and Enterprise owners have to allow it, and the session's conversation then goes through your claude.ai account.
 - **Resume** after a restart (`claude --continue`, `codex resume --last`); **Archive** removes the worktree and, if you want, the branch.
 - The task is optional, and you can **rename** a session any time: double-click its name (its branch keeps its own).
 - **Start from a Linear ticket**: connect Linear in Settings, and New session lists your open tickets (or search, or type `ENG-123`). The agent starts with the ticket as its first message, the ticket shows in the session header, and AgentDeck can move it to In Progress.
@@ -187,7 +188,7 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
   <p align="center"><img src="docs/review-light.png" alt="The Review dialog: suggestions from Claude Code, Codex and a remote agent waiting for approval, and a badge on the Overview tab" width="760"></p>
 - **Live lessons**: when a lesson for a repo is approved while an agent is working on it, that session shows a lightbulb count in the sidebar and a slim "N new lessons" bar above the terminal (checked every 30 seconds). Open the bar to read them, then **Send to agent**: a short note naming them is typed once the agent has finished its turn, never mid-work, into a permission prompt or onto something you have half typed. **Cancel** takes back a send that is still waiting, and **Dismiss** hides the lessons for that session. An agent that searches with `knowledge_search` is also told about lessons added since its session started. Nothing is sent without your click.
 - **Decision history per project**: an append-only log of who did what to each lesson (suggested by which agent and session, approved, edited with the text before and after, rejected, removed) and of project decisions an agent or you wrote as `type: decision` notes in the knowledge vault. It is stored with the lessons (this computer, the team server's database or Supabase), so everyone on the team reads the same history, it is part of every backup, and nothing can edit or delete an entry (the team server's database refuses it). See it in **Overview → Review → History**.
-- **Overview** (`⌘0` / `Ctrl+0`): what needs you, longest first; changes to review, sized in lines; who is on which project, with overlaps flagged; the **team activity** feed (who started and finished what, lessons, approved skills and tools, merged pull requests); the latest lessons, and a banner when suggested lessons wait for your review.
+- **Overview** (`⌘0` / `Ctrl+0`): a panel beside your sessions that you show or hide, or expand to the whole window. What needs you, longest first; changes to review, sized in lines; who is on which project, with overlaps flagged; the **team activity** feed (who started and finished what, lessons, approved skills and tools, merged pull requests); the latest lessons, and a banner when suggested lessons wait for your review.
 - **Admins**: whoever created the team is its creator and can make members admins (and take it back). Admins invite and remove members and approve shared tools, skills and context; only the creator manages admins.
 - **MCP endpoint** on every team server: remote agents do what a person in AgentDeck does.
 - **Your own hardware**: put the team server on a remote computer you reach over SSH. AgentDeck installs it there, keeps it closed to the network, and connects through an encrypted tunnel that reopens after sleep or a network change.
@@ -231,7 +232,7 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 - **Liquid-glass design** that follows your theme: light, dark or system, terminals and logo included. It falls back to solid surfaces with reduced transparency or increased contrast.
 - **Quiet styles**: prefer calm over glass? Pick Graphite, Slate, Sage or Sand in Settings → Appearance for solid colors with no blur or gradients, each in light and dark.
 - **Accessibility**: text size for the whole window (terminals too), reduced motion, increased contrast, always-visible focus rings, and real switches and radio groups for screen readers.
-- **Shortcuts**: `⌘N` / `Ctrl+N` new session, `⌘1`–`⌘9` / `Ctrl+1`–`9` switch session, `⌘0` / `Ctrl+0` Overview, `⌘K` / `Ctrl+K` search, `⌘,` / `Ctrl+,` Settings, `⌘+` / `⌘−` text size.
+- **Shortcuts**: `⌘N` / `Ctrl+N` new session, `⌘1`–`⌘9` / `Ctrl+1`–`9` switch session, `⌘0` / `Ctrl+0` show or hide the Overview, `⌘K` / `Ctrl+K` search, `⌘,` / `Ctrl+,` Settings, `⌘+` / `⌘−` text size.
 
 ## Trust and security
 
@@ -297,7 +298,7 @@ npm run dist           # unsigned, unpacked app for this OS in dist/
 
 ### Next up
 
-Remote control from your phone (see and answer your sessions away from the desk) · two-person approval for team commands ([design](docs/design/team-tools.md)) · pull Ollama models from inside AgentDeck.
+Agents that can ask each other questions over the team server · remote control from your phone for agents other than Claude Code · two-person approval for team commands ([design](docs/design/team-tools.md)) · pull Ollama models from inside AgentDeck.
 
 ## Contributing
 

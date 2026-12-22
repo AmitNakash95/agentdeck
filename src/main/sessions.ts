@@ -54,7 +54,7 @@ function contextDir(teamId: string, repoKey: string): string {
 
 
 export { agentCommand, hasClaudeConversation } from './commands'
-import { agentCommand, ollamaEnv, ollamaModels } from './commands'
+import { agentCommand, remoteName, ollamaEnv, ollamaModels } from './commands'
 
 export class SessionManager extends EventEmitter {
   private sessions: Session[] = loadSessions()
@@ -81,12 +81,16 @@ export class SessionManager extends EventEmitter {
   /** Initial context (preprompt and files) of teams and projects; delivered to every agent session when it starts. */
   initial?: InitialContext
 
+  /** Whether new Claude Code sessions start with Remote Control (the setting). */
+  remoteDefault: () => boolean = () => false
+
   constructor(readonly teams: Teams) {
     super()
     // Sessions saved before repo keys existed get one now.
     for (const s of this.sessions) {
       delete s.news
       delete s.newsQueued
+      delete s.remotePending
     }
     for (const s of this.sessions) s.repoKey ??= `local/${basename(s.repo).toLowerCase()}`
     // Sessions from before multiple teams, or whose team was left, belong to the repo's team.
@@ -339,6 +343,7 @@ export class SessionManager extends EventEmitter {
       createdAt: Date.now(),
       status: 'running',
       ...(model && { model }),
+      ...(input.agent === 'claude' && (input.remoteControl ?? this.remoteDefault()) && { remoteControl: true }),
       ...(from && { ticket: from.ticket })
     }
     if (from) this.firstPrompt.set(id, from.prompt)
@@ -506,6 +511,8 @@ export class SessionManager extends EventEmitter {
     this.news.start(session.id)
     delete session.news
     delete session.newsQueued
+    // The new process takes the switch as it is now.
+    delete session.remotePending
     const prompt = this.firstPrompt.get(session.id)
     this.firstPrompt.delete(session.id)
     const team = session.agent === 'shell' ? undefined : this.teams.get(session.teamId)
@@ -525,7 +532,7 @@ export class SessionManager extends EventEmitter {
     const merged = { flags: [extras?.flags, lessonExtras?.flags].filter(Boolean).join(' '), hint: [extras?.hint, lessonExtras?.hint].filter(Boolean).join(' ') }
     const initial = this.deliverInitial(session)
     const cmd =
-      session.agent === 'shell' ? undefined : agentCommand(session.agent, bin, resume && !!session.ran, session.worktree, prompt, session.model, merged, initial)
+      session.agent === 'shell' ? undefined : agentCommand(session.agent, bin, resume && !!session.ran, session.worktree, prompt, session.model, merged, initial, session.remoteControl ? session.title : undefined)
     session.ran = true
     // A login shell gives the agent the same PATH the user has in their terminal.
     const proc = pty.spawn(userShell(), shellArgs(cmd), {
@@ -582,7 +589,8 @@ export class SessionManager extends EventEmitter {
         this.emit('attention', s, 'waiting')
         this.changed()
       }
-      if (s.newsQueued && this.canTell(s)) void this.tellNews(s)
+      if (s.remotePending && this.canTell(s)) void this.applyRemote(s).catch((e) => console.error('Remote Control:', e))
+      else if (s.newsQueued && this.canTell(s)) void this.tellNews(s)
     }
   }
 
@@ -785,6 +793,35 @@ export class SessionManager extends EventEmitter {
     this.changed()
     if (!news.length) return
     this.write(s.id, newsNote(news))
+    await new Promise((r) => setTimeout(r, 250))
+    this.write(s.id, '\r')
+  }
+
+  /**
+   * Switches Remote Control for a Claude Code session, only between turns. On: `/remote-control` is typed. Off: the agent is
+   * restarted without it and resumes its conversation (the CLI's own way off is a menu). A stopped agent just takes it
+   * when it next starts.
+   */
+  async setRemoteControl(id: string, on: boolean): Promise<void> {
+    const s = this.get(id)
+    if (s.agent !== 'claude') throw new Error('Remote control works with Claude Code sessions only.')
+    if (!!s.remoteControl === on) return
+    s.remoteControl = on || undefined
+    // Switched back before it was applied: the running agent is already in that state.
+    const undone = s.remotePending
+    delete s.remotePending
+    if (!undone && this.live.has(id)) {
+      if (this.canTell(s)) return this.applyRemote(s)
+      s.remotePending = true
+    }
+    this.changed()
+  }
+
+  private async applyRemote(s: Session): Promise<void> {
+    delete s.remotePending
+    this.changed()
+    if (!s.remoteControl) return this.restart(s.id)
+    this.write(s.id, `/remote-control ${remoteName(s.title)}`)
     await new Promise((r) => setTimeout(r, 250))
     this.write(s.id, '\r')
   }

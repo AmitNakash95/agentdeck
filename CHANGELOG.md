@@ -4,6 +4,8 @@
 
 First public release.
 
+- Remote control: a switch on every Claude Code session (header, right-click menu, New session) to steer it from claude.ai or the Claude app, and **Settings → General → Remote control for every new session** (off by default).
+- Overview beside your sessions: `⌘0` / `Ctrl+0` shows or hides it as a side panel; expand it for the whole window. In a narrow window it lies over the terminal.
 - Lessons: every local session gets save_lesson/team_lessons straight to its own team's store (Personal, self-hosted or cloud) — no knowledge vault required.
 - Team server image: published for linux/amd64 and linux/arm64 (it was amd64 only, so `docker pull` failed on Apple Silicon, Raspberry Pi and ARM servers). Takes effect from the next tag.
 - Live lessons: when your team approves a lesson for a repo a session is working on, the session shows a lightbulb count in the sidebar and a slim "N new lessons" bar above the terminal. Open it to read them (newest first), then **Send to agent**: a short note naming them is typed when the agent has finished its turn (never mid-work, never into a permission prompt, never onto a half-typed message), with **Cancel** while it waits, or **Dismiss**. `knowledge_search` also tells an agent about lessons added since its session started. Nothing is sent without your click.

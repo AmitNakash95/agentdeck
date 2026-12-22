@@ -58,7 +58,7 @@ const driver = `(async () => {
   $('.modal-bg').click()
   await until(() => !byText('h2', 'New session'), 'clicking outside did not close New session')
   console.log('E2E-OK new-session-closed')
-  byText('[role=tab]', 'Tools').click()
+  byText('.view-switch button', 'Tools').click()
   const savers = await until(() => byText('[role=tab]', 'Token savers'), 'the Token savers tab is missing')
   savers.click()
   await until(() => byText('h2', 'Token savers'), 'the Token savers screen did not open')

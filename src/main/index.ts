@@ -63,6 +63,7 @@ sessions.lessons = lessons
 // Initial context (preprompt and files) of each team and project, given to every new agent session.
 const initialContext = new InitialContext(join(HOME, 'initial'))
 sessions.initial = initialContext
+sessions.remoteDefault = () => settings.remoteControlDefault
 setToolSource(() => finder.exportState())
 let scanning: ReturnType<typeof setTimeout> | undefined
 /** Looks for team-tool ideas in the background; runs at most once per minute. */
@@ -690,6 +691,7 @@ ipcMain.handle('team:setupRemote', async (e, target: { host?: unknown; port?: un
 ipcMain.handle('team:presence', () => sessions.teamPresence())
 ipcMain.handle('sessions:learnings', (_e, id: string) => sessions.learnings(id))
 ipcMain.handle('sessions:sendNews', (_e, id: string) => sessions.sendNews(id))
+ipcMain.handle('sessions:remoteControl', (_e, id: string, on: boolean) => sessions.setRemoteControl(id, on === true))
 ipcMain.handle('sessions:dismissNews', (_e, id: string) => sessions.dismissNews(id))
 ipcMain.handle('sessions:cancelNews', (_e, id: string) => sessions.cancelNews(id))
 ipcMain.handle('sessions:create', async (_e, input: NewSessionInput) => {
@@ -771,6 +773,9 @@ ipcMain.on('sessions:menu', (e, id: string) => {
       ? { label: 'Reopen', click: () => sessions.resolve(id, false) }
       : { label: 'Mark resolved', toolTip: 'Done with it: it moves to the end of its project', click: () => sessions.resolve(id, true) },
     { label: 'Open in split view', click: () => command({ type: 'session-action', id, action: 'split' }) },
+    ...(s.agent === 'claude'
+      ? [{ label: 'Remote control', type: 'checkbox', checked: !!s.remoteControl, click: () => void sessions.setRemoteControl(id, !s.remoteControl).catch(fail) }]
+      : []),
     { type: 'separator' },
     live
       ? { label: 'Stop', toolTip: 'Stop the agent; Resume continues it', click: () => void sessions.pause(id).catch(fail) }

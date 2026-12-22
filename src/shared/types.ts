@@ -61,6 +61,10 @@ export interface Session {
   pr?: string
   /** Its branch's upstream and pull request, as last read (see branch.ts). */
   branchState?: BranchState
+  /** Claude Code only: steer it from claude.ai or the Claude app (its Remote Control). */
+  remoteControl?: boolean
+  /** remoteControl was switched while it was working: applied when the agent finishes its turn. */
+  remotePending?: boolean
   /** How many times its conversation was handed off to a fresh one. */
   handoffs?: number
   /** While waiting: the agent asked something or shows a prompt (input), or finished its turn (done). */
@@ -442,6 +446,8 @@ export interface NewSessionInput {
   from?: string
   /** The model to run (empty: the agent's default; required for Ollama). */
   model?: string
+  /** Claude Code only: start with Remote Control (missing: the setting). */
+  remoteControl?: boolean
 }
 
 export interface DiffResult {
@@ -481,6 +487,8 @@ export interface Settings {
   backupKeep: number
   /** The agent New session starts with ('' : the last one used). */
   favoriteAgent: AgentId | ''
+  /** Start every new Claude Code session with Remote Control on. */
+  remoteControlDefault: boolean
   /** Each agent's default model ('' or missing: the agent's own default). */
   agentModels: Partial<Record<AgentId, string>>
   /** Check GitHub releases for a new version every 6 hours, and say when there is one. */
@@ -533,6 +541,7 @@ export interface KnowledgeStatus {
 
 export const DEFAULT_SETTINGS: Settings = {
   openAtLogin: false,
+  remoteControlDefault: false,
   tray: true,
   theme: 'system',
   look: 'glass',
@@ -567,7 +576,7 @@ export interface LoginSupport {
 /** Things the menu bar / tray (or the app menu) asks the window to do. */
 export type AppCommand =
   | { type: 'session-action'; id: string; action: 'rename' | 'learning' | 'archived' | 'split' }
-  | { type: 'open-session'; id: string } | { type: 'new-session' } | { type: 'overview' } | { type: 'tools' } | { type: 'sessions' } | { type: 'settings' }
+  | { type: 'open-session'; id: string } | { type: 'new-session' } | { type: 'overview' } | { type: 'toggle-overview' } | { type: 'tools' } | { type: 'sessions' } | { type: 'settings' }
 
 /** One team found in a backup file, and the lessons it holds. */
 export interface BackupFileTeam {
@@ -785,6 +794,7 @@ export interface Api {
   learnings(id: string): Promise<Learning[]>
   /** Tells the agent about its new lessons, now or when it finishes its turn. */
   sendNews(id: string): Promise<void>
+  setRemoteControl(id: string, on: boolean): Promise<void>
   dismissNews(id: string): Promise<void>
   /** Takes back a Send that is still waiting for the turn to end. */
   cancelNews(id: string): Promise<void>

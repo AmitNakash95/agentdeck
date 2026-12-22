@@ -107,7 +107,8 @@ export function App() {
           }
         } else if (c.type === 'open-session') openSession(c.id)
         else if (c.type === 'new-session') setShowNew(true)
-        else if (c.type === 'overview') setView('overview')
+        else if (c.type === 'overview') setPanel(true)
+        else if (c.type === 'toggle-overview') toggleOverview()
         else if (c.type === 'tools') setView('tools')
         else if (c.type === 'sessions') setView('sessions')
         else if (c.type === 'settings') setShowSettings(true)
@@ -121,6 +122,19 @@ export function App() {
   const setView = (v: View) => {
     localStorage.setItem('agentdeck.view', v)
     setViewState(v)
+  }
+  // The Overview beside your sessions; 'overview' as a view is the same thing expanded to the whole window.
+  const [panel, setPanelState] = useState(() => localStorage.getItem('agentdeck.overviewPanel') === 'true')
+  const setPanel = (open: boolean) => {
+    localStorage.setItem('agentdeck.overviewPanel', String(open))
+    setPanelState(open)
+  }
+  // From the expanded view it goes back to the sessions with nothing beside them. Reads storage: the menu handler is set up once.
+  const toggleOverview = () => {
+    if (localStorage.getItem('agentdeck.view') === 'overview') {
+      setView('sessions')
+      setPanel(false)
+    } else setPanel(localStorage.getItem('agentdeck.overviewPanel') !== 'true')
   }
   // Split view: a second session beside the first. Sidebar clicks go to whichever pane you used last.
   const [splitId, setSplitIdState] = useState<string | null>(() => localStorage.getItem('agentdeck.split'))
@@ -194,7 +208,7 @@ export function App() {
   const split = splitId && splitId !== active?.id ? (sessions.find((s) => s.id === splitId) ?? null) : null
 
   return (
-    <div className="app">
+    <div className={`app ${panel && view !== 'overview' ? 'with-panel' : ''}`}>
       <aside className="sidebar">
         <div className="brand">
           <img className="for-dark" src={mark} alt="" />
@@ -205,17 +219,17 @@ export function App() {
         <button className="primary" onClick={() => setShowNew(true)}>
           <Icon name="plus" size={15} /> New session <kbd>{MOD}N</kbd>
         </button>
-        <div className="tabs view-switch" role="tablist" aria-label="View">
-          <button role="tab" aria-selected={view === 'sessions'} className={view === 'sessions' ? 'on' : ''} onClick={() => setView('sessions')}>
+        <div className="tabs view-switch" role="group" aria-label="View">
+          <button aria-current={view === 'sessions' ? 'page' : undefined} className={view === 'sessions' ? 'on' : ''} onClick={() => setView('sessions')}>
             <Icon name="terminal" size={14} />
             Sessions
           </button>
-          <button role="tab" aria-selected={view === 'overview'} className={view === 'overview' ? 'on' : ''} onClick={() => setView('overview')} title={`Overview (${MOD}0)`}>
+          <button aria-pressed={panel || view === 'overview'} className={panel || view === 'overview' ? 'on' : ''} onClick={toggleOverview} title={`Show or hide the Overview (${MOD}0)`}>
             <Icon name="overview" size={14} />
             Overview
             <ReviewBadge count={suggested} />
           </button>
-          <button role="tab" aria-selected={view === 'tools'} className={view === 'tools' ? 'on' : ''} onClick={() => setView('tools')}>
+          <button aria-current={view === 'tools' ? 'page' : undefined} className={view === 'tools' ? 'on' : ''} onClick={() => setView('tools')}>
             <Icon name="wand" size={14} />
             Tools
           </button>
@@ -388,6 +402,19 @@ export function App() {
           </div>
         )}
       </main>
+      {panel && view !== 'overview' && (
+        <aside className="overview-panel" aria-label="Overview">
+          <div className="panel-bar">
+            <button className="icon-button" title="Expand to the whole window" aria-label="Expand the Overview" onClick={() => setView('overview')}>
+              <Icon name="expand" size={14} />
+            </button>
+            <button className="icon-button" title={`Hide (${MOD}0)`} aria-label="Hide the Overview" onClick={() => setPanel(false)}>
+              <Icon name="close" size={14} />
+            </button>
+          </div>
+          <Dashboard sessions={sessions} teammates={teammates} teams={teams} onOpen={openSession} onTools={() => setView('tools')} />
+        </aside>
+      )}
       {(showTeam || teamSettingsId) && (
         <TeamDialog
           initial={teamSettingsId ? { name: 'team', id: teamSettingsId } : undefined}
@@ -422,7 +449,9 @@ function Act({
   onClick,
   className,
   role,
-  on
+  on,
+  title,
+  pressed
 }: {
   icon: IconName
   label: string
@@ -430,13 +459,18 @@ function Act({
   className?: string
   role?: 'tab'
   on?: boolean
+  /** A longer tooltip than the label. */
+  title?: string
+  /** For a switch: whether it is on. */
+  pressed?: boolean
 }) {
   return (
     <button
       className={`act ${className ?? ''} ${on ? 'on' : ''}`}
       onClick={onClick}
-      title={label}
+      title={title ?? label}
       aria-label={label}
+      aria-pressed={pressed}
       role={role}
       aria-selected={role ? !!on : undefined}
     >
@@ -543,6 +577,22 @@ function SessionView({
             onClick={() => void run(window.api.restart(session.id))}
           />
           <Act icon="folder" label="Open folder" onClick={() => void run(window.api.openInEditor(session.id))} />
+          {session.agent === 'claude' && (
+            <Act
+              icon="phone"
+              label={session.remotePending ? (session.remoteControl ? 'Remote: on next' : 'Remote: off next') : session.remoteControl ? 'Remote on' : 'Remote'}
+              title={
+                session.remotePending
+                  ? 'Waiting for the agent to finish its turn. Click to cancel.'
+                  : session.remoteControl
+                    ? 'Remote control is on: find this session on claude.ai or the Claude app. Turning it off restarts the agent and resumes the conversation.'
+                    : 'Steer this session from claude.ai or the Claude app (needs a claude.ai sign-in)'
+              }
+              pressed={!!session.remoteControl}
+              on={!!session.remoteControl}
+              onClick={() => void run(window.api.setRemoteControl(session.id, !session.remoteControl))}
+            />
+          )}
           <Act icon="bulb" label="Save learning" onClick={saveLearning} />
           <Act icon="archive" label="Archive" className="danger" onClick={archive} />
           {onCloseSplit && <Act icon="close" label="Close split" onClick={onCloseSplit} />}
@@ -691,6 +741,8 @@ function NewSession({
   const [model, setModel] = useState('')
   const [models, setModels] = useState<string[]>([])
   const [from, setFrom] = useState('')
+  const [remote, setRemote] = useState(false)
+  const [remoteDefault, setRemoteDefault] = useState(false)
   const [more, setMore] = useState(false)
 
   useEffect(() => {
@@ -698,6 +750,8 @@ function NewSession({
       setInstalled(a)
       setFavorite(settings.favoriteAgent)
       setDefaults(settings.agentModels)
+      setRemote(settings.remoteControlDefault)
+      setRemoteDefault(settings.remoteControlDefault)
       // The favorite agent first, then the last one used; always one that is installed.
       setAgent((cur) => {
         const want = settings.favoriteAgent || cur
@@ -720,6 +774,7 @@ function NewSession({
   const saveDefaults = async (patch: Partial<Settings>) => {
     const r = await window.api.setSettings(patch)
     setFavorite(r.favoriteAgent)
+    setRemoteDefault(r.remoteControlDefault)
     setDefaults(r.agentModels)
   }
 
@@ -745,6 +800,7 @@ function NewSession({
         baseBranch: base,
         ...(model.trim() && agent !== 'shell' && { model: model.trim() }),
         ...(from.trim() && { from: from.trim() }),
+        ...(agent === 'claude' && { remoteControl: remote }),
         teamId: teamId || undefined,
         ...(ticket && { ticket: ticket.identifier, startTicket })
       })
@@ -816,6 +872,18 @@ function NewSession({
             {favorite === agent ? '★ Default' : '☆ Make default'}
           </button>
         </div>
+        {agent === 'claude' && (
+          <div className="remote-row">
+            <label className="check-row">
+              <input type="checkbox" checked={remote} onChange={(e) => setRemote(e.target.checked)} />
+              Remote control <span className="optional">steer it from claude.ai or your phone</span>
+            </label>
+            <label className="check-row">
+              <input type="checkbox" checked={remoteDefault} onChange={(e) => (e.target.checked && setRemote(true), void saveDefaults({ remoteControlDefault: e.target.checked }))} />
+              Turn it on for every new session
+            </label>
+          </div>
+        )}
         <details className="more-options" open={more} onToggle={(e) => setMore(e.currentTarget.open)}>
           <summary>
             More options <span className="optional">branch or pull request, model, Linear ticket</span>

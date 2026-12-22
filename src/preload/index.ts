@@ -31,6 +31,7 @@ const api: Api = {
   teamPresence: () => ipcRenderer.invoke('team:presence'),
   learnings: (id) => ipcRenderer.invoke('sessions:learnings', id),
   sendNews: (id) => ipcRenderer.invoke('sessions:sendNews', id),
+  setRemoteControl: (id, on) => ipcRenderer.invoke('sessions:remoteControl', id, on),
   dismissNews: (id) => ipcRenderer.invoke('sessions:dismissNews', id),
   cancelNews: (id) => ipcRenderer.invoke('sessions:cancelNews', id),
   createSession: (input) => ipcRenderer.invoke('sessions:create', input),

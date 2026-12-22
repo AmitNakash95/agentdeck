@@ -87,6 +87,14 @@ export function SettingsDialog({ settings, onClose }: { settings: Settings; onCl
                         onChange={(v) => set({ tray: v })}
                       />
                     </section>
+                    <section aria-label="Claude Code">
+                      <Toggle
+                        label="Remote control for every new session"
+                        hint="New Claude Code sessions can be steered from claude.ai and the Claude app. Needs a claude.ai sign-in (not an API key). Sessions already open keep their own switch."
+                        checked={settings.remoteControlDefault}
+                        onChange={(v) => set({ remoteControlDefault: v })}
+                      />
+                    </section>
                     <UpdatesSection settings={settings} set={set} />
                   </>
                 )}
