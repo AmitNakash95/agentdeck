@@ -1,6 +1,6 @@
 {
   "name": "agentdeck",
-  "version": "0.1.0-rc.13",
+  "version": "0.1.0",
   "description": "Run Claude Code, Codex and Gemini side by side, each in its own git worktree, and share what they learn with your team.",
   "license": "MIT",
   "main": "out/main/index.js",
