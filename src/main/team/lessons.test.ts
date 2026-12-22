@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -35,6 +36,13 @@ describe('LessonsService', () => {
     const line = agentCommand('claude', '/bin/claude', false, home, 'do it', undefined, e).replace(/^& /, '')
     expect(line).toMatch(/^'\/bin\/claude' --mcp-config '[^']+' --append-system-prompt ".*save_lesson.*" 'do it'$/)
     expect((await make().extras({ ...who, agent: 'ollama' }))!.flags).toContain('--mcp-config')
+  })
+
+  it('copies the chunks the server requires, so plain node can start it', () => {
+    mkdirSync(join(home, 'built', 'chunks'))
+    writeFileSync(join(home, 'built', 'chunks', 'team-abc.js'), 'module.exports = "ok"')
+    writeFileSync(script(), 'process.stdout.write(require("./chunks/team-abc.js"))')
+    expect(execFileSync(process.execPath, [make().installScript()!]).toString()).toBe('ok')
   })
 
   it('writes to its own session file, separate from the knowledge vault\'s own path', async () => {
