@@ -313,8 +313,9 @@ kbd { font: 11px system-ui; opacity: 0.6; margin-inline-start: 6px; letter-spaci
 .project-head .tree-name { color: var(--muted); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em; }
 .count { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .tree-add { background: transparent; border-color: transparent; color: var(--muted); width: 24px; height: 24px; padding: 0; font-size: 16px; line-height: 1; opacity: 0; }
-.team-head:hover .tree-add, .tree-add:focus-visible { opacity: 1; }
-.tree-add:hover:not(:disabled) { color: var(--text); background: rgba(var(--ink), 0.07); border-color: transparent; }
+.tree-settings { display: grid; place-items: center; background: transparent; border-color: transparent; color: var(--muted); width: 24px; height: 24px; padding: 0; opacity: 0; }
+.team-head:hover .tree-add, .tree-add:focus-visible, .team-head:hover .tree-settings, .tree-settings:focus-visible { opacity: 1; }
+.tree-add:hover:not(:disabled), .tree-settings:hover:not(:disabled) { color: var(--text); background: rgba(var(--ink), 0.07); border-color: transparent; }
 .tree-body { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--move) var(--ease), opacity var(--move) var(--ease); opacity: 0; }
 .tree-body.open { grid-template-rows: 1fr; opacity: 1; }
 .tree-inner { overflow: hidden; min-height: 0; }
@@ -333,9 +334,9 @@ kbd { font: 11px system-ui; opacity: 0.6; margin-inline-start: 6px; letter-spaci
 .add-team { align-self: flex-start; margin-top: 6px; }
 
 /* Flat buttons (rows, disclosures, links) stay flat: no gloss, no edge light. */
-.disclosure, .tree-add, .link, .sub-head, .tickets .ticket, .skill .disclose, .toolbar button.title, button.ghost { box-shadow: none; }
+.disclosure, .tree-add, .tree-settings, .link, .sub-head, .tickets .ticket, .skill .disclose, .toolbar button.title, button.ghost { box-shadow: none; }
 button.ghost:hover:not(:disabled) { background: rgba(var(--ink), 0.07); }
-.disclosure:active:not(:disabled), .tree-add:active:not(:disabled) { box-shadow: none; }
+.disclosure:active:not(:disabled), .tree-add:active:not(:disabled), .tree-settings:active:not(:disabled) { box-shadow: none; }
 
 /* Windows and Linux have a system title bar, so no room is kept for traffic lights and nothing drags the window. */
 html:not([data-platform='darwin']) .sidebar { padding-top: 14px; -webkit-app-region: no-drag; }

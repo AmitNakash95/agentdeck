@@ -69,6 +69,7 @@ export function App() {
   const [showNew, setShowNew] = useState(false)
   const [pendingAction, setPendingAction] = useState<{ id: string; action: 'rename' | 'learning'; n: number } | null>(null)
   const [showTeam, setShowTeam] = useState(false)
+  const [teamSettingsId, setTeamSettingsId] = useState<string | null>(null)
   const [newTeam, setNewTeam] = useState<string | undefined>()
   const [teams, setTeams] = useState<TeamsView | null>(null)
   const suggested = useReviewCount()
@@ -154,7 +155,7 @@ export function App() {
     load()
     const t = setInterval(load, 10_000)
     return () => clearInterval(t)
-  }, [showTeam])
+  }, [showTeam, teamSettingsId])
 
   useEffect(() => {
     void window.api.listSessions().then((list) => {
@@ -248,6 +249,13 @@ export function App() {
                       }}
                     >
                       +
+                    </button>
+                    <button
+                      className="tree-settings"
+                      title={`${team.name} settings`}
+                      onClick={() => setTeamSettingsId(team.id)}
+                    >
+                      <Icon name="gear" size={14} />
                     </button>
                   </div>
                 )}
@@ -380,7 +388,15 @@ export function App() {
           </div>
         )}
       </main>
-      {showTeam && <TeamDialog onClose={() => setShowTeam(false)} />}
+      {(showTeam || teamSettingsId) && (
+        <TeamDialog
+          initial={teamSettingsId ? { name: 'team', id: teamSettingsId } : undefined}
+          onClose={() => {
+            setShowTeam(false)
+            setTeamSettingsId(null)
+          }}
+        />
+      )}
       {showSettings && settings && <SettingsDialog settings={settings} onClose={() => setShowSettings(false)} />}
       {showNew && (
         <NewSession
