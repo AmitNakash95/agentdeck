@@ -446,13 +446,37 @@ export interface NewSessionInput {
   from?: string
   /** The model to run (empty: the agent's default; required for Ollama). */
   model?: string
+  /** A command run once in the new worktree before the agent starts (npm install…). */
+  setup?: string
   /** Claude Code only: start with Remote Control (missing: the setting). */
   remoteControl?: boolean
+}
+
+export interface ChangedFile {
+  path: string
+  /** git's letter: A added, M modified, D deleted, R renamed. */
+  status: string
+  /** It has changes that are not committed. */
+  uncommitted: boolean
+  /** Renamed and not committed yet: its old path, committed with it. */
+  from?: string
 }
 
 export interface DiffResult {
   stat: string
   patch: string
+  files: ChangedFile[]
+}
+
+/** What AgentDeck needs from this computer, for the first run. */
+export interface EnvironmentCheck {
+  id: string
+  label: string
+  ok: boolean
+  /** Needed for AgentDeck to work at all. */
+  required: boolean
+  /** When not ok: the command or step that fixes it. */
+  fix?: string
 }
 
 export interface Settings {
@@ -487,6 +511,8 @@ export interface Settings {
   backupKeep: number
   /** The agent New session starts with ('' : the last one used). */
   favoriteAgent: AgentId | ''
+  /** The setup command of each repository you gave one, by its folder. Yours only: never read from the repository. */
+  repoSetup: Record<string, string>
   /** Start every new Claude Code session with Remote Control on. */
   remoteControlDefault: boolean
   /** Each agent's default model ('' or missing: the agent's own default). */
@@ -542,6 +568,7 @@ export interface KnowledgeStatus {
 export const DEFAULT_SETTINGS: Settings = {
   openAtLogin: false,
   remoteControlDefault: false,
+  repoSetup: {},
   tray: true,
   theme: 'system',
   look: 'glass',
@@ -648,6 +675,10 @@ export interface Api {
   copy(text: string): Promise<void>
   /** Versions, installed tools and team/update state as text for a bug report (nothing personal). */
   diagnostics(): Promise<string>
+  environment(): Promise<EnvironmentCheck[]>
+  /** Writes a window error to the log file. */
+  reportError(text: string): void
+  openLogs(): void
   settings(): Promise<{ settings: Settings; login: LoginSupport }>
   setSettings(patch: Partial<Settings>): Promise<Settings>
   onSettings(cb: (s: Settings) => void): () => void
@@ -665,7 +696,7 @@ export interface Api {
   restart(id: string): Promise<void>
   backlog(id: string): Promise<string>
   diff(id: string): Promise<DiffResult>
-  commit(id: string, message: string): Promise<string>
+  commit(id: string, message: string, files?: string[]): Promise<string>
   archive(id: string, deleteBranch: boolean): Promise<void>
   addLearning(id: string, text: string): Promise<string>
   /** Turns, tool calls and tokens from the agent's transcript; null for agents without one. */

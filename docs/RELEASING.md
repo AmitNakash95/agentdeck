@@ -2,12 +2,12 @@
 
 1. Set the version in `package.json` and add a section to `CHANGELOG.md`. Commit.
 2. Tag and push: `git tag v0.2.0 && git push origin v0.2.0`.
-3. The **Release** workflow builds macOS, Linux and Windows. It signs each platform it has a certificate for and
+3. The **Release** workflow builds macOS (Apple Silicon and Intel), Linux and Windows. It signs each platform it has a certificate for and
    attests the build provenance with Sigstore. Then it opens a **draft** release with the files and `SHA256SUMS.txt`.
 4. Read the draft, then publish it.
 
 A release candidate works the same: set `package.json` to `0.1.0-rc.1`, merge, tag `v0.1.0-rc.1`. A tag with a
-suffix makes a draft marked as a pre-release, which the in-app updater never offers (a normal release it would offer to everyone).
+suffix makes a draft marked as a pre-release, which the in-app updater offers only to people already on a pre-release (a normal release it offers to everyone).
 For the final release set the version back to `0.1.0` and tag `v0.1.0`.
 
 ## Signing (optional, set once as repository secrets)
@@ -38,6 +38,9 @@ The repository must be public for the app to read its releases.
 
 ## Release assets
 
+File names carry no version (`artifactName` in `package.json`), so the README and website link to
+`releases/latest/download/…`. Those links work once a release that is not a pre-release is published.
+
 Each release has the installers, `SHA256SUMS.txt` with its Sigstore signature (`SHA256SUMS.txt.sigstore.json`), the build
 provenance (`provenance.intoto.jsonl`) and `latest*.yml` for the updater. The same workflow pushes the team server image to
 `ghcr.io/amitnakash95/agentdeck-server` (tagged with the version, plus `latest` for a final release). The first time, open
@@ -46,7 +49,7 @@ the package on GitHub (Packages) and set its visibility to public so anyone can 
 ## Verifying a download
 
 ```bash
-gh attestation verify AgentDeck-0.2.0-arm64.dmg --repo AmitNakash95/agentdeck
+gh attestation verify AgentDeck-mac-arm64.dmg --repo AmitNakash95/agentdeck
 shasum -a 256 -c SHA256SUMS.txt --ignore-missing
 # The checksums themselves are signed with Sigstore (keyless, by this repository's Release workflow):
 cosign verify-blob SHA256SUMS.txt --bundle SHA256SUMS.txt.sigstore.json \

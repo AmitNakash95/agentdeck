@@ -1,3 +1,4 @@
+import type { DiffResult } from '../shared/types'
 import { closeSync, existsSync, fstatSync, openSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { execFile } from 'node:child_process'
@@ -71,26 +72,62 @@ export async function removeWorktree(repo: string, path: string, branch: string,
   if (deleteBranch) await git(repo, ['branch', '-D', branch]).catch(() => undefined)
 }
 
+/** Like git(), with text on its standard input. */
+export function gitInput(cwd: string, args: string[], input: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = execFile('git', args, { cwd, maxBuffer: 32 * 1024 * 1024, windowsHide: true }, (error, stdout) => (error ? reject(error) : resolve(stdout)))
+    child.stdin!.end(input)
+  })
+}
+
+/** Paths and their status letters from `--name-status -z` output (a rename lists the old path, then the new). */
+function nameStatus(out: string): { status: string; path: string; from?: string }[] {
+  const parts = out.split('\0').filter(Boolean)
+  const files: { status: string; path: string; from?: string }[] = []
+  for (let i = 0; i < parts.length; ) {
+    const status = parts[i++][0]
+    if (status === 'R' || status === 'C') files.push({ status, from: parts[i++], path: parts[i++] })
+    else files.push({ status, path: parts[i++] })
+  }
+  return files
+}
+
 /** Everything the session changed since it branched: commits, working tree, and untracked files. */
-export async function diffSinceBase(worktree: string, base: string): Promise<{ stat: string; patch: string }> {
+export async function diffSinceBase(worktree: string, base: string): Promise<DiffResult> {
   const mergeBase = (await git(worktree, ['merge-base', base, 'HEAD'])).trim()
   const stat = await git(worktree, ['diff', '--stat', mergeBase])
-  let patch = await git(worktree, ['diff', mergeBase])
-  const untracked = (await git(worktree, ['ls-files', '--others', '--exclude-standard'])).split('\n').filter(Boolean)
+  let patch = await git(worktree, ['-c', 'core.quotepath=false', 'diff', mergeBase])
+  const untracked = (await git(worktree, ['ls-files', '-z', '--others', '--exclude-standard'])).split('\0').filter(Boolean)
   for (const file of untracked) {
     // `git diff --no-index` exits 1 when files differ, which is always the case here.
-    const out = await git(worktree, ['diff', '--no-index', '--', '/dev/null', file]).catch(
+    const out = await git(worktree, ['-c', 'core.quotepath=false', 'diff', '--no-index', '--', '/dev/null', file]).catch(
       (e: { stdout?: string }) => e.stdout ?? ''
     )
     patch += out
   }
   const untrackedStat = untracked.length ? `\n${untracked.length} untracked file(s): ${untracked.join(', ')}\n` : ''
-  return { stat: stat + untrackedStat, patch }
+  // What is not committed yet can be committed, file by file; the rest of the list is already in commits.
+  const pending = nameStatus(await git(worktree, ['diff', '--name-status', '-z', 'HEAD']))
+  const all = new Map(nameStatus(await git(worktree, ['diff', '--name-status', '-z', mergeBase])).map((f) => [f.path, f]))
+  for (const f of pending) if (!all.has(f.path)) all.set(f.path, f)
+  for (const path of untracked) all.set(path, { status: 'A', path })
+  const uncommitted = new Map([...pending.map((f) => [f.path, f] as const), ...untracked.map((path) => [path, { status: 'A', path }] as const)])
+  const files = [...all.values()]
+    .map((f) => ({ path: f.path, status: f.status, uncommitted: uncommitted.has(f.path), ...(uncommitted.get(f.path) && 'from' in uncommitted.get(f.path)! && { from: (uncommitted.get(f.path) as { from?: string }).from }) }))
+    .sort((a, b) => a.path.localeCompare(b.path))
+  return { stat: stat + untrackedStat, patch, files }
 }
 
-export async function commitAll(worktree: string, message: string): Promise<string> {
-  await git(worktree, ['add', '-A'])
-  await git(worktree, ['commit', '-m', message])
+/** Commits everything, or only the named files (their other changes stay as they are). */
+export async function commitAll(worktree: string, message: string, files?: string[]): Promise<string> {
+  if (files) {
+    if (!files.length) throw new Error('Choose at least one file to commit.')
+    await git(worktree, ['--literal-pathspecs', 'add', '-A', '--', ...files.filter((f) => existsSync(join(worktree, f)))])
+    await git(worktree, ['--literal-pathspecs', 'commit', '-m', message, '--', ...files])
+  } else {
+    await git(worktree, ['add', '-A'])
+    await git(worktree, ['commit', '-m', message])
+  }
   return (await git(worktree, ['log', '-1', '--format=%h %s'])).trim()
 }
 

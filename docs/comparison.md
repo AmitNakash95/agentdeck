@@ -41,7 +41,7 @@ several sessions, or more than one person does.
 
 ## Against a parallel-agent app
 
-Conductor, Crystal (now Nimbalyst), Claude Squad and Vibe Kanban also run several agents in separate git worktrees, with
+Emdash (open source, macOS, Windows and Linux), Conductor, Crystal (now Nimbalyst), Claude Squad and Vibe Kanban also run several agents in separate git worktrees, with
 different trade-offs in platform, supported agents and price. Where AgentDeck is different:
 
 - **Memory and teams are the point**, not an extra: lessons, a notes vault, shared tools and skills, live team presence, remote agents over MCP.
@@ -52,6 +52,10 @@ different trade-offs in platform, supported agents and price. Where AgentDeck is
   ([how to verify a download](RELEASING.md#verifying-a-download), [how it is tested](testing-and-fresh-install.md)).
 
 If you only ever run one kind of agent on one Mac and want the simplest runner, a single-purpose app may be enough.
+
+## Against Claude Code's own desktop app
+
+Claude Code itself runs [agents and sessions in parallel](https://code.claude.com/docs/en/agents), with worktrees. If Claude is the only agent you use and you work alone, it may be all you need. AgentDeck adds: Codex, Gemini CLI and local models beside Claude Code; lessons a person approves that every one of those agents reads; and a team server you run, where teammates and CI agents see each other's work.
 
 ## Against doing it by hand
 
@@ -68,4 +72,5 @@ pull request and CI state, and the lessons that normally vanish when a chat ends
 ## Sources
 
 - Agent OS: [project](https://github.com/buildermethods/agent-os), [Builder Methods](https://buildermethods.com/agent-os).
+- Emdash: [What is Emdash](https://emdash.com/blog/what-is-emdash). Claude Code: [running agents in parallel](https://code.claude.com/docs/en/agents).
 - Parallel-agent tools, as described by independent write-ups: [Conductor vs Crystal](https://superset.sh/compare/conductor-vs-crystal), [git worktree tools compared](https://nimbalyst.com/blog/best-git-worktree-tools-ai-coding-2026/), [open-source agent orchestrators](https://www.augmentcode.com/tools/open-source-agent-orchestrators).

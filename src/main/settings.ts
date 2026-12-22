@@ -28,6 +28,9 @@ export function sanitize(raw: unknown): Settings {
   return {
     openAtLogin: bool(r.openAtLogin, d.openAtLogin),
     tray: bool(r.tray, d.tray),
+    repoSetup: Object.fromEntries(
+      Object.entries(typeof r.repoSetup === 'object' && r.repoSetup ? r.repoSetup : {}).filter(([, v]) => typeof v === 'string' && v.trim() && v.length <= 1000)
+    ) as Record<string, string>,
     remoteControlDefault: bool(r.remoteControlDefault, d.remoteControlDefault),
     theme: pick(r.theme, ['system', 'light', 'dark'] as const, d.theme),
     look: pick(r.look, ['glass', 'graphite', 'slate', 'sage', 'sand'] as const, d.look),

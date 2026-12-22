@@ -1,10 +1,14 @@
+import { mkdirSync } from 'node:fs'
 import { basename, isAbsolute, join, sep } from 'node:path'
-import { BrowserWindow, Menu, Notification, app, clipboard, dialog, ipcMain, safeStorage, shell, nativeTheme } from 'electron'
+import { BrowserWindow, Menu, Notification, app, clipboard, dialog, ipcMain, safeStorage, shell, nativeTheme, screen } from 'electron'
 import type { AgentId, AppCommand, BranchState, TeamToolsView, LoginSupport, NewSessionInput, SkillsView, TeamSkill, TeamSkillsView, Session, Settings, ToolDraft, ToolImportChoice } from '../shared/types'
 import { sessionMetrics } from './metrics'
 import { CLAUDE_MODELS, ollamaModels } from './commands'
 import { releasesUrl, Updates } from './updates'
 import { diagnosticsText } from './diagnostics'
+import { checkEnvironment } from './environment'
+import { logError } from './log'
+import { loadWindowState, saveWindowState } from './window-state'
 import { which } from './platform'
 import { ActivityLog, diffActivity, type Snapshot } from './activity'
 import { openPr } from './pr'
@@ -50,6 +54,13 @@ let win: BrowserWindow | null = null
 let quitting = false
 let settings: Settings = loadSettings()
 const teams = new Teams(HOME)
+const LOGS = join(HOME, 'logs')
+// An error nobody caught is written down and the app stays up: quitting would stop every running agent.
+process.on('uncaughtException', (e) => (console.error(e), logError(LOGS, 'main', e)))
+process.on('unhandledRejection', (e) => (console.error(e), logError(LOGS, 'main (promise)', e)))
+ipcMain.on('error:report', (_e, text: unknown) => logError(LOGS, 'window', String(text)))
+ipcMain.on('logs:open', () => (mkdirSync(LOGS, { recursive: true }), void shell.openPath(LOGS)))
+ipcMain.handle('environment', () => checkEnvironment())
 const sessions = new SessionManager(teams)
 const finder = new ToolFinder(() => sessions.list())
 sessions.onContext = (key) => finder.deliver(key)
@@ -131,9 +142,12 @@ function createWindow(visible = !startHidden()): void {
   loaded = false
   // The packaged app gets its icon from build/icon.png; in development, show it in the Dock too.
   if (!app.isPackaged && process.platform === 'darwin') app.dock?.setIcon(iconPath())
+  const stateFile = join(HOME, 'window.json')
+  const saved = loadWindowState(stateFile, screen.getAllDisplays().map((d) => d.workArea))
   win = new BrowserWindow({
     width: 1400,
     height: 900,
+    ...saved.bounds,
     minWidth: 900,
     minHeight: 560,
     title: 'AgentDeck',
@@ -152,6 +166,15 @@ function createWindow(visible = !startHidden()): void {
   if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(process.env.ELECTRON_RENDERER_URL)
   else void win.loadFile(join(__dirname, '../renderer/index.html'))
   win.on('closed', () => (win = null))
+  if (saved.maximized && visible) win.maximize()
+  const window_ = win
+  win.on('close', () => saveWindowState(stateFile, { bounds: window_.getNormalBounds(), maximized: window_.isMaximized() }))
+  // A crashed window is reloaded (the sessions live in this process), but not forever.
+  let crashes = 0
+  win.webContents.on('render-process-gone', (_e, d) => {
+    logError(LOGS, 'window process gone', `${d.reason} (${d.exitCode})`)
+    if (d.reason !== 'clean-exit' && ++crashes <= 3) window_.webContents.reload()
+  })
   // With the menu bar / tray icon on, closing the window only hides it: agents keep running.
   win.on('close', (e) => {
     if (settings.tray && !quitting) {
@@ -864,7 +887,7 @@ ipcMain.handle('sessions:handoff', (_e, id: string, force: boolean) => sessions.
 ipcMain.handle('sessions:rename', (_e, id: string, title: string) => sessions.rename(id, title))
 ipcMain.handle('sessions:backlog', (_e, id: string) => sessions.backlog(id))
 ipcMain.handle('sessions:diff', (_e, id: string) => sessions.diff(id))
-ipcMain.handle('sessions:commit', (_e, id: string, message: string) => sessions.commit(id, message))
+ipcMain.handle('sessions:commit', (_e, id: string, message: string, files?: string[]) => sessions.commit(id, message, Array.isArray(files) ? files.map(String) : undefined))
 ipcMain.handle('sessions:archive', (_e, id: string, deleteBranch: boolean) => sessions.archive(id, deleteBranch))
 ipcMain.handle('sessions:learning', (_e, id: string, text: string) => sessions.addLearning(id, text))
 ipcMain.handle('sessions:open', (_e, id: string) => shell.openPath(sessions.worktreeOf(id)))

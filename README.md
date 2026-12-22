@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <b>Run Claude Code, Codex, Gemini and local Ollama models side by side, each on its own branch.<br>Share what they learn with your whole team.</b>
+  <b>What one agent learns, your whole team's agents know.<br>Claude Code, Codex, Gemini and local Ollama models side by side, each on its own branch.</b>
 </p>
 
 <p align="center">
@@ -31,6 +31,18 @@
 </p>
 
 > **Status: 0.1.0, an early release.** Expect rough edges, and please [open an issue](https://github.com/AmitNakash95/agentdeck/issues). Builds are not yet signed with a Developer ID, so on macOS the first launch needs right-click → **Open** (or `xattr -dr com.apple.quarantine /Applications/AgentDeck.app`), and Windows may show a SmartScreen notice (**More info → Run anyway**). Each release lists SHA-256 checksums and a build provenance attestation so you can verify what you downloaded. Works with the agent CLIs `claude`, `codex` and `gemini` and local Ollama models, on current macOS, Windows and Linux desktops.
+
+## Download
+
+[**macOS (Apple Silicon)**](https://github.com/AmitNakash95/agentdeck/releases/latest/download/AgentDeck-mac-arm64.dmg) · [**macOS (Intel)**](https://github.com/AmitNakash95/agentdeck/releases/latest/download/AgentDeck-mac-x64.dmg) · [**Windows**](https://github.com/AmitNakash95/agentdeck/releases/latest/download/AgentDeck-win-x64.exe) · [**Linux AppImage**](https://github.com/AmitNakash95/agentdeck/releases/latest/download/AgentDeck-linux-x86_64.AppImage) · [**Linux .deb**](https://github.com/AmitNakash95/agentdeck/releases/latest/download/AgentDeck-linux-amd64.deb)
+
+[All releases, checksums and release candidates](https://github.com/AmitNakash95/agentdeck/releases). First launch of an unsigned build: see the status note above. To check what you downloaded: [verifying a download](docs/RELEASING.md#verifying-a-download).
+
+## Team memory in 30 seconds
+
+1. **An agent learns something.** A session finds that the tests hang unless the database container is up, and suggests it as a lesson.
+2. **You approve it.** It waits in **Overview → Review**; no session reads it until you say so.
+3. **Everyone's next agent knows it.** A teammate starts a Codex session on the same repository, and the lesson is already in its `.agentdeck/LEARNINGS.md`.
 
 ## Why AgentDeck?
 
@@ -65,7 +77,7 @@ Press **⌘0** (Ctrl+0) to show or hide the whole picture beside your sessions (
 </p>
 <p align="center"><sub>Light, dark or system theme, and a calmer solid style (Graphite, Slate, Sage or Sand): <b>Settings → Appearance</b> (⌘,).</sub></p>
 
-## Quick start
+## Build from source
 
 ```bash
 git clone https://github.com/AmitNakash95/agentdeck && cd agentdeck
@@ -75,7 +87,7 @@ npm run dev
 
 Press **⌘N**, pick a repo, an agent and a task name, and go. Runs on **macOS, Linux and Windows**. You need Node 22+, git, a C++ toolchain for the terminal module (Xcode Command Line Tools · `build-essential` + `python3` · Visual Studio Build Tools), and the agent CLIs you want (`claude`, `codex`, `gemini`) signed in. AgentDeck finds them on your `PATH` (through your login shell on macOS and Linux, PowerShell on Windows).
 
-Prefer an installer? `npm run dist:mac`, `dist:linux` (AppImage, .deb) or `dist:win` (setup .exe).
+To package installers yourself: `npm run dist:mac`, `dist:linux` (AppImage, .deb) or `dist:win` (setup .exe).
 
 ### 🤖 Or let your AI assistant set it up
 
@@ -172,8 +184,10 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 - **Open a pull request** from a session: AgentDeck pushes the branch and creates it with `gh`, or opens GitHub's compare page. The Linear ticket goes in the description.
 - **Search** (`⌘K` / `Ctrl+K`) across session names, branches and tickets, then what you asked, what agents answered and what terminals show.
 - **Split view**: two sessions side by side. **Right-click** any session for its actions: rename, stop, resume, hand off, open folder, pull request, archive and more.
-- A **Changes** tab shows commits, edits and new files since the branch began; commit in one click.
+- A **Changes** tab lists every file changed since the branch began, each with a collapsible diff; commit everything, or only the files you tick.
 - **Remote control** (Claude Code sessions): switch it on in the session header, the right-click menu or New session, and steer the session from claude.ai or the Claude app. **Settings → General** turns it on for every new session. Switched while the agent works, it applies when the turn ends; switching it off restarts the agent and resumes its conversation. It is Claude Code's own [Remote Control](https://code.claude.com/docs/en/remote-control): it needs a claude.ai sign-in (not an API key or a local model), Team and Enterprise owners have to allow it, and the session's conversation then goes through your claude.ai account.
+- **Ready to run**: a new worktree gets the git-ignored files (such as `.env`) that the repository lists in `.worktreeinclude`, and an optional setup command of your own (`npm install`) runs before the agent. The command is remembered on your computer only; it is never read from the repository.
+- **First run** checks git, the agent CLIs and `gh`, and shows the command that fixes what is missing. A window error offers Reload instead of a blank screen, and errors are logged (**Settings → General → Open log folder**, secrets blanked).
 - **Resume** after a restart (`claude --continue`, `codex resume --last`); **Archive** removes the worktree and, if you want, the branch.
 - The task is optional, and you can **rename** a session any time: double-click its name (its branch keeps its own).
 - **Start from a Linear ticket**: connect Linear in Settings, and New session lists your open tickets (or search, or type `ENG-123`). The agent starts with the ticket as its first message, the ticket shows in the session header, and AgentDeck can move it to In Progress.

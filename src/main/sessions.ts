@@ -17,7 +17,7 @@ import type { KnowledgeService } from './knowledge/service'
 import type { LessonsService } from './team/lessons'
 import { Team } from './team'
 import { NewsTracker, newsNote } from './lessonnews'
-import { linkDir, shellArgs, unlinkDir, userShell, which } from './platform'
+import { linkDir, shellArgs, unlinkDir, userShell, quoteArg, which } from './platform'
 import { PERSONAL, type Teams } from './team/registry'
 import type { InitialContext } from './initialcontext'
 
@@ -54,6 +54,7 @@ function contextDir(teamId: string, repoKey: string): string {
 
 
 export { agentCommand, hasClaudeConversation } from './commands'
+import { copyIncluded } from './worktree-files'
 import { agentCommand, remoteName, ollamaEnv, ollamaModels } from './commands'
 
 export class SessionManager extends EventEmitter {
@@ -80,6 +81,9 @@ export class SessionManager extends EventEmitter {
 
   /** Initial context (preprompt and files) of teams and projects; delivered to every agent session when it starts. */
   initial?: InitialContext
+
+  /** Setup commands of sessions not yet started; used once, never saved. */
+  private setups = new Map<string, string>()
 
   /** Whether new Claude Code sessions start with Remote Control (the setting). */
   remoteDefault: () => boolean = () => false
@@ -319,6 +323,8 @@ export class SessionManager extends EventEmitter {
     if (existing) await g.addExistingWorktree(repo, worktree, branch)
     else await g.addWorktree(repo, worktree, branch, baseBranch)
     await g.excludeInRepo(repo, `/${SESSION_FILE}`)
+    // Only a new worktree: one that already exists keeps its own files.
+    await copyIncluded(repo, worktree).catch((e) => console.error('.worktreeinclude:', e))
 
     // Link the shared context folder into the worktree and keep it out of git.
     this.teams.assign(key, teamId)
@@ -347,6 +353,8 @@ export class SessionManager extends EventEmitter {
       ...(from && { ticket: from.ticket })
     }
     if (from) this.firstPrompt.set(id, from.prompt)
+    const setup = input.setup?.replace(/[\r\n]+/g, ' ').trim()
+    if (setup) this.setups.set(id, setup)
     this.sessions.unshift(session)
     this.changed()
     await this.refreshBranch(id).catch(() => undefined)
@@ -534,8 +542,10 @@ export class SessionManager extends EventEmitter {
     const cmd =
       session.agent === 'shell' ? undefined : agentCommand(session.agent, bin, resume && !!session.ran, session.worktree, prompt, session.model, merged, initial, session.remoteControl ? session.title : undefined)
     session.ran = true
+    const setup = this.setups.get(session.id)
+    this.setups.delete(session.id)
     // A login shell gives the agent the same PATH the user has in their terminal.
-    const proc = pty.spawn(userShell(), shellArgs(cmd), {
+    const proc = pty.spawn(userShell(), shellArgs(setup ? withSetup(setup, cmd) : cmd), {
       name: 'xterm-256color',
       cwd: session.worktree,
       cols: 120,
@@ -733,8 +743,8 @@ export class SessionManager extends EventEmitter {
     return g.diffSinceBase(s.worktree, s.baseBranch)
   }
 
-  commit(id: string, message: string): Promise<string> {
-    return g.commitAll(this.get(id).worktree, message)
+  commit(id: string, message: string, files?: string[]): Promise<string> {
+    return g.commitAll(this.get(id).worktree, message, files)
   }
 
   async addLearning(id: string, text: string): Promise<string> {
@@ -997,4 +1007,10 @@ export class SessionManager extends EventEmitter {
     clearTimeout(this.publishTimer)
     for (const l of this.live.values()) l.proc.kill()
   }
+}
+
+/** The setup command, then the agent (or, for a shell session, a shell that stays open). A failed setup still starts it. */
+export function withSetup(setup: string, cmd?: string): string {
+  if (cmd) return `${setup}; ${cmd}`
+  return process.platform === 'win32' ? `${setup}; powershell -NoLogo` : `${setup}; exec ${quoteArg(userShell())} -l -i`
 }

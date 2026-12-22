@@ -325,6 +325,7 @@ function DiagnosticsRow() {
           {done ? 'Copied. Paste it into your issue.' : 'Copies your version, system and which tools are installed, with no names, paths, addresses or keys, to paste into an issue.'}
         </span>
       </span>
+      <button onClick={() => window.api.openLogs()}>Open log folder</button>
       <button onClick={() => void copy()}>Copy diagnostics</button>
     </div>
   )

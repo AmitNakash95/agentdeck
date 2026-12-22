@@ -1,9 +1,11 @@
 import { ReviewBadge, useReviewCount } from './Review'
 import { NextStep, PrChip } from './Branch'
 import { NewLessons } from './NewLessons'
+import { Changes } from './Changes'
+import { SetupCheck } from './Setup'
 import { SubAgents } from './SubAgents'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { AGENTS, STATE_LABEL, needsYou, sessionState, type AgentId, type DiffResult, type LinearIssue, type Presence, type Session, type Settings, type TeamsView } from '../../shared/types'
+import { AGENTS, STATE_LABEL, needsYou, sessionState, type AgentId, type LinearIssue, type Presence, type Session, type Settings, type TeamsView } from '../../shared/types'
 import { disposeTerminal, getTerminal, setTerminalTheme } from './terminals'
 import { Dashboard } from './Dashboard'
 import { TicketPicker } from './Linear'
@@ -343,7 +345,6 @@ export function App() {
           })}
         </nav>
         )}
-        {sessions.length === 0 && !multiTeam && <p className="muted tree-empty">No sessions yet.</p>}
         <div className="spacer" />
         <div className="footer">
         <button className="team-status" onClick={() => setShowTeam(true)} title={offline.map((t) => `${t.name}: ${t.error}`).join('\n') || 'Your teams'}>
@@ -399,6 +400,7 @@ export function App() {
             <h1>Deal your agents in.</h1>
             <p>Claude, Codex and Gemini side by side, each on its own branch, so nobody steps on anybody. Your team's lessons follow every session.</p>
             <button className="primary" onClick={() => setShowNew(true)}>Deal a session <kbd>{MOD}N</kbd></button>
+            <SetupCheck />
           </div>
         )}
       </main>
@@ -639,80 +641,6 @@ function TerminalPane({ id, visible }: { id: string; visible: boolean }) {
   return <div ref={host} className="term-host" style={{ display: visible ? 'block' : 'none' }} />
 }
 
-function Changes({ session, onError }: { session: Session; onError: (m: string) => void }) {
-  const [diff, setDiff] = useState<DiffResult | null>(null)
-  const [message, setMessage] = useState('')
-  const [note, setNote] = useState('')
-  const [opening, setOpening] = useState(false)
-  const load = () => void window.api.diff(session.id).then(setDiff).catch((e: Error) => onError(e.message))
-  useEffect(load, [session.id])
-
-  const commit = () =>
-    void window.api
-      .commit(session.id, message)
-      .then((c) => {
-        setNote(`Committed ${c}`)
-        setMessage('')
-        load()
-      })
-      .catch((e: Error) => onError(e.message))
-
-  return (
-    <div className="changes">
-      <div className="commit-bar">
-        <input value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Commit message" />
-        <button className="primary" disabled={!message.trim()} onClick={commit}><Icon name="commit" size={14} />Commit all</button>
-        <button onClick={load}>Refresh</button>
-        <button
-          title={session.pr ? 'Open its pull request' : 'Push the branch and open a pull request'}
-          disabled={opening}
-          onClick={() => {
-            setOpening(true)
-            void window.api
-              .openPr(session.id)
-              .then((r) => setNote(r.how === 'compare' ? 'Pushed. Finish the pull request in your browser.' : r.how === 'exists' ? 'Opened its pull request.' : 'Pull request created.'))
-              .catch((e: Error) => onError(e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')))
-              .finally(() => setOpening(false))
-          }}
-        >
-          <Icon name="upload" size={14} />
-          {opening
-            ? 'Pushing…'
-            : (() => {
-                const pr = session.branchState?.pr
-                if (!pr) return session.pr ? 'View pull request' : 'Open pull request'
-                if (pr.state === 'merged' || pr.state === 'closed') return `View #${pr.number}`
-                return session.branchState?.upstream?.ahead ? `Push to #${pr.number}` : `View #${pr.number}`
-              })()}
-        </button>
-        {note && <span className="muted">{note}</span>}
-      </div>
-      {!diff ? (
-        <p className="muted pad">Loading…</p>
-      ) : !diff.patch ? (
-        <p className="muted pad">No changes since {session.baseBranch}.</p>
-      ) : (
-        <>
-          <pre className="stat">{diff.stat}</pre>
-          <pre className="patch">
-            {diff.patch.split('\n').map((line, i) => (
-              <div key={i} className={lineClass(line)}>{line || ' '}</div>
-            ))}
-          </pre>
-        </>
-      )}
-    </div>
-  )
-}
-
-function lineClass(line: string): string {
-  if (line.startsWith('+++') || line.startsWith('---') || line.startsWith('diff ')) return 'file'
-  if (line.startsWith('@@')) return 'hunk'
-  if (line.startsWith('+')) return 'add'
-  if (line.startsWith('-')) return 'del'
-  return ''
-}
-
 function NewSession({
   teams,
   initialTeam,
@@ -741,6 +669,8 @@ function NewSession({
   const [model, setModel] = useState('')
   const [models, setModels] = useState<string[]>([])
   const [from, setFrom] = useState('')
+  const [setups, setSetups] = useState<Settings['repoSetup']>({})
+  const [setup, setSetup] = useState('')
   const [remote, setRemote] = useState(false)
   const [remoteDefault, setRemoteDefault] = useState(false)
   const [more, setMore] = useState(false)
@@ -750,6 +680,7 @@ function NewSession({
       setInstalled(a)
       setFavorite(settings.favoriteAgent)
       setDefaults(settings.agentModels)
+      setSetups(settings.repoSetup)
       setRemote(settings.remoteControlDefault)
       setRemoteDefault(settings.remoteControlDefault)
       // The favorite agent first, then the last one used; always one that is installed.
@@ -790,6 +721,8 @@ function NewSession({
       .catch(() => setError('Not a git repository'))
   }, [repo])
 
+  useEffect(() => setSetup(setups[repo] ?? ''), [repo, setups])
+
   const submit = async () => {
     setBusy(true)
     try {
@@ -800,12 +733,14 @@ function NewSession({
         baseBranch: base,
         ...(model.trim() && agent !== 'shell' && { model: model.trim() }),
         ...(from.trim() && { from: from.trim() }),
+        ...(setup.trim() && { setup: setup.trim() }),
         ...(agent === 'claude' && { remoteControl: remote }),
         teamId: teamId || undefined,
         ...(ticket && { ticket: ticket.identifier, startTicket })
       })
       if (ticket) localStorage.setItem('agentdeck.startTicket', String(startTicket))
       rememberRepo(repo)
+      if (setup.trim() !== (setups[repo] ?? '')) void window.api.setSettings({ repoSetup: { ...setups, [repo]: setup.trim() } })
       localStorage.setItem('agentdeck.agent', agent)
       onCreated(s)
     } catch (e) {
@@ -886,7 +821,7 @@ function NewSession({
         )}
         <details className="more-options" open={more} onToggle={(e) => setMore(e.currentTarget.open)}>
           <summary>
-            More options <span className="optional">branch or pull request, model, Linear ticket</span>
+            More options <span className="optional">branch or pull request, model, setup command, Linear ticket</span>
           </summary>
           <div className="more-body">
           <label htmlFor="ns-from">
@@ -936,6 +871,11 @@ function NewSession({
               )}
             </>
           )}
+          <label htmlFor="ns-setup">
+            Setup command <span className="optional">optional · runs in the new worktree before the agent, remembered for this repository</span>
+          </label>
+          <input id="ns-setup" value={setup} onChange={(e) => setSetup(e.target.value)} placeholder="npm install" spellCheck={false} />
+          <div className="muted">Ignored files such as <code>.env</code> are copied when the repository lists them in <code>.worktreeinclude</code>.</div>
           <label>Linear ticket</label>
           <TicketPicker
             picked={ticket}
