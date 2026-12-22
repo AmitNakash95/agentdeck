@@ -4,6 +4,7 @@
 
 First public release.
 
+- Lessons: every local session gets save_lesson/team_lessons straight to its own team's store (Personal, self-hosted or cloud) — no knowledge vault required.
 - Team server image: published for linux/amd64 and linux/arm64 (it was amd64 only, so `docker pull` failed on Apple Silicon, Raspberry Pi and ARM servers). Takes effect from the next tag.
 - Live lessons: when your team approves a lesson for a repo a session is working on, the session shows a lightbulb count in the sidebar and a slim "N new lessons" bar above the terminal. Open it to read them (newest first), then **Send to agent**: a short note naming them is typed when the agent has finished its turn (never mid-work, never into a permission prompt, never onto a half-typed message), with **Cancel** while it waits, or **Dismiss**. `knowledge_search` also tells an agent about lessons added since its session started. Nothing is sent without your click.
 - Updates fix: in the packaged app "Check for updates" did nothing, in every build up to 0.1.0-rc.9: `electron-updater` loads there with `autoUpdater` only on its default export, so the updater never started (and nothing said so). It is now found either way, and if it cannot load, Settings → Updates shows the error. A test now covers the packaged shape.

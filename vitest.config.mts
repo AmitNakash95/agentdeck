@@ -17,7 +17,20 @@ export default defineConfig({
       // backends and the updater's Electron half need a real app or real servers: `npm run smoke` and `npm run test:team`.
       // mcp-main.ts is the 16-line process entry of the knowledge server (its logic is in mcp.ts, tested over a stream). The dialogs (Confirm, Save learning, Review, Settings, Team) with their own component tests (jsdom) count too; the other screens are exercised by `npm run smoke:app`.
       include: ['src/main/**/*.ts', 'src/shared/**/*.ts', 'src/renderer/src/{Confirm,LearningDialog,Review,Savers,SettingsDialog,TeamDialog}.tsx'],
-      exclude: ['**/*.test.{ts,tsx}', 'src/main/index.ts', 'src/main/menu.ts', 'src/main/tray.ts', 'src/main/sessions.ts', 'src/main/kit.ts', 'src/main/agents.ts', 'src/main/team/ssh.ts', 'src/main/team/setup.ts', 'src/main/knowledge/mcp-main.ts'],
+      exclude: [
+        '**/*.test.{ts,tsx}',
+        'src/main/index.ts',
+        'src/main/menu.ts',
+        'src/main/tray.ts',
+        'src/main/sessions.ts',
+        'src/main/kit.ts',
+        'src/main/agents.ts',
+        'src/main/team/ssh.ts',
+        'src/main/team/setup.ts',
+        'src/main/knowledge/mcp-main.ts',
+        // The 16-line process entry of the local lessons server, same reason as knowledge/mcp-main.ts: its logic is in mcp.ts, tested over a stream.
+        'src/main/team/mcp-main.ts'
+      ],
       reporter: ['text-summary', 'text', 'json-summary'],
       thresholds: { lines: 98, functions: 98, branches: 88, statements: 98 }
     }

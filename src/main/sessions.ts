@@ -14,6 +14,7 @@ import { claudeFiles } from './tools/reader'
 import { INSTALL_HINT, resolveAgent } from './agents'
 import { CONTEXT, WORKTREES, contextSlug, loadSessions, saveSessions } from './store'
 import type { KnowledgeService } from './knowledge/service'
+import type { LessonsService } from './team/lessons'
 import { Team } from './team'
 import { NewsTracker, newsNote } from './lessonnews'
 import { linkDir, shellArgs, unlinkDir, userShell, which } from './platform'
@@ -74,6 +75,8 @@ export class SessionManager extends EventEmitter {
   onContext?: (repoKey: string) => void
   /** The knowledge vault, when Settings has one: its notes server for agents, lessons as notes, digests. */
   knowledge?: KnowledgeService
+  /** Every local session's own save_lesson / team_lessons, straight to its team's store. Always on; no setting gates it. */
+  lessons?: LessonsService
 
   /** Initial context (preprompt and files) of teams and projects; delivered to every agent session when it starts. */
   initial?: InitialContext
@@ -505,15 +508,24 @@ export class SessionManager extends EventEmitter {
     delete session.newsQueued
     const prompt = this.firstPrompt.get(session.id)
     this.firstPrompt.delete(session.id)
+    const team = session.agent === 'shell' ? undefined : this.teams.get(session.teamId)
     const extras =
       session.agent === 'shell'
         ? undefined
         : await this.knowledge
-            ?.extras({ sessionId: session.id, title: session.title, agent: session.agent, repoKey: session.repoKey, worktree: session.worktree, author: this.nameIn(this.teamOf(session)), team: this.teams.get(session.teamId).name })
+            ?.extras({ sessionId: session.id, title: session.title, agent: session.agent, repoKey: session.repoKey, worktree: session.worktree, author: this.nameIn(this.teamOf(session)), team: team!.name })
             .catch(() => null)
+    // Sequential, not Promise.all: a Gemini session has both touching the same .gemini/settings.json, and they must not race each other's read-modify-write.
+    const lessonExtras =
+      session.agent === 'shell'
+        ? undefined
+        : await this.lessons
+            ?.extras({ sessionId: session.id, agent: session.agent, repoKey: session.repoKey, worktree: session.worktree, teamDir: team!.dir, teamId: team!.id })
+            .catch(() => null)
+    const merged = { flags: [extras?.flags, lessonExtras?.flags].filter(Boolean).join(' '), hint: [extras?.hint, lessonExtras?.hint].filter(Boolean).join(' ') }
     const initial = this.deliverInitial(session)
     const cmd =
-      session.agent === 'shell' ? undefined : agentCommand(session.agent, bin, resume && !!session.ran, session.worktree, prompt, session.model, extras ?? undefined, initial)
+      session.agent === 'shell' ? undefined : agentCommand(session.agent, bin, resume && !!session.ran, session.worktree, prompt, session.model, merged, initial)
     session.ran = true
     // A login shell gives the agent the same PATH the user has in their terminal.
     const proc = pty.spawn(userShell(), shellArgs(cmd), {

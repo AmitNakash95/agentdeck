@@ -26,6 +26,7 @@ import { listBranches, repoKey, repoRoot } from './git'
 import { SessionManager } from './sessions'
 import { KnowledgeService } from './knowledge/service'
 import type { Reference } from './knowledge/lessons'
+import { LessonsService } from './team/lessons'
 import { HOME } from './store'
 import { InitialContext } from './initialcontext'
 import { Teams } from './team/registry'
@@ -56,6 +57,9 @@ sessions.onContext = (key) => finder.deliver(key)
 const knowledge = new KnowledgeService(() => settings, HOME, join(__dirname, 'knowledge-mcp.js'))
 sessions.knowledge = knowledge
 setInterval(() => void sessions.refreshDigests(), 2 * 60 * 1000)
+// Every local session's own save_lesson / team_lessons, straight to its team's store: no setting, always on. `lessons-mcp.js` is built next to this file.
+const lessons = new LessonsService(HOME, join(__dirname, 'lessons-mcp.js'))
+sessions.lessons = lessons
 // Initial context (preprompt and files) of each team and project, given to every new agent session.
 const initialContext = new InitialContext(join(HOME, 'initial'))
 sessions.initial = initialContext
