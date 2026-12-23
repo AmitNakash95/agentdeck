@@ -49,6 +49,7 @@ const api: Api = {
   sharedQueueRemove: (teamId, id) => ipcRenderer.invoke('queues:remove', teamId, id),
   sharedQueueApprove: (teamId, id, hash, folder, consent) => ipcRenderer.invoke('queues:approve', teamId, id, hash, folder, consent),
   sharedQueueDecline: (teamId, id) => ipcRenderer.invoke('queues:decline', teamId, id),
+  sharedQueueSupervise: (teamId, id, config) => ipcRenderer.invoke('queues:supervise', teamId, id, config),
   sharedQueueSuggest: (tasks, people) => ipcRenderer.invoke('queues:suggest', tasks, people),
   queueApprove: (id) => ipcRenderer.invoke('queue:approve', id),
   queueRemove: (id) => ipcRenderer.invoke('queue:remove', id),

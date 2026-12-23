@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os'
 import { promisify } from 'node:util'
 import { holderOf } from '../shared/sharedqueue'
 import { BOARD_FILE } from './orchestrator'
-import type { Consent, Person, QueueReply, SharedQueue, SharedQueueDraft, SharedTask, TeamQueues } from '../shared/sharedqueue'
+import { cleanSupervisor, type Supervisor } from './supervisor'
+import type { Consent, Person, QueueReply, SharedQueue, SharedQueueDraft, SharedTask, SupervisorConfig, TeamQueues } from '../shared/sharedqueue'
 import { MODEL_NAME, type AgentId, type QueueTask } from '../shared/types'
 import { invoke, quoteArg, shellArgs, userShell } from './platform'
 
@@ -40,6 +41,7 @@ export interface Deps {
   repoKey(folder: string): Promise<string>
   /** Rewrites a session's status board. */
   board(sessionId: string, text: string): Promise<void>
+  supervisor?: Supervisor
   /** Puts teammates' reports where a session's agent reads them; false: it could not be told yet. */
   deliver(sessionId: string, text: string, tell: boolean): Promise<boolean>
 }
@@ -53,6 +55,7 @@ interface Entry {
   send?: boolean
   receive?: boolean
   claim?: boolean
+  supervisor?: SupervisorConfig
 }
 
 const sha = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex')
@@ -120,7 +123,7 @@ export class SharedQueues {
               const mine = entry?.hash && entry.hash === hashFor(q, me, !!entry.claim) ? 'approved' : entry?.hash ? 'changed' : entry ? 'declined' : 'none'
               // An approval of tasks that have changed since is not an approval any more.
               const replies = q.replies.map((r) => (r.answer === 'approved' && !current(q, r.member, r.hash) ? { ...r, answer: 'changed' as const } : r))
-              return { ...q, replies, hash, mine, consent: { send: !!entry?.send, receive: !!entry?.receive, claim: !!entry?.claim } } as const
+              return { ...q, replies, hash, mine, consent: { send: !!entry?.send, receive: !!entry?.receive, claim: !!entry?.claim, supervisor: entry?.supervisor }, supervision: this.deps.supervisor?.report(`${team.id}/${q.id}`) } as const
             })
           }
         } catch (e) {
@@ -146,7 +149,7 @@ export class SharedQueues {
     const { id } = await team.api.saveQueue({ ...draft, tasks })
     const key = `${teamId}/${id}`
     const previous = this.read()[key]
-    const keep = { send: consent?.send ?? previous?.send ?? false, receive: consent?.receive ?? previous?.receive ?? false, claim: consent?.claim ?? previous?.claim ?? false }
+    const keep = { send: consent?.send ?? previous?.send ?? false, receive: consent?.receive ?? previous?.receive ?? false, claim: consent?.claim ?? previous?.claim ?? false, supervisor: consent ? cleanSupervisor(consent.supervisor) : previous?.supervisor }
     if (draft.started) this.put(key, { hash: hashFor({ repo: draft.repo, tasks }, me, keep.claim), folder, taken: previous?.taken ?? [], ...keep })
     // Not started: remember what you allowed, without approving anything yet.
     else if (consent) this.put(key, { hash: previous?.hash ?? '', folder: previous?.folder ?? folder, taken: previous?.taken ?? [], ...keep })
@@ -169,7 +172,7 @@ export class SharedQueues {
     const key = `${teamId}/${queueId}`
     const claim = consent?.claim === true
     const hash = hashFor(q, me, claim)
-    this.put(key, { hash, folder, taken: this.read()[key]?.taken ?? [], send: consent?.send === true, receive: consent?.receive === true, claim })
+    this.put(key, { hash, folder, taken: this.read()[key]?.taken ?? [], send: consent?.send === true, receive: consent?.receive === true, claim, supervisor: cleanSupervisor(consent?.supervisor) })
     this.sent.delete(key)
     await team.api.replyQueue(queueId, 'approved', hash, {}, {})
     await this.sync()
@@ -179,6 +182,16 @@ export class SharedQueues {
     const key = `${teamId}/${queueId}`
     this.put(key, { hash: '', folder: '', taken: this.read()[key]?.taken ?? [] })
     await this.team(teamId).api.replyQueue(queueId, 'declined', '', {}, {})
+    await this.sync()
+  }
+
+  /** Turns your supervising agent on or off for a plan you have already answered. */
+  async supervise(teamId: string, queueId: string, config: SupervisorConfig | null): Promise<void> {
+    const key = `${teamId}/${queueId}`
+    const entry = this.read()[key]
+    if (!entry?.hash) throw new Error('Approve or start the plan first.')
+    this.put(key, { ...entry, supervisor: cleanSupervisor(config) })
+    if (config) this.deps.supervisor?.retry(key)
     await this.sync()
   }
 
@@ -247,6 +260,8 @@ export class SharedQueues {
       }
     }
     if (q && entry.hash) await this.postBoard(q, me, local())
+    // Only what teammates reported for the tasks as they are.
+    if (q && entry.hash && entry.supervisor) this.deps.supervisor?.check(key, entry.supervisor, { ...q, replies: q.replies.filter((r) => r.answer === 'declined' || current(q, r.member, r.hash)) }, me, local(), this.people)
     // Reported only while your approval is for the tasks as they are.
     if (!q || !entry.hash || entry.hash !== hashFor(q, me, !!entry.claim)) return
     const statuses = Object.fromEntries(local().map((t) => [t.shared!.taskId, t.status]))

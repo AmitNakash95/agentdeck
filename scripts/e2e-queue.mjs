@@ -37,6 +37,7 @@ const FAKE = `#!/usr/bin/env node
 const fs = require('fs'), path = require('path'), { execFileSync } = require('child_process')
 const args = process.argv.slice(2)
 if (args.includes('--version')) { console.log('0.0.0 (e2e stand-in)'); process.exit(0) }
+if (args.includes('--strict-mcp-config') && args.includes('-p') && !(args[1] || '').startsWith('Share these')) { const q = fs.readFileSync(0, 'utf8'); console.log(q.includes('every task is now in') ? 'Both finished tasks do what they asked; the editorconfig was declined.' : 'VERDICT: meets the task\\n- the report matches'); process.exit(0) }
 if (args[0] === '-p') { const n = (args[1].match(/^\\d+\\. /gm) || []).length - (args[1].match(/People:[\\s\\S]*?Tasks:/)[0].match(/^\\d+\\. /gm) || []).length; const who = args[1].match(/People:[\\s\\S]*?Tasks:/)[0].match(/^\\d+\\. /gm).length; console.log(JSON.stringify(Array.from({ length: n }, (_, i) => i % who))); process.exit(0) }
 const prompt = args[args.length - 1] || ''
 const task = prompt.split('\\n').filter((l) => l.trim() && !l.startsWith('You are one of several agents')).pop()
@@ -213,6 +214,12 @@ async function main() {
   await amit.reload()
   await amit.run(`const m=await plan('Docs sprint'); all('details',m).forEach(d=>d.open=true)`)
   await amit.shot('06-plan-done')
+  await amit.run(`const m=document.querySelector('.modal.plan'); label('Supervising agent').querySelector('input').click(); await w(500)`)
+  await until("the supervisor's summary", () => amit.run(`await window.api.sharedQueues(); return (await window.api.sharedQueues()).some(t=>t.queues.some(q=>q.name==='Docs sprint'&&q.supervision?.summary))`), 90_000)
+  await amit.reload()
+  await amit.run(`const m=await plan('Docs sprint'); all('details',m).slice(-2).forEach(d=>d.open=true); m.scrollTop=m.scrollHeight`)
+  check(await amit.run(`const t=document.querySelector('.modal.plan').textContent; return t.includes('editorconfig was declined') && t.includes('VERDICT: meets')`), 'the supervisor reviews each task and sums up the plan')
+  await amit.shot('10-supervisor')
   await amit.run(`btn('Close',document.querySelector('.modal.plan')).click(); await openQueue()`)
   await amit.shot('07-queue-menu')
 

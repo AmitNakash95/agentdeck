@@ -362,7 +362,7 @@ kbd{font-family:var(--mono);font-size:.85em;padding:2px 7px;border-radius:6px;bo
 .tile{grid-column:span 2;border-radius:20px;padding:24px;background:linear-gradient(165deg,rgba(26,34,51,.8),rgba(14,18,28,.9));border:1px solid rgba(170,200,255,.11);position:relative;overflow:hidden;min-height:220px;display:flex;flex-direction:column;opacity:0;transform:translateY(28px) scale(.985);transition:opacity .7s var(--ease),transform .7s var(--ease),border-color .3s}
 .tile.in{opacity:1;transform:none}
 .tile:hover{border-color:rgba(170,200,255,.28)}
-.tile.w3{grid-column:span 3}.tile.w4{grid-column:span 4}
+.tile.w3{grid-column:span 3}.tile.w4{grid-column:span 4}.tile.w6{grid-column:span 6}
 .tile h3{font-size:1.25rem;letter-spacing:-.015em;line-height:1.2;font-weight:650}
 .tile p{color:var(--ink-soft);font-size:15px;margin-top:8px}
 .tile .viz{margin-top:auto;padding-top:20px}
@@ -430,7 +430,7 @@ kbd{font-family:var(--mono);font-size:.85em;padding:2px 7px;border-radius:6px;bo
   .callouts li span{display:none}
   .features .lead{grid-template-columns:1fr}
   .bento{grid-template-columns:1fr}
-  .tile,.tile.w3,.tile.w4{grid-column:auto;min-height:0}
+  .tile,.tile.w3,.tile.w4,.tile.w6{grid-column:auto;min-height:0}
 }
 
 /* ---------- light: the page goes to day, the screens stay screens ---------- */
@@ -919,6 +919,10 @@ export const boost = 2
       <h3>Nothing runs unread</h3>
       <p>Each teammate reads the exact text of their tasks and approves on their own computer. An edited task asks again.</p>
       <div class="viz chips"><span>approve</span><span>decline</span><span>withdraw</span></div>
+    </article>
+    <article class="tile w6">
+      <h3>A supervisor, if you want one</h3>
+      <p>Pick an agent to check each finished task against what was asked, then report on the whole plan and what to improve. Optional, since it costs extra tokens.</p>
     </article>
     <article class="tile">
       <h3>Claim the next one</h3>

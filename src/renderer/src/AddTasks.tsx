@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import type { Consent, Person, SharedQueueView, SharedTask, TeamQueues } from '../../shared/sharedqueue'
 import { AGENTS, MODEL_NAME, type AgentId, type Project, type Settings } from '../../shared/types'
 import { ModelPicker } from './ModelPicker'
+import { SupervisorBox } from './SupervisorBox'
 import { ProjectPicker } from './ProjectPicker'
 import { ConsentBoxes } from './SharedQueues'
 
@@ -77,7 +78,7 @@ export function AddTasks({ projects, teams, settings, editing, prefill, onProjec
           const old = before.find((t) => t.prompt === l)
           return { id: old?.id ?? '', title: l.slice(0, 120), prompt: l, agent, ...(model && { model }), assignee: assignee(i) }
         })
-        await window.api.sharedQueueSave(team.teamId, { id: editing?.queue.id, name: name.trim(), repo: project!.key, members, tasks, started: go, share }, repo, share ? consent : { send: false, receive: false })
+        await window.api.sharedQueueSave(team.teamId, { id: editing?.queue.id, name: name.trim(), repo: project!.key, members, tasks, started: go, share }, repo, { ...(share ? consent : { send: false, receive: false }), supervisor: consent.supervisor })
       } else {
         const chosen = model || settings.agentModels[agent]
         await window.api.queueAdd(lines.map((l) => ({ repo, agent, ...(chosen && { model: chosen }), title: l.slice(0, 120), prompt: l })))
@@ -186,6 +187,7 @@ export function AddTasks({ projects, teams, settings, editing, prefill, onProjec
               Let agents pass reports to each other <span className="optional">each person still decides for their own</span>
             </label>
             {share && <ConsentBoxes value={consent} onChange={setConsent} />}
+            <SupervisorBox value={consent.supervisor} tasks={lines.length} onChange={(supervisor) => setConsent({ ...consent, supervisor })} />
             <div className="muted small">Each teammate reads their tasks and approves them before anything runs on their computer. Go starts them; editing a task asks for approval again.</div>
           </div>
         )}

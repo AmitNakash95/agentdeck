@@ -6,10 +6,11 @@ import { basename, isAbsolute, join, sep } from 'node:path'
 import { BrowserWindow, Menu, Notification, app, clipboard, dialog, ipcMain, safeStorage, shell, nativeTheme, screen } from 'electron'
 import type { AgentId, AppCommand, BranchState, TeamToolsView, LoginSupport, NewSessionInput, SkillsView, TeamSkill, TeamSkillsView, Session, Settings, ToolDraft, ToolImportChoice } from '../shared/types'
 import { sessionMetrics } from './metrics'
-import { CLAUDE_MODELS, ollamaModels } from './commands'
+import { CLAUDE_MODELS, ollamaModels, ollamaEnv } from './commands'
 import { Projects } from './projects'
 import { SharedQueues, suggest } from './sharedqueue'
-import type { Consent, Person, SharedQueueDraft } from '../shared/sharedqueue'
+import { askAgent, Supervisor } from './supervisor'
+import type { Consent, Person, SharedQueueDraft, SupervisorConfig } from '../shared/sharedqueue'
 import { releasesUrl, Updates } from './updates'
 import { diagnosticsText } from './diagnostics'
 import { checkEnvironment } from './environment'
@@ -33,7 +34,7 @@ import { ToolFinder } from './tools'
 import { SAVERS } from './savers'
 import { saversView, setTeamSaver, syncTeamSavers } from './savers/teams'
 import { agentAvailability } from './agents'
-import { listBranches, repoKey, repoRoot } from './git'
+import { listBranches, repoKey, repoRoot, diffSinceBase } from './git'
 import { SessionManager } from './sessions'
 import { KnowledgeService } from './knowledge/service'
 import type { Reference } from './knowledge/lessons'
@@ -95,6 +96,23 @@ ipcMain.handle('queue:add', (_e, tasks: unknown) => {
       .map((t) => ({ repo: String(t.repo), agent: t.agent, model: t.model ? String(t.model) : undefined, title: String(t.title).slice(0, 120), prompt: String(t.prompt).slice(0, 4000) }))
   )
 })
+const supervisor = new Supervisor(join(HOME, 'supervisor.json'), {
+  ask: async (config, prompt) => {
+    const claude = await resolveAgent('claude')
+    if (!claude) throw new Error('Claude Code is not installed.')
+    if (config.agent !== 'ollama') return askAgent(claude, config.model, prompt)
+    const model = config.model ?? (await ollamaModels())[0]
+    if (!model) throw new Error('Ollama has no models, or is not running.')
+    return askAgent(claude, model, prompt, ollamaEnv())
+  },
+  diff: async (sessionId) => {
+    const s = sessions.list().find((x) => x.id === sessionId)
+    return s && existsSync(s.worktree) ? (await diffSinceBase(s.worktree, s.baseBranch)).patch : ''
+  },
+  done: (plan) => {
+    if (Notification.isSupported()) new Notification({ title: 'Your supervisor has finished', body: plan }).show()
+  }
+})
 const sharedQueues = new SharedQueues(join(HOME, 'shared-queues.json'), {
   teams: () =>
     teams.all().flatMap((t) => {
@@ -105,6 +123,7 @@ const sharedQueues = new SharedQueues(join(HOME, 'shared-queues.json'), {
   add: (tasks) => orchestrator.add(tasks),
   remove: (id) => orchestrator.remove(id),
   repoKey,
+  supervisor,
   board: async (sessionId, text) => {
     const s = sessions.list().find((x) => x.id === sessionId)
     if (s && existsSync(s.worktree)) writeFileSync(join(s.worktree, BOARD_FILE), text)
@@ -138,6 +157,7 @@ ipcMain.handle('queues:save', (_e, teamId: string, draft: SharedQueueDraft, fold
 ipcMain.handle('queues:remove', (_e, teamId: string, id: string) => sharedQueues.remove(String(teamId), String(id)))
 ipcMain.handle('queues:approve', (_e, teamId: string, id: string, hash: string, folder: string, consent?: Consent) => sharedQueues.approve(String(teamId), String(id), String(hash), knownFolder(folder), consent))
 ipcMain.handle('queues:decline', (_e, teamId: string, id: string) => sharedQueues.decline(String(teamId), String(id)))
+ipcMain.handle('queues:supervise', (_e, teamId: string, id: string, config: SupervisorConfig | null) => sharedQueues.supervise(String(teamId), String(id), config))
 ipcMain.handle('queues:suggest', async (_e, tasks: unknown, people: Person[]) => suggest((Array.isArray(tasks) ? tasks : []).slice(0, 100).map(String), Array.isArray(people) ? people.slice(0, 51) : [], await resolveAgent('claude')))
 ipcMain.handle('projects:list', () => projects.list(sessionRepos()))
 ipcMain.handle('projects:create', async (_e, name: string, teamId?: string) => {

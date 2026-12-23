@@ -1,4 +1,4 @@
-import type { Consent, Person, SharedQueueDraft, TeamQueues } from './sharedqueue'
+import type { Consent, Person, SharedQueueDraft, SupervisorConfig, TeamQueues } from './sharedqueue'
 export type AgentId = 'claude' | 'codex' | 'gemini' | 'ollama' | 'shell'
 
 export const AGENTS: Record<AgentId, { label: string; command: string }> = {
@@ -749,6 +749,7 @@ export interface Api {
   createProject(name: string, teamId?: string): Promise<string | null>
   publishProject(path: string, target: PublishTarget): Promise<void>
   sharedQueues(): Promise<TeamQueues[]>
+  sharedQueueSupervise(teamId: string, id: string, config: SupervisorConfig | null): Promise<void>
   sharedQueueSave(teamId: string, draft: SharedQueueDraft, folder: string, consent?: Consent): Promise<void>
   sharedQueueRemove(teamId: string, queueId: string): Promise<void>
   /** hash: of the tasks you were shown. folder: your clone of the repository. */

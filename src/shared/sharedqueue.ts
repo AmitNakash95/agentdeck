@@ -45,6 +45,19 @@ export interface Consent {
   receive: boolean
   /** Your agents pick up unassigned tasks when they have nothing else in this plan. */
   claim?: boolean
+  /** An agent of yours that reviews each finished task and sums up the plan. Costs tokens; off unless chosen. */
+  supervisor?: SupervisorConfig
+}
+
+export interface SupervisorConfig {
+  agent: 'claude' | 'ollama'
+  model?: string
+}
+
+export interface Supervision {
+  total: number
+  reviews: { taskId: string; title: string; text: string }[]
+  summary?: string
 }
 
 export interface SharedQueue extends Required<SharedQueueDraft> {
@@ -63,6 +76,7 @@ export interface Person {
 }
 
 export interface SharedQueueView extends SharedQueue {
+  supervision?: Supervision
   /** Changes when your tasks in it change: what you approve is exactly what you were shown. */
   hash: string
   /** 'changed': you approved it, but your tasks are different now. */

@@ -239,6 +239,34 @@ describe('your own queue, declining and errors', () => {
   })
 })
 
+describe('your supervising agent', () => {
+  it('can be turned on and off once you have answered, and sees only current reports', async () => {
+    const seen: unknown[] = []
+    const retried: string[] = []
+    const api = { listQueues: async () => ({ me: 'me', people: [], queues: structuredClone(server) }), replyQueue: async () => {} } as unknown as QueueApi
+    const watched = new SharedQueues(join(folder, 'watched.json'), {
+      teams: () => [{ id: 't', name: 'Team', api }],
+      tasks: () => local,
+      add: () => {},
+      remove: () => {},
+      repoKey: async () => 'github.com/acme/app',
+      board: async () => {},
+      deliver: async () => true,
+      supervisor: { check: (_k: string, config: unknown, q: SharedQueue) => void seen.push([config, q.replies.length]), report: () => undefined, retry: (k: string) => void retried.push(k) } as never
+    })
+    await expect(watched.supervise('t', 'q1', { agent: 'claude' })).rejects.toThrow(/Approve or start/)
+    server[0].replies = [{ member: 'lee', answer: 'approved', hash: 'stale', tasks: {} }]
+    await watched.approve('t', 'q1', hashFor(server[0], 'me'), folder)
+    await watched.supervise('t', 'q1', { agent: 'ollama', model: 'qwen3' })
+    expect(seen.at(-1)).toEqual([{ agent: 'ollama', model: 'qwen3' }, 0])
+    expect(retried).toEqual(['t/q1'])
+    expect((await watched.view())[0].queues[0].consent.supervisor).toEqual({ agent: 'ollama', model: 'qwen3' })
+    const calls = seen.length
+    await watched.supervise('t', 'q1', null)
+    expect(seen).toHaveLength(calls)
+  })
+})
+
 describe('when the team server misbehaves', () => {
   it('keeps going through failed claims, reports and listings', async () => {
     let fail = ''

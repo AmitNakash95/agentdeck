@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { holderOf, type Consent, type SharedQueueView, type TeamQueues } from '../../shared/sharedqueue'
 import { AGENTS, type Project } from '../../shared/types'
 import { Icon } from './Icon'
+import { SupervisorBox } from './SupervisorBox'
 import { ProjectPicker } from './ProjectPicker'
 
 const short = (s: string) => s.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
@@ -138,6 +139,22 @@ function PlanDialog({ team, queue: q, projects, onProjects, onEdit, onChanged, o
           </label>
         )}
         {q.share && (mine.length > 0 || claimable) && (owner ? !q.started : q.mine !== 'approved') && <ConsentBoxes value={consent} onChange={setConsent} />}
+        <SupervisorBox
+          value={consent.supervisor}
+          tasks={q.tasks.length}
+          onChange={(supervisor) => {
+            setConsent({ ...consent, supervisor })
+            // Already answered: it starts (or stops) now; otherwise it goes along with Go or Approve.
+            if (q.mine === 'approved') act(window.api.sharedQueueSupervise(team.teamId, q.id, supervisor ?? null))
+          }}
+        />
+        {q.supervision && (
+          <section className="plan-person">
+            <h3>Supervisor <span className="muted small">{q.supervision.reviews.length} of {q.supervision.total} reviewed</span></h3>
+            {q.supervision.summary && <pre>{q.supervision.summary}</pre>}
+            {q.supervision.reviews.map((r) => <details key={r.taskId}><summary>{r.title}</summary><pre>{r.text}</pre></details>)}
+          </section>
+        )}
         {error && <div className="warn" role="alert">{error}</div>}
         <div className="row end">
           {owner && <button type="button" onClick={() => act(window.api.sharedQueueRemove(team.teamId, q.id), onClose)}>Delete</button>}
