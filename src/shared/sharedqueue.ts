@@ -1,0 +1,73 @@
+import type { AgentId, QueueTask } from './types'
+
+/** A task queue shared with teammates through a team server. Only the owner changes it. */
+export interface SharedTask {
+  id: string
+  title: string
+  prompt: string
+  agent: AgentId
+  model?: string
+  /** A member id ('' : nobody yet). */
+  assignee: string
+}
+
+export interface SharedQueueDraft {
+  id?: string
+  name: string
+  /** The repository key (host/owner/name): each member works in their own clone of it. */
+  repo: string
+  /** Member ids invited, besides the owner. */
+  members: string[]
+  tasks: SharedTask[]
+  /** The owner pressed Go. */
+  started: boolean
+  /** Agents may pass their final reports to each other, for members who each allow it. */
+  share?: boolean
+}
+
+/** One member's answer and progress; only that member writes it. */
+export interface QueueReply {
+  member: string
+  /** 'changed' is worked out by the app: the tasks are no longer the ones that were approved. */
+  answer: 'approved' | 'declined' | 'changed'
+  /** Of the tasks that were approved. */
+  hash: string
+  tasks: Record<string, QueueTask['status']>
+  /** Final reports of finished tasks, sent only with that member's permission. */
+  reports?: Record<string, string>
+}
+
+/** What you allow for one queue. Kept on your computer. */
+export interface Consent {
+  /** Your agents' final reports go to the queue. */
+  send: boolean
+  /** Your agents are given teammates' reports. */
+  receive: boolean
+}
+
+export interface SharedQueue extends Required<SharedQueueDraft> {
+  owner: string
+  replies: QueueReply[]
+}
+
+export interface Person {
+  id: string
+  name: string
+}
+
+export interface SharedQueueView extends SharedQueue {
+  /** Changes when your tasks in it change: what you approve is exactly what you were shown. */
+  hash: string
+  /** 'changed': you approved it, but your tasks are different now. */
+  mine: 'none' | 'approved' | 'changed' | 'declined'
+  consent: Consent
+}
+
+export interface TeamQueues {
+  teamId: string
+  teamName: string
+  me: string
+  people: Person[]
+  queues: SharedQueueView[]
+  error?: string
+}

@@ -140,3 +140,21 @@ create table if not exists team_savers (
   enabled_by  text not null,
   enabled_at  timestamptz not null default now()
 );
+
+-- Shared task queues: private to the owner and the invited members. owner and member are a member id, or 'admin' for
+-- the team's creator. Each member writes only their own reply (approved or declined, and how their tasks are going).
+create table if not exists team_queues (
+  id          text primary key,
+  owner       text not null,
+  doc         jsonb not null,
+  updated_at  timestamptz not null default now()
+);
+create table if not exists team_queue_replies (
+  queue_id    text not null references team_queues (id) on delete cascade,
+  member      text not null,
+  answer      text not null check (answer in ('approved', 'declined')),
+  tasks       jsonb not null default '{}',
+  hash        text not null default '',
+  primary key (queue_id, member)
+);
+alter table team_queue_replies add column if not exists reports jsonb not null default '{}';

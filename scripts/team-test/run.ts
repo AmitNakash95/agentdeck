@@ -533,6 +533,38 @@ if (process.env.SKIP_DOCKER) {
       check(rt.kind === 'railway' && rt.team === 'Ops', 'invites: Railway codes round-trip')
     }
 
+    // Shared task queues: private to the invited, changed only by the owner, run only after your own approval.
+    {
+      const { hashFor } = await import('../../src/main/sharedqueue')
+      const admin = machine('queue-admin', { backend: 'selfhosted', user: 'Amit', url: server, token: 'test-team-token-0123456789' })
+      const join_ = async (name: string) => {
+        const t = machine(`queue-${name}`)
+        await t.join(await admin.invite(name), name)
+        return t.serverBackend()!
+      }
+      const owner = admin.serverBackend()!
+      const dana = await join_('Dana Q')
+      const eve = await join_('Eve Q')
+      const danaId = (await dana.listQueues()).me
+      const tasks = [{ id: 't1', title: 'Fix', prompt: 'Fix the login', agent: 'claude' as const, assignee: danaId }]
+      const { id } = await owner.saveQueue({ name: 'Release', repo: 'github.com/acme/app', members: [danaId], tasks, started: false })
+      const seen = await dana.listQueues()
+      check(seen.queues.length === 1 && seen.queues[0].tasks[0].prompt === 'Fix the login' && seen.people.some((p) => p.name === 'Dana Q'), 'queues: an invited member sees the queue and the team')
+      check((await eve.listQueues()).queues.length === 0, 'queues: a member who is not invited does not see it')
+      const refused = (p: Promise<unknown>) => p.then(() => false, () => true)
+      check(await refused(dana.saveQueue({ id, name: 'Mine now', repo: 'github.com/acme/app', members: [danaId], tasks, started: true })), 'queues: a member cannot change it')
+      check(await refused(eve.replyQueue(id, 'approved', 'x', {}, {})), 'queues: an outsider cannot answer it')
+      check(await refused(owner.saveQueue({ name: 'Bad', repo: 'github.com/acme/app', members: [], tasks: [{ ...tasks[0], agent: 'shell' as never }], started: false })), 'queues: a shell task is refused')
+      await eve.removeQueue(id)
+      check((await owner.listQueues()).queues.length === 1, 'queues: only the owner removes it')
+      const hash = hashFor(seen.queues[0], danaId)
+      await dana.replyQueue(id, 'approved', hash, { t1: 'running' }, {})
+      const reply = (await owner.listQueues()).queues[0].replies[0]
+      check(reply.member === danaId && reply.answer === 'approved' && reply.hash === hash && reply.tasks.t1 === 'running', 'queues: the owner sees the answer and progress')
+      await owner.removeQueue(id)
+      check((await dana.listQueues()).queues.length === 0, 'queues: removed for everyone')
+    }
+
     // MCP: remote agents work with the team like a person: sessions, lessons, members.
     {
       const admin = machine('mcp-admin', { backend: 'selfhosted', user: 'Amit', url: server, token: 'test-team-token-0123456789' })

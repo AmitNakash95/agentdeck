@@ -11,6 +11,8 @@ import { portEnv } from './ports'
 
 export const CHECK_LOG = '.agentdeck-check.log'
 export const SUBTASKS_FILE = '.agentdeck-subtasks.md'
+/** Teammates' reports from a shared queue, when both sides allow it. */
+export const TEAMWORK_FILE = '.agentdeck-teamwork.md'
 export const MAX_CHECK_ATTEMPTS = 3
 const CHECK_TIMEOUT = 10 * 60_000
 const HISTORY_LIMIT = 500

@@ -1,4 +1,5 @@
 import type { ContextEntry, ContextSet, Decision, Learning, Member, Presence, SharedTool, SkillFile, TeamInfo, TeamSkill, ToolDraft } from '../../shared/types'
+import type { Person, QueueReply, SharedQueue, SharedQueueDraft } from '../../shared/sharedqueue'
 import { http, type AddResult, type TeamBackend } from './backend'
 
 /**
@@ -195,6 +196,22 @@ export class SelfHostedBackend implements TeamBackend {
 
   async addDecision(decision: Decision): Promise<void> {
     await this.call('/v1/decisions', 'POST', decision)
+  }
+
+  listQueues(): Promise<{ me: string; people: Person[]; queues: SharedQueue[] }> {
+    return this.call('/v1/queues')
+  }
+
+  saveQueue(draft: SharedQueueDraft): Promise<{ id: string }> {
+    return this.call('/v1/queues', 'POST', draft)
+  }
+
+  async removeQueue(id: string): Promise<void> {
+    await this.call('/v1/queues/remove', 'POST', { id })
+  }
+
+  async replyQueue(id: string, answer: QueueReply['answer'], hash: string, tasks: QueueReply['tasks'], reports: QueueReply['reports']): Promise<void> {
+    await this.call('/v1/queues/reply', 'POST', { id, answer, hash, tasks, reports })
   }
 
   async upsertPresence(rows: Presence[]): Promise<void> {

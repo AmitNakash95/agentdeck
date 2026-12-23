@@ -1,35 +1,54 @@
 import { useEffect, useState } from 'react'
-import { AGENTS, type AgentId, type QueueState, type Session, type Settings } from '../../shared/types'
+import type { SharedQueueView, TeamQueues } from '../../shared/sharedqueue'
+import type { Project, QueueState, Session, Settings } from '../../shared/types'
+import { AddTasks, type Prefill } from './AddTasks'
+import { Icon } from './Icon'
+import { SharedQueues, waitingForYou } from './SharedQueues'
 
-/** One task a line: run a few at a time, each in its own session. Agents' proposals wait here for your approval. */
-export function Queue({ sessions, onOpen, compact }: { sessions: Session[]; onOpen: (id: string) => void; compact?: boolean }) {
+const DOT: Record<string, string> = { running: 'working', done: 'done', failed: 'needs-you', proposed: 'needs-you' }
+
+/** Your tasks, each run in its own session, and the queues shared with your team. Agents' proposals wait here for your approval. */
+export function Queue({ sessions, onOpen, compact, prefill, onPrefilled }: {
+  sessions: Session[]
+  onOpen: (id: string) => void
+  compact?: boolean
+  /** A work plan started elsewhere (New session): opens the dialog with it. */
+  prefill?: Prefill | null
+  onPrefilled?: () => void
+}) {
   // In the sidebar it folds to its title and how many tasks are still to do.
   const [shown, setShown] = useState(() => !compact || localStorage.getItem('agentdeck.queue') === 'open')
   const [queue, setQueue] = useState<QueueState>({ tasks: [], paused: false, spentTokens: 0 })
   const [settings, setSettings] = useState<Settings | null>(null)
-  const [adding, setAdding] = useState(false)
-  const [repo, setRepo] = useState('')
-  const [agent, setAgent] = useState<AgentId>('claude')
-  const [text, setText] = useState('')
+  const [projects, setProjects] = useState<Project[]>([])
+  const [teams, setTeams] = useState<TeamQueues[]>([])
+  const [adding, setAdding] = useState<{ editing?: { team: TeamQueues; queue: SharedQueueView }; prefill?: Prefill } | null>(null)
   const load = () => void window.api.queue().then(setQueue)
+  const loadSettings = () => void window.api.settings().then((r) => setSettings(r.settings))
+  const loadProjects = () => void window.api.projects().then((p) => setProjects(p ?? []))
+  const loadShared = () => void window.api.sharedQueues().then((t) => setTeams(t ?? []))
   useEffect(() => {
     load()
-    void window.api.settings().then((r) => setSettings(r.settings))
+    loadSettings()
+    loadShared()
     const t = setInterval(load, 4000)
-    return () => clearInterval(t)
+    const s = setInterval(loadShared, 20_000)
+    return () => (clearInterval(t), clearInterval(s))
   }, [])
-  const repos = [...new Set(sessions.map((s) => s.repo))]
-  const chosen = repo || repos[0] || ''
-  const set = (patch: Partial<Settings>) => void window.api.setSettings(patch).then(setSettings)
+  useEffect(() => {
+    if (adding || shown) loadProjects()
+  }, [!!adding, shown, sessions.length])
+  useEffect(() => {
+    if (!prefill) return
+    loadSettings()
+    loadShared()
+    setAdding({ prefill })
+    onPrefilled?.()
+  }, [prefill])
   const then = (p: Promise<unknown>) => void p.then(load)
-
-  const add = () => {
-    const tasks = text.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => ({ repo: chosen, agent, title: l.slice(0, 120), prompt: l }))
-    if (!tasks.length) return
-    then(window.api.queueAdd(tasks))
-    setText('')
-    setAdding(false)
-  }
+  const open = (next: NonNullable<typeof adding>) => (loadSettings(), loadShared(), setAdding(next))
+  const invited = waitingForYou(teams)
+  const hasShared = teams.some((t) => t.queues.length)
 
   const left = queue.tasks.filter((t) => t.status !== 'done').length
   const proposals = queue.tasks.filter((t) => t.status === 'proposed').length
@@ -41,56 +60,63 @@ export function Queue({ sessions, onOpen, compact }: { sessions: Session[]; onOp
         <h2>
           {compact ? (
             <button className="queue-fold" aria-expanded={shown} onClick={fold}>
-              <span className="chev">›</span> Task queue{left > 0 && ` · ${left}`}
+              <span className="chev">›</span> Task queue{left > 0 && <span className="queue-meta">{left}</span>}
               {proposals > 0 && <span className="badge" title="Proposed by an agent, waiting for your approval">{proposals}</span>}
+              {invited > 0 && <span className="badge" title="Work plans waiting for your approval">{invited} to approve</span>}
             </button>
           ) : (
             'Task queue'
           )}
         </h2>
-        {shown && (<>
-        {queue.tasks.length > 0 && <button onClick={() => then(window.api.queuePause(!queue.paused && !overBudget))}>{queue.paused || overBudget ? 'Resume' : 'Pause'}</button>}
-        <button disabled={!repos.length} title={repos.length ? 'Add tasks' : 'Start one session on a repository first'} onClick={() => setAdding(!adding)}>Add tasks</button>
-        </>)}
+        {queue.tasks.length > 0 && (
+          <button className="icon-button" aria-label={queue.paused || overBudget ? 'Resume' : 'Pause'} title={queue.paused || overBudget ? 'Resume the queue' : 'Pause: start no more tasks'} onClick={() => then(window.api.queuePause(!queue.paused && !overBudget))}>
+            <Icon name={queue.paused || overBudget ? 'play' : 'pause'} size={13} />
+          </button>
+        )}
+        <button className="icon-button" aria-label="Add tasks" title="Add tasks" onClick={() => (!shown && fold(), open({}))}>
+          <Icon name="plus" size={14} />
+        </button>
       </div>
       {shown && (<>
       {overBudget && <p className="warn">Token limit reached. Resume to count again from zero.</p>}
-      {adding && (
-        <div className="queue-add">
-          <select aria-label="Repository" value={chosen} onChange={(e) => setRepo(e.target.value)}>
-            {repos.map((r) => <option key={r} value={r}>{r.split(/[\\/]/).pop()}</option>)}
-          </select>
-          <select aria-label="Agent" value={agent} onChange={(e) => setAgent(e.target.value as AgentId)}>
-            {(Object.keys(AGENTS) as AgentId[]).filter((a) => a !== 'shell').map((a) => <option key={a} value={a}>{AGENTS[a].label}</option>)}
-          </select>
-          <textarea aria-label="Tasks, one per line" rows={4} placeholder="One task per line" value={text} onChange={(e) => setText(e.target.value)} />
-          {settings && (
-            <div className="row">
-              <label>At once <input type="number" min={1} max={20} value={settings.maxParallel} onChange={(e) => set({ maxParallel: Number(e.target.value) })} /></label>
-              <label>Token limit <input type="number" min={0} step={100000} value={settings.queueTokenBudget} title="0 means no limit" onChange={(e) => set({ queueTokenBudget: Number(e.target.value) })} /></label>
-            </div>
-          )}
-          <button className="primary" disabled={!text.trim()} onClick={add}>Queue them</button>
-        </div>
+      {queue.paused && !overBudget && <p className="queue-meta">Paused</p>}
+      {!queue.tasks.length && !hasShared && (
+        <p className="empty-note">Line up tasks and they run on their own, each on its own branch.</p>
       )}
-      {!queue.tasks.length && !adding && <p className="empty-note">Line up tasks and they run a few at a time, each on its own branch.</p>}
+      <SharedQueues teams={teams} projects={projects} onProjects={loadProjects} onEdit={(team, q) => open({ editing: { team, queue: q } })} onChanged={() => (loadShared(), load())} />
       <ul>
         {queue.tasks.map((t) => (
           <li key={t.id}>
-            <span className={`queue-status ${t.status}`}>{t.status}</span>
-            {t.sessionId && sessions.some((s) => s.id === t.sessionId) ? (
-              <button className="queue-title" onClick={() => onOpen(t.sessionId!)}>{t.title}</button>
-            ) : (
-              <span className="queue-title">{t.title}</span>
-            )}
-            {(t.status === 'proposed' || t.status === 'failed') && <button onClick={() => then(window.api.queueApprove(t.id))}>{t.status === 'failed' ? 'Retry' : 'Approve'}</button>}
-            <button aria-label={`Remove ${t.title}`} onClick={() => then(window.api.queueRemove(t.id))}>✕</button>
+            <div className="queue-row">
+              <span className={`dot ${DOT[t.status] ?? ''}`} title={t.status} />
+              {t.sessionId && sessions.some((s) => s.id === t.sessionId) ? (
+                <button className="queue-title" title={t.title} onClick={() => onOpen(t.sessionId!)}>{t.title}</button>
+              ) : (
+                <span className="queue-title" title={t.title}>{t.title}</span>
+              )}
+              {(t.status === 'proposed' || t.status === 'failed') && <button className="queue-act" onClick={() => then(window.api.queueApprove(t.id))}>{t.status === 'failed' ? 'Retry' : 'Approve'}</button>}
+              <button className="queue-remove" aria-label={`Remove ${t.title}`} onClick={() => then(window.api.queueRemove(t.id))}>
+                <Icon name="close" size={11} />
+              </button>
+            </div>
             {t.status === 'proposed' && <pre>{t.prompt}</pre>}
             {t.error && <p className="warn">{t.error}</p>}
           </li>
         ))}
       </ul>
       </>)}
+      {adding && settings && (
+        <AddTasks
+          projects={projects}
+          teams={teams}
+          settings={settings}
+          editing={adding.editing}
+          prefill={adding.prefill}
+          onProjects={loadProjects}
+          onClose={() => setAdding(null)}
+          onDone={() => (setAdding(null), load(), loadSettings(), loadShared())}
+        />
+      )}
     </section>
   )
 }
