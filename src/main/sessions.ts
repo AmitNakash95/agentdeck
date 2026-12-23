@@ -58,7 +58,7 @@ function contextDir(teamId: string, repoKey: string): string {
 export { agentCommand, hasClaudeConversation } from './commands'
 import { copyIncluded } from './worktree-files'
 import { freeSlot, portEnv } from './ports'
-import { CHECK_LOG, SUBTASKS_FILE, TEAMWORK_FILE, type Host } from './orchestrator'
+import { CHECK_LOG, SUBTASKS_FILE, TEAMWORK_FILE, BOARD_FILE, type Host } from './orchestrator'
 import { agentCommand, remoteName, ollamaEnv, ollamaModels } from './commands'
 
 export class SessionManager extends EventEmitter {
@@ -332,6 +332,7 @@ export class SessionManager extends EventEmitter {
     await g.excludeInRepo(repo, `/${CHECK_LOG}`)
     await g.excludeInRepo(repo, `/${SUBTASKS_FILE}`)
     await g.excludeInRepo(repo, `/${TEAMWORK_FILE}`)
+    await g.excludeInRepo(repo, `/${BOARD_FILE}`)
     // Only a new worktree: one that already exists keeps its own files.
     await copyIncluded(repo, worktree).catch((e) => console.error('.worktreeinclude:', e))
 

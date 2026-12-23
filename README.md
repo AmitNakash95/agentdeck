@@ -44,6 +44,19 @@
 2. **You approve it.** It waits in **Tools → Lesson review**; no session reads it until you say so.
 3. **Everyone's next agent knows it.** A teammate starts a Codex session on the same repository, and the lesson is already in its `.agentdeck/LEARNINGS.md`.
 
+## Plan work as a team
+
+Write the tasks, pick who is in, decide who does what and press **Go**. Each teammate's agents run on their own computer; a team server keeps everyone in step.
+
+![Deciding who does what in a work plan](assets/work-plan.png)
+
+- **Nothing runs unread.** Each teammate reads the exact text of their tasks and approves on their own computer; an edited task asks again.
+- **No two agents on one task.** Free tasks can be claimed, and the server gives each to one person only.
+- **Agents know where things stand.** Every agent in the plan has a live board of who has what and how it is going.
+- **Reports cross over only if both sides allow it.**
+
+Shared plans need a team server. See [Features](#features) for the details.
+
 ## Why AgentDeck?
 
 One agent in one terminal is easy. Five agents across three repos and two teammates gets messy fast: they overwrite each other's files, you forget which one is waiting for you, and the bug one agent figured out on Monday gets figured out again on Tuesday.
@@ -197,6 +210,7 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 - **Sidebar width**: drag the sidebar's edge (or focus it and use the arrow keys); double-click resets it.
 - **Any project**: pick one you use, **Browse…** to any git repository, or **New…** to create one (a `main` branch with a first commit). A project with no remote can be published later: to GitHub through the GitHub CLI (`gh`), private by default, or to Bitbucket, GitLab and others by pasting the address of an empty repository. New session has the same choices.
 - **Work plans** (team servers only, not Personal or Supabase): in Add tasks choose **Work plan with teammates**, pick who is in, and drag tasks between people (or press **Suggest** to have Claude Code propose a split), then **Go**. Only you and the people you pick can see the plan. Each teammate reads the exact text of their tasks, picks their copy of the project and approves before anything runs on their computer; a task edited afterwards needs approval again. Tasks run while the member's AgentDeck is open. An existing team server needs updating first (re-run its setup or deploy script).
+- **Claiming and the status board**: leave a task unassigned and anyone in the plan can tick **Let my agents claim free tasks**, after reading it. Their app claims one when it has nothing else from the plan in hand; the server gives each task to one person, and reassigning a task frees a claim from someone who is away. Each agent in a plan has `.agentdeck-board.md`: every task, who has it and its status, refreshed about every 15 seconds while members' apps are open.
 - **Agents passing reports**: a plan can let agents share. Each person separately chooses to send their agents' final reports and to give their agents teammates' reports; both are off until ticked. Reports arrive in `.agentdeck-teamwork.md`, marked as information rather than instructions, and a running agent is told when it is idle. Reports can quote your code, so send them only to people who may see it.
 - **Splitting a job**: an agent can propose subtasks (`propose_tasks`). Nothing runs until you approve; each branches from the proposer's branch, and when they finish their reports are written to `.agentdeck-subtasks.md` and the proposer is told.
 - **Done means**: give a repository a check command (New session → More options). When an agent finishes a turn that changed something, it runs; a failure goes back to the agent with the output in `.agentdeck-check.log`, three times at most. Like the setup command it is stored on your computer and never read from the repository.
@@ -310,7 +324,7 @@ npm run dist           # unsigned, unpacked app for this OS in dist/
 | Agents, models, Ollama | `src/main/commands.ts`, `src/main/agents.ts` |
 | Updates (announce, install on your click) | `src/main/updates.ts`, `src/main/self-update.ts` |
 | Parallel work: task queue, proposed subtasks, done check, overlaps, ports, recall | `src/main/orchestrator.ts`, `src/main/parallel.ts`, `src/main/ports.ts`, `src/renderer/src/Queue.tsx`, `src/renderer/src/AddTasks.tsx` |
-| Shared queues; new and published projects | `src/main/sharedqueue.ts`, `server/queues.mjs`, `src/renderer/src/SharedQueues.tsx`, `src/main/projects.ts` |
+| Shared queues; new and published projects | `src/main/sharedqueue.ts`, `server/queues.mjs`, `scripts/e2e-queue.mjs` (`npm run e2e:queue`), `src/renderer/src/SharedQueues.tsx`, `src/main/projects.ts` |
 | Team skills; backups versioned in git | `src/main/skills.ts`, `src/main/gitbackup.ts` |
 | Initial context (preprompt and files per team and project) | `src/shared/context.ts`, `src/main/initialcontext.ts`, `server/context.mjs`, `src/renderer/src/InitialContext.tsx` |
 | Website (landing page, published to GitHub Pages when `site/` changes on main) | `site/index.html`, `.github/workflows/pages.yml` |

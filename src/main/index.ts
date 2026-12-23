@@ -1,4 +1,4 @@
-import { TEAMWORK_FILE } from './orchestrator'
+import { TEAMWORK_FILE, BOARD_FILE } from './orchestrator'
 import { resolveAgent } from './agents'
 import { AGENTS, MODEL_NAME, type PublishTarget } from '../shared/types'
 import { mkdirSync } from 'node:fs'
@@ -105,6 +105,10 @@ const sharedQueues = new SharedQueues(join(HOME, 'shared-queues.json'), {
   add: (tasks) => orchestrator.add(tasks),
   remove: (id) => orchestrator.remove(id),
   repoKey,
+  board: async (sessionId, text) => {
+    const s = sessions.list().find((x) => x.id === sessionId)
+    if (s && existsSync(s.worktree)) writeFileSync(join(s.worktree, BOARD_FILE), text)
+  },
   deliver: async (sessionId, text, tell) => {
     const host = sessions.host()
     const s = host.list().find((x) => x.id === sessionId)

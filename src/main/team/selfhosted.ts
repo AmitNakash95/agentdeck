@@ -210,6 +210,10 @@ export class SelfHostedBackend implements TeamBackend {
     await this.call('/v1/queues/remove', 'POST', { id })
   }
 
+  async claimTask(id: string, task: string): Promise<boolean> {
+    return (await this.call<{ won: boolean }>('/v1/queues/claim', 'POST', { id, task })).won
+  }
+
   async replyQueue(id: string, answer: QueueReply['answer'], hash: string, tasks: QueueReply['tasks'], reports: QueueReply['reports']): Promise<void> {
     await this.call('/v1/queues/reply', 'POST', { id, answer, hash, tasks, reports })
   }

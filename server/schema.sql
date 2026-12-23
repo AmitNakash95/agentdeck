@@ -158,3 +158,9 @@ create table if not exists team_queue_replies (
   primary key (queue_id, member)
 );
 alter table team_queue_replies add column if not exists reports jsonb not null default '{}';
+create table if not exists team_queue_claims (
+  queue_id    text not null references team_queues (id) on delete cascade,
+  task_id     text not null,
+  member      text not null,
+  primary key (queue_id, task_id)
+);

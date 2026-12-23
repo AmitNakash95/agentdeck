@@ -43,12 +43,19 @@ export interface Consent {
   send: boolean
   /** Your agents are given teammates' reports. */
   receive: boolean
+  /** Your agents pick up unassigned tasks when they have nothing else in this plan. */
+  claim?: boolean
 }
 
 export interface SharedQueue extends Required<SharedQueueDraft> {
   owner: string
   replies: QueueReply[]
+  /** Unassigned tasks a member has taken: task id to member id. The first to claim wins. */
+  claims?: Record<string, string>
 }
+
+/** Who has a task: the person it was given to, else whoever claimed it. */
+export const holderOf = (q: Pick<SharedQueue, 'claims'>, t: SharedTask): string => t.assignee || q.claims?.[t.id] || ''
 
 export interface Person {
   id: string

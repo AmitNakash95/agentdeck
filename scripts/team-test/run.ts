@@ -561,6 +561,23 @@ if (process.env.SKIP_DOCKER) {
       await dana.replyQueue(id, 'approved', hash, { t1: 'running' }, {})
       const reply = (await owner.listQueues()).queues[0].replies[0]
       check(reply.member === danaId && reply.answer === 'approved' && reply.hash === hash && reply.tasks.t1 === 'running', 'queues: the owner sees the answer and progress')
+      const pool = [{ id: 'p1', title: 'Free', prompt: 'Free task', agent: 'claude' as const, assignee: '' }]
+      const open = (await owner.saveQueue({ name: 'Pool', repo: 'github.com/acme/app', members: [danaId], tasks: pool, started: true })).id
+      check(!(await eve.claimTask(open, 'p1').catch(() => false)), 'queues: an outsider cannot claim')
+      check(!(await dana.claimTask(open, 'p1')), 'queues: nobody claims before approving')
+      await dana.replyQueue(open, 'approved', 'x', {}, {})
+      const race = await Promise.all([dana.claimTask(open, 'p1'), owner.claimTask(open, 'p1')])
+      check(race.filter(Boolean).length === 1, 'queues: two claims at once, one winner')
+      await dana.replyQueue(open, 'declined', '', {}, {})
+      check((await owner.claimTask(open, 'p1')) && (await owner.listQueues()).queues.find((q) => q.id === open)?.claims?.p1 !== danaId, 'queues: stepping out frees the claim')
+      await dana.replyQueue(open, 'approved', 'x', {}, {})
+      await owner.saveQueue({ id: open, name: 'Pool', repo: 'github.com/acme/app', members: [danaId], tasks: [...pool, { ...pool[0], id: 'p2' }], started: true })
+      await dana.claimTask(open, 'p2')
+      await owner.saveQueue({ id: open, name: 'Pool', repo: 'github.com/acme/app', members: [], tasks: [...pool, { ...pool[0], id: 'p2' }], started: true })
+      check(!(await owner.listQueues()).queues.find((q) => q.id === open)?.claims?.p2, 'queues: removing a member frees their claims')
+      await owner.saveQueue({ id: open, name: 'Pool', repo: 'github.com/acme/app', members: [danaId], tasks: [{ ...pool[0], assignee: danaId }], started: true })
+      check(!(await owner.listQueues()).queues.find((q) => q.id === open)?.claims?.p1, 'queues: giving a claimed task to someone frees the claim')
+      await owner.removeQueue(open)
       await owner.removeQueue(id)
       check((await dana.listQueues()).queues.length === 0, 'queues: removed for everyone')
     }

@@ -681,7 +681,8 @@ function NewSession({
   onPlan: (p: Prefill) => void
 }) {
   const [queued, setQueued] = useState('')
-  const [parallel, setParallel] = useState(false)
+  const [parallel, setParallel] = useState(true)
+  const [atOnce, setAtOnce] = useState(3)
   // '' = the team this repo was last used with (decided by the main process).
   const [teamId, setTeamId] = useState(initialTeam ?? '')
   const [repo, setRepo] = useState(recentRepos()[0] ?? '')
@@ -714,6 +715,9 @@ function NewSession({
     void Promise.all([window.api.agents(), window.api.settings()]).then(([a, { settings }]) => {
       setInstalled(a)
       setFavorite(settings.favoriteAgent)
+      // The queue's own setting: the box shows what will happen.
+      setParallel(settings.maxParallel > 1)
+      setAtOnce(Math.max(settings.maxParallel, 2))
       setDefaults(settings.agentModels)
       setSetups(settings.repoSetup)
       setChecks(settings.repoCheck)
@@ -779,7 +783,7 @@ function NewSession({
       rememberRepo(repo)
       const extra = queued.split('\n').map((l) => l.trim()).filter(Boolean)
       if (extra.length && agent !== 'shell') {
-        if (parallel) await window.api.setSettings({ maxParallel: 3 })
+        await window.api.setSettings({ maxParallel: parallel ? atOnce : 1 })
         const chosen = model.trim() || defaults[agent]
         await window.api.queueAdd(extra.map((l) => ({ repo: s.repo, agent, ...(chosen && { model: chosen }), title: l.slice(0, 120), prompt: l })))
       }

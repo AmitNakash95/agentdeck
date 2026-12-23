@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import type { Consent, SharedQueueView, TeamQueues } from '../../shared/sharedqueue'
+import { holderOf, type Consent, type SharedQueueView, type TeamQueues } from '../../shared/sharedqueue'
 import { AGENTS, type Project } from '../../shared/types'
 import { Icon } from './Icon'
 import { ProjectPicker } from './ProjectPicker'
@@ -10,7 +10,7 @@ const DOT: Record<string, string> = { running: 'working', done: 'done', failed: 
 
 /** You were given tasks you have not answered, or they changed since you approved them. */
 export const waitingForYou = (teams: TeamQueues[]) =>
-  teams.flatMap((t) => t.queues.filter((q) => q.owner !== t.me && (q.mine === 'none' || q.mine === 'changed') && q.tasks.some((x) => x.assignee === t.me))).length
+  teams.flatMap((t) => t.queues.filter((q) => q.owner !== t.me && (q.mine === 'none' || q.mine === 'changed') && q.tasks.some((x) => x.assignee === t.me || !x.assignee))).length
 
 export function ConsentBoxes({ value, onChange }: { value: Consent; onChange: (c: Consent) => void }) {
   return (
@@ -41,8 +41,8 @@ export function SharedQueues({ teams, projects, onProjects, onEdit, onChanged }:
   return (
     <>
       {all.map(({ key, team, queue: q }) => {
-        const done = q.tasks.filter((t) => q.replies.find((r) => r.member === t.assignee)?.tasks[t.id] === 'done').length
-        const asked = q.owner !== team.me && (q.mine === 'none' || q.mine === 'changed') && q.tasks.some((t) => t.assignee === team.me)
+        const done = q.tasks.filter((t) => q.replies.find((r) => r.member === holderOf(q, t))?.tasks[t.id] === 'done').length
+        const asked = q.owner !== team.me && (q.mine === 'none' || q.mine === 'changed') && q.tasks.some((t) => t.assignee === team.me || !t.assignee)
         return (
           <button key={key} type="button" className="session queue-row" onClick={() => setOpenKey(key)}>
             <Icon name="users" size={12} />
@@ -87,15 +87,17 @@ function PlanDialog({ team, queue: q, projects, onProjects, onEdit, onChanged, o
     return () => window.removeEventListener('keydown', esc)
   }, [onClose])
   const copy = folder || projects.find((p) => p.key === q.repo)?.path || ''
-  const mine = q.tasks.filter((t) => t.assignee === team.me)
+  const mine = q.tasks.filter((t) => holderOf(q, t) === team.me)
+  const free = q.tasks.filter((t) => !holderOf(q, t))
+  const claimable = q.tasks.some((t) => !t.assignee)
   const act = (p: Promise<unknown>, then?: () => void) => void p.then(() => (setError(''), onChanged(), then?.()), (e: Error) => setError(short(e.message)))
   const go = (started: boolean) => {
-    if (started && mine.length && !copy) return setError(`Choose your copy of ${q.repo}: press Edit and pick it.`)
+    if (started && (mine.length || (consent.claim && claimable)) && !copy) return setError(`Choose your copy of ${q.repo}: press Edit and pick it.`)
     act(window.api.sharedQueueSave(team.teamId, { id: q.id, name: q.name, repo: q.repo, members: q.members, tasks: q.tasks, started, share: q.share }, copy, consent))
   }
   const answer = (member: string) => q.replies.find((r) => r.member === member)
   const said = { approved: 'approved', declined: 'declined', changed: 'has not seen the latest changes' }
-  const people = [team.me, q.owner, ...q.members, ''].filter((id, i, a) => a.indexOf(id) === i && q.tasks.some((t) => t.assignee === id))
+  const people = [team.me, q.owner, ...q.members, ''].filter((id, i, a) => a.indexOf(id) === i && q.tasks.some((t) => holderOf(q, t) === id))
 
   return createPortal(
     <div className="modal-bg" onClick={onClose}>
@@ -104,9 +106,9 @@ function PlanDialog({ team, queue: q, projects, onProjects, onEdit, onChanged, o
         <div className="muted small">{q.repo} · {team.teamName} · {owner ? 'your plan' : `from ${name(q.owner)}`} · {q.started ? 'running' : 'not started'}</div>
         {people.map((id) => (
           <section key={id} className="plan-person">
-            <h3>{id ? name(id) : 'Unassigned'} {id && id !== q.owner && <span className="muted small">{said[answer(id)?.answer as keyof typeof said] ?? 'not answered'}</span>}</h3>
+            <h3>{id ? name(id) : 'Free to claim'} {id && id !== q.owner && <span className="muted small">{said[answer(id)?.answer as keyof typeof said] ?? 'not answered'}</span>}</h3>
             <ul>
-              {q.tasks.filter((t) => t.assignee === id).map((t) => {
+              {q.tasks.filter((t) => holderOf(q, t) === id).map((t) => {
                 const status = answer(id)?.tasks[t.id]
                 const report = answer(id)?.reports?.[t.id]
                 return (
@@ -114,7 +116,7 @@ function PlanDialog({ team, queue: q, projects, onProjects, onEdit, onChanged, o
                     <span className={`dot ${DOT[status ?? ''] ?? ''}`} title={status ?? 'waiting'} />
                     <span className="plan-title">{t.title}</span>
                     <span className="queue-meta">{`${AGENTS[t.agent].label}${t.model ? ` · ${t.model}` : ''}`}</span>
-                    {id === team.me && !owner && t.prompt !== t.title && <pre>{t.prompt}</pre>}
+                    {(id === team.me || !id) && !owner && t.prompt !== t.title && <pre>{t.prompt}</pre>}
                     {report && <details><summary>Report</summary><pre>{report}</pre></details>}
                   </li>
                 )
@@ -123,13 +125,19 @@ function PlanDialog({ team, queue: q, projects, onProjects, onEdit, onChanged, o
           </section>
         ))}
         {!owner && q.mine === 'changed' && <p className="warn">Your tasks changed since you approved them. Read them again.</p>}
-        {!owner && mine.length > 0 && q.mine !== 'approved' && (
+        {!owner && (mine.length > 0 || claimable) && q.mine !== 'approved' && (
           <>
             <label className="muted small" htmlFor="plan-copy">Your copy of this project</label>
             <ProjectPicker id="plan-copy" value={copy} projects={projects.filter((p) => p.key === q.repo)} onChange={setFolder} onProjects={onProjects} />
           </>
         )}
-        {q.share && mine.length > 0 && (owner ? !q.started : q.mine !== 'approved') && <ConsentBoxes value={consent} onChange={setConsent} />}
+        {claimable && (owner ? !q.started : q.mine !== 'approved') && (
+          <label className="check-row">
+            <input type="checkbox" checked={!!consent.claim} onChange={(e) => setConsent({ ...consent, claim: e.target.checked })} />
+            Let my agents claim free tasks <span className="optional">{free.length} now, one at a time</span>
+          </label>
+        )}
+        {q.share && (mine.length > 0 || claimable) && (owner ? !q.started : q.mine !== 'approved') && <ConsentBoxes value={consent} onChange={setConsent} />}
         {error && <div className="warn" role="alert">{error}</div>}
         <div className="row end">
           {owner && <button type="button" onClick={() => act(window.api.sharedQueueRemove(team.teamId, q.id), onClose)}>Delete</button>}
@@ -137,9 +145,9 @@ function PlanDialog({ team, queue: q, projects, onProjects, onEdit, onChanged, o
           {!owner && q.mine !== 'declined' && <button type="button" onClick={() => act(window.api.sharedQueueDecline(team.teamId, q.id))}>{q.mine === 'approved' ? 'Withdraw' : 'Decline'}</button>}
           <button type="button" onClick={onClose}>Close</button>
           {owner && <button type="button" className={q.started ? '' : 'primary'} onClick={() => go(!q.started)}>{q.started ? 'Stop' : 'Go'}</button>}
-          {!owner && mine.length > 0 && q.mine !== 'approved' && (
-            <button type="button" className="primary" disabled={!copy} title="Lets these tasks, exactly as shown, run on your computer once the plan is started" onClick={() => act(window.api.sharedQueueApprove(team.teamId, q.id, q.hash, copy, consent))}>
-              Approve my {mine.length} {mine.length === 1 ? 'task' : 'tasks'}
+          {!owner && (mine.length > 0 || claimable) && q.mine !== 'approved' && (
+            <button type="button" className="primary" disabled={!copy || (!mine.length && !consent.claim)} title="Lets these tasks, exactly as shown, run on your computer once the plan is started" onClick={() => act(window.api.sharedQueueApprove(team.teamId, q.id, q.hash, copy, consent))}>
+              {mine.length ? `Approve my ${mine.length} ${mine.length === 1 ? 'task' : 'tasks'}` : 'Join and claim'}
             </button>
           )}
         </div>
