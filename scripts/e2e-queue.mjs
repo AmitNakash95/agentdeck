@@ -2,6 +2,7 @@
 // (the owner and two teammates) and a stand-in for the `claude` CLI, so nothing calls a model or asks for permission.
 // Run after `npm run build`: `npm run e2e:queue [screenshot folder]`. macOS and Linux with zsh.
 import { execFileSync, spawn } from 'node:child_process'
+import { createHash, randomUUID } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
@@ -94,7 +95,7 @@ async function app(name, port) {
   await new Promise((r) => (ws.onopen = r))
   const waiting = new Map()
   let id = 0
-  ws.onmessage = (e) => { const m = JSON.parse(e.data); waiting.get(m.id)?.(m.result); waiting.delete(m.id) }
+  ws.onmessage = (e) => { const m = JSON.parse(e.data); const done = waiting.get(m.id); waiting.delete(m.id); if (typeof done === 'function') done(m.result) }
   const send = (method, params) => new Promise((r) => (waiting.set(++id, r), ws.send(JSON.stringify({ id, method, params }))))
   const run = async (js) => {
     const r = await send('Runtime.evaluate', { expression: `(async()=>{${HELPERS}${js}})()`, awaitPromise: true, returnByValue: true })
@@ -121,7 +122,12 @@ async function main() {
   const origin = 'https://github.com/acme-e2e/shop.git'
   const folders = { amit: [repo('shop-amit', origin), repo('scratch-app')], dana: [repo('shop-dana', origin)], lee: [repo('shop-lee', origin)] }
   const tokens = { amit: TOKEN }
-  for (const who of ['dana', 'lee', 'noa']) tokens[who] = (await api(TOKEN, '/v1/members', { name: who[0].toUpperCase() + who.slice(1) })).token
+  // Teammates go straight into the database with tokens made here, so nothing the server sends ends up in a file.
+  for (const who of ['dana', 'lee', 'noa']) {
+    tokens[who] = `e2e-${who}-${randomUUID()}`
+    const hash = createHash('sha256').update(tokens[who]).digest('hex')
+    execFileSync('docker', ['exec', PG, 'psql', '-U', 'postgres', '-qc', `insert into members (id, name, token_hash) values ('${randomUUID()}', '${who[0].toUpperCase() + who.slice(1)}', '${hash}')`], { stdio: 'pipe' })
+  }
   for (const who of ['amit', 'dana', 'lee']) {
     mkdirSync(join(tmp, who, 'teams', 'acme'), { recursive: true })
     writeFileSync(join(tmp, who, 'teams', 'acme', 'config.json'), JSON.stringify({ backend: 'selfhosted', url: SERVER, token: tokens[who], team: 'Acme team', user: who }))
