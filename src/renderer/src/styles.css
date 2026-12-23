@@ -876,7 +876,8 @@ button.news-item:active:not(:disabled) { transform: none; box-shadow: none; }
 .setup-check li.missing { color: var(--muted); }
 .setup-check code { flex-basis: 100%; margin-inline-start: 20px; user-select: all; font-size: 11.5px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.empty:has(.setup-check) { overflow: auto; max-height: 100%; }
+/* Scrolls when the setup list is long. The padding keeps the icon's glow inside, where a scroll box would cut it off. */
+.empty:has(.setup-check) { overflow: auto; max-height: 100%; max-width: 560px; padding: 60px 60px 24px; }
 .crash { margin: auto; max-width: 560px; padding: 24px; }
 .crash pre { overflow: auto; max-height: 30vh; white-space: pre-wrap; }
 
@@ -975,3 +976,5 @@ html[data-platform='darwin'] .popout { padding-top: 10px; }
 .plan-person ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .plan-person li { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 4px 8px; align-items: center; }
 .plan-person li pre, .plan-person li details { grid-column: 2 / -1; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11.5px; color: var(--muted); }
+.supervisor-pick{gap:8px;margin-left:24px}
+.plan .plan-person pre{white-space:pre-wrap}
