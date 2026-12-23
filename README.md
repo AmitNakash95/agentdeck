@@ -36,7 +36,7 @@
 
 [**macOS (Apple Silicon)**](https://github.com/AmitNakash95/agentdeck/releases/latest/download/AgentDeck-mac-arm64.dmg) · [**macOS (Intel)**](https://github.com/AmitNakash95/agentdeck/releases/latest/download/AgentDeck-mac-x64.dmg) · [**Windows**](https://github.com/AmitNakash95/agentdeck/releases/latest/download/AgentDeck-win-x64.exe) · [**Linux AppImage**](https://github.com/AmitNakash95/agentdeck/releases/latest/download/AgentDeck-linux-x86_64.AppImage) · [**Linux .deb**](https://github.com/AmitNakash95/agentdeck/releases/latest/download/AgentDeck-linux-amd64.deb)
 
-[All releases, checksums and release candidates](https://github.com/AmitNakash95/agentdeck/releases). First launch of an unsigned build: see the status note above. Later versions install from the app: **Settings → General → Updates → Update and restart**. To check what you downloaded: [verifying a download](docs/RELEASING.md#verifying-a-download).
+[All releases and checksums](https://github.com/AmitNakash95/agentdeck/releases). First launch of an unsigned build: see the status note above. Later versions install from the app: **Settings → General → Updates → Update and restart**. To check what you downloaded: [verifying a download](docs/RELEASING.md#verifying-a-download).
 
 ## Team memory in 30 seconds
 
@@ -168,7 +168,7 @@ claude mcp add --transport http agentdeck https://your-team.example.com/mcp --he
 
 An agent can only change its own sessions. Give a shared or CI agent its own invite, so you can remove it on its own.
 
-`team_lessons` and `save_lesson` are not remote-only: every local session AgentDeck starts (Claude Code, Codex, Gemini CLI, a local Ollama model) already has its own copy of these two tools for its project's team, with nothing to turn on. This endpoint is for agents outside AgentDeck itself.
+`team_lessons` and `save_lesson` are not remote-only: every local session AgentDeck starts (Claude Code, Codex, Gemini CLI, a local Ollama model) already has its own copy of these two tools for its project's team, with nothing to turn on (Codex and Gemini CLI need Node.js on your `PATH` for them). This endpoint is for agents outside AgentDeck itself.
 
 ## Features
 
@@ -247,7 +247,7 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 - **Import** asks about each lesson or tool that changed since the backup: keep current, use the backup's, or keep both. Tools from a backup are added only if you tick them, with their scripts shown, since a script runs on your computer. AgentDeck keeps a private snapshot before anything that would lose history.
 
 **Updates**
-- AgentDeck checks its GitHub releases every 6 hours and **tells you** when there is a new version. Nothing downloads or installs until you click **Update and restart**, unless you allow it in Settings: then it downloads in the background and installs when you restart. Every download is checked against its checksum, and it is never a downgrade. One click downloads the right file for your computer, installs it and reopens AgentDeck, asking first if an agent is working. Windows, the Linux AppImage and macOS install it themselves; a `.deb` opens in your system's installer; a copy running from the disk image, or from a folder it cannot write to, gets the download page. A pre-release build (`0.1.0-rc.N`) is offered newer pre-releases and then the full release; a full release is only ever offered full releases.
+- AgentDeck checks its GitHub releases every 6 hours and **tells you** when there is a new version. Nothing downloads or installs until you click **Update and restart**, unless you allow it in Settings: then it downloads in the background and installs when you restart. Every download is checked against its checksum, and it is never a downgrade. One click downloads the right file for your computer, installs it and reopens AgentDeck, asking first if an agent is working. Windows, the Linux AppImage and macOS install it themselves; a `.deb` opens in your system's installer; a copy running from the disk image, or from a folder it cannot write to, gets the download page.
 
 **Comfort**
 - **Menu bar / tray icon** with the sessions that need you; closing the window keeps agents running. **Open at login**, quietly into the menu bar or tray.
