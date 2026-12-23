@@ -1,11 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 - **Add tasks** is its own dialog with Cancel, a model choice, and a **Run in parallel** tick that reveals how many at once.
 - Pick any project (Browse), create a new git project, and publish it to GitHub or another host, from Add tasks and New session.
 - Work plans on team servers: pick teammates, drag tasks between people (Claude can suggest), each approves their own before they run; an optional supervising agent reviews each finished task and sums up the plan, agents can claim free tasks without collisions, read a live board of who is doing what, and pass reports to each other when both sides allow it. Update your team server to use them.
 - New session has an optional Queue work section, the sidebar can be resized, and the task queue menu matches the rest of the app.
+- The welcome screen no longer cuts off the glow around the icon.
 
 ## 0.1.0
 
