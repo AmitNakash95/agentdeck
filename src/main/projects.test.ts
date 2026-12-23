@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { Projects } from './projects'
 
@@ -44,8 +44,10 @@ describe('projects', () => {
     writeFileSync(file, '{"not": "a list"}')
     const projects = new Projects(file)
     expect(projects.saved()).toEqual([])
-    expect(await projects.pick(made)).toBe(made)
-    expect((await projects.list([made, join(home, 'gone')])).map((p) => p.path)).toEqual([made])
+    // Git answers in its own spelling: forward slashes and long names on Windows.
+    const picked = await projects.pick(made)
+    expect(basename(picked)).toBe('picked')
+    expect((await projects.list([picked, join(home, 'gone')])).map((p) => p.path)).toEqual([picked])
   })
 
   it('pushes to the address you give, and not twice', async () => {
