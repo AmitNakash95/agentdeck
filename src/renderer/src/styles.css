@@ -150,7 +150,7 @@ kbd { font: 11px system-ui; opacity: 0.6; margin-inline-start: 6px; letter-spaci
 .pad { padding: 16px; }
 
 /* Layout: the sidebar is the heavier structural layer; content sits on the base. */
-.app { display: grid; grid-template-columns: 264px 1fr; gap: 10px; padding: 10px; height: 100%; }
+.app { display: grid; grid-template-columns: var(--side, 264px) 1fr; gap: 10px; padding: 10px; height: 100%; }
 /* Only the strip above the panels (and the sidebar's top and the toolbar) drag the window. The frame itself must not: dialogs
    render inside it, and a drag region swallows clicks. */
 .app::before { content: ''; position: fixed; inset: 0 0 auto 0; height: 10px; -webkit-app-region: drag; }
@@ -835,7 +835,7 @@ button.news-item:active:not(:disabled) { transform: none; box-shadow: none; }
 .remote-row { display: flex; flex-wrap: wrap; gap: 4px 18px; }
 
 /* The Overview beside the sessions. In a narrow window it lies over them instead of squeezing the terminal. */
-.app.with-panel { grid-template-columns: 264px minmax(0, 1fr) 360px; }
+.app.with-panel { grid-template-columns: var(--side, 264px) minmax(0, 1fr) 360px; }
 .overview-panel {
   display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden;
   background: var(--glass); border: 1px solid var(--glass-rim); border-radius: var(--r-xl);
@@ -849,7 +849,7 @@ button.news-item:active:not(:disabled) { transform: none; box-shadow: none; }
 .overview-panel .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .overview-panel .review-banner { flex-wrap: wrap; }
 @media (max-width: 1280px) {
-  .app.with-panel { grid-template-columns: 264px minmax(0, 1fr); }
+  .app.with-panel { grid-template-columns: var(--side, 264px) minmax(0, 1fr); }
   .overview-panel { position: fixed; top: 10px; bottom: 10px; right: 10px; width: 360px; z-index: 5; background: var(--bg, Canvas); }
 }
 .overview-panel .row-item.change .bar { display: none; }
@@ -876,28 +876,58 @@ button.news-item:active:not(:disabled) { transform: none; box-shadow: none; }
 .setup-check li.missing { color: var(--muted); }
 .setup-check code { flex-basis: 100%; margin-inline-start: 20px; user-select: all; font-size: 11.5px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.empty:has(.setup-check) { overflow: auto; max-height: 100%; }
+/* Scrolls when the setup list is long. The padding keeps the icon's glow inside, where a scroll box would cut it off. */
+.empty:has(.setup-check) { overflow: auto; max-height: 100%; max-width: 560px; padding: 60px 60px 24px; }
 .crash { margin: auto; max-width: 560px; padding: 24px; }
 .crash pre { overflow: auto; max-height: 30vh; white-space: pre-wrap; }
 
-/* Parallel work: the task queue. */
+/* Parallel work: the task queue. Its rows are the session list's: a dot, a title, a small note. */
 .queue { margin-bottom: 16px; padding: 14px 16px; }
-.queue-head { display: flex; align-items: center; gap: 8px; }
-.queue-head h2 { flex: 1; margin: 0; font-size: 14px; }
-.queue ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
-.queue li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.queue li pre, .queue li p { flex-basis: 100%; margin: 0; white-space: pre-wrap; font-size: 11.5px; color: var(--muted); }
-.queue-title { flex: 1; min-width: 0; text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.queue-status { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); width: 66px; flex: none; }
-.queue-status.proposed { color: var(--amber); } .queue-status.done { color: var(--t-green); } .queue-status.failed { color: var(--t-red); }
-.queue-add { display: grid; gap: 8px; margin-top: 10px; }
-.queue-add input[type='number'] { width: 110px; margin-inline-start: 6px; }
+.queue-head { display: flex; align-items: center; gap: 4px; }
+.queue-head h2 { flex: 1; min-width: 0; margin: 0; font-size: 14px; }
+.queue-head .icon-button { width: 26px; height: 26px; }
+.queue ul { list-style: none; margin: 4px 0 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.queue li pre, .queue li p { margin: 2px 8px 6px 24px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11.5px; color: var(--muted); }
+.queue-row { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 30px; padding: 2px 8px; border-radius: 10px; }
+div.queue-row:hover { background: rgba(var(--ink), 0.07); }
+.queue .dot { flex: none; }
+.queue-title { flex: 1; min-width: 0; text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+.queue button.queue-title { background: none; border-color: transparent; box-shadow: none; padding: 2px 0; }
+.queue .queue-act { padding: 1px 8px; font-size: 11px; }
+.queue .queue-remove { background: none; border-color: transparent; box-shadow: none; padding: 2px; color: var(--muted); opacity: 0; }
+.queue-row:hover .queue-remove, .queue-remove:focus-visible { opacity: 1; }
+.queue-meta { flex: none; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.session.queue-row { display: flex; }
+.session.queue-row .session-title { flex: 1; text-align: start; font-size: 12.5px; }
+.session.queue-row .badge { margin: 0; }
+
+.add-tasks { display: flex; flex-direction: column; gap: 6px; overflow-x: hidden; }
+/* A tall dialog scrolls; its fields must not be squeezed to fit instead. */
+.add-tasks > * { flex-shrink: 0; }
+.add-tasks .project-picker, .add-tasks .project-picker > *, .add-tasks .share-box, .add-tasks fieldset { min-width: 0; }
+.add-tasks select, .add-tasks textarea { max-width: 100%; }
+.add-tasks .grow { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.add-tasks .grow select, .add-tasks .grow input { width: 100%; }
+.add-tasks label.inline { display: flex; align-items: center; gap: 8px; }
+.add-tasks label.inline input { width: 120px; }
+.share-box { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; border: 1px solid var(--line); border-radius: 11px; padding: 10px 12px; }
+.share-box fieldset { border: none; padding: 0; margin: 4px 0 0; }
+.share-box legend { font-size: 12px; color: var(--muted); padding: 0; }
+.share-head { align-items: center; }
+.share-head .grow { font-size: 12px; color: var(--muted); }
+.assign { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.assign li { display: flex; align-items: center; gap: 8px; }
+.assign li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+.assign li select { flex: none; max-width: 180px; }
+.project-picker { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.publish { display: grid; gap: 6px; }
+button.link { background: none; border: none; box-shadow: none; padding: 0; text-decoration: underline; color: inherit; }
+
 
 /* The lesson review queue lives in Tools; the Overview only says that lessons wait. */
 .review-banner { margin-bottom: 16px; }
 .modal.review.inline { animation: none; box-shadow: none; width: 100%; max-width: 760px; height: min(620px, calc(100vh - 220px)); margin-top: 14px; }
 .setting button, .diagnostics button { white-space: nowrap; flex: none; }
-.queue button.queue-title { background: none; border-color: transparent; box-shadow: none; padding: 2px 0; text-decoration: underline; text-underline-offset: 3px; }
 /* A session's warnings: one icon, details on demand. */
 .warnings { position: relative; flex: none; }
 .warnings-button { display: flex; align-items: center; gap: 4px; padding: 4px 9px; color: var(--muted); }
@@ -919,18 +949,32 @@ button.news-item:active:not(:disabled) { transform: none; box-shadow: none; }
 html[data-platform='darwin'] .popout { padding-top: 10px; }
 .warnings-pop.rightward { right: auto; left: 0; }
 /* The queue under the session list: folded to one line until you open it. */
-.queue.compact { margin: 0; padding: 6px 2px 0; border-top: 1px solid var(--line); max-height: 42%; overflow-y: auto; flex: 0 1 auto; min-height: 0; }
+.queue.compact { margin: 0; padding: 6px 0 0; border-top: 1px solid var(--line); max-height: 45%; overflow-y: auto; overflow-x: hidden; flex: 0 1 auto; min-height: 0; }
 .sidebar > .queue.compact { flex: 0 1 auto; }
-.queue.compact .queue-head { flex-wrap: wrap; }
-.queue.compact h2 { flex-basis: 100%; font-size: 12px; }
-.queue-fold { display: flex; align-items: center; gap: 6px; width: 100%; background: transparent; border-color: transparent; box-shadow: none; padding: 2px 6px; font-weight: 600; color: var(--muted); }
+.queue.compact h2 { font-size: 10.5px; }
+.queue-fold { display: flex; align-items: center; gap: 6px; width: 100%; background: transparent; border-color: transparent; box-shadow: none; padding: 4px 8px; color: var(--muted); font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.09em; }
 .queue-fold .chev { display: inline-block; transition: transform 0.15s ease; }
 .queue-fold[aria-expanded='true'] .chev { transform: rotate(90deg); }
-.queue.compact .queue-status { width: auto; }
-.queue.compact li { gap: 4px; font-size: 12px; }
-.queue.compact li button:not(.queue-title) { padding: 2px 8px; }
-.queue.compact li .queue-title { flex-basis: 100%; order: -1; }
-.queue.compact .queue-add .row { flex-wrap: wrap; }
-.queue.compact ul { gap: 0; }
-.queue.compact li { padding: 7px 4px; }
-.queue.compact li + li { border-top: 1px solid var(--line); }
+.queue-fold .badge { text-transform: none; letter-spacing: 0; margin: 0; white-space: nowrap; }
+
+/* The sidebar's edge. */
+.resizer { position: fixed; top: 24px; bottom: 24px; width: 6px; border-radius: 3px; cursor: col-resize; z-index: 5; -webkit-app-region: no-drag; touch-action: none; }
+.resizer:hover, .resizer:active, .resizer:focus-visible { background: color-mix(in srgb, var(--accent) 55%, transparent); }
+
+/* Work plans. */
+.add-tasks .tabs { align-self: flex-start; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.modal .chip { display: flex; align-items: center; gap: 6px; margin: 0; padding: 4px 12px; border: 1px solid var(--line); border-radius: 999px; font-size: 12.5px; }
+.modal .chip.on { color: var(--text); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.board { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }
+.board section { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 6px; padding: 8px; border: 1px solid var(--line); border-radius: 11px; min-height: 70px; }
+.board h3 { margin: 0; display: flex; justify-content: space-between; }
+.board .card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 8px; border: 1px solid var(--line); border-radius: 9px; background: rgba(var(--ink), 0.05); cursor: grab; font-size: 12px; overflow-wrap: anywhere; }
+.consent { display: grid; margin-inline-start: 4px; }
+.modal.plan { display: flex; flex-direction: column; gap: 6px; overflow-x: hidden; }
+.modal.plan > * { flex-shrink: 0; min-width: 0; }
+.plan-person ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.plan-person li { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 4px 8px; align-items: center; }
+.plan-person li pre, .plan-person li details { grid-column: 2 / -1; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11.5px; color: var(--muted); }
+.supervisor-pick{gap:8px;margin-left:24px}
+.plan .plan-person pre{white-space:pre-wrap}

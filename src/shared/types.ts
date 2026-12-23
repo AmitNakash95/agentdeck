@@ -1,3 +1,4 @@
+import type { Consent, Person, SharedQueueDraft, SupervisorConfig, TeamQueues } from './sharedqueue'
 export type AgentId = 'claude' | 'codex' | 'gemini' | 'ollama' | 'shell'
 
 export const AGENTS: Record<AgentId, { label: string; command: string }> = {
@@ -480,12 +481,26 @@ export interface QueueTask extends TaskProposal {
   baseBranch?: string
   /** The session that proposed it, told when it finishes. */
   parent?: string
+  /** It came from a queue shared with your team, and you approved it. */
+  shared?: { teamId: string; queueId: string; taskId: string }
   sessionId?: string
   createdAt: number
   startedAt?: number
   report?: string
   error?: string
 }
+
+/** A repository you can start work on. */
+export interface Project {
+  path: string
+  name: string
+  /** Its repository key (host/owner/name, or a local one when it has no origin). */
+  key: string
+  /** It has an origin remote. */
+  published: boolean
+}
+
+export type PublishTarget = { kind: 'github'; private: boolean } | { kind: 'url'; url: string }
 
 export interface QueueState {
   tasks: QueueTask[]
@@ -728,7 +743,20 @@ export interface Api {
   diagnostics(): Promise<string>
   environment(): Promise<EnvironmentCheck[]>
   queue(): Promise<QueueState>
-  queueAdd(tasks: Pick<QueueTask, 'repo' | 'agent' | 'title' | 'prompt'>[]): Promise<void>
+  queueAdd(tasks: Pick<QueueTask, 'repo' | 'agent' | 'model' | 'title' | 'prompt'>[]): Promise<void>
+  projects(): Promise<Project[]>
+  /** Asks where to put it, then creates a folder with a git repository. null: cancelled. */
+  createProject(name: string, teamId?: string): Promise<string | null>
+  publishProject(path: string, target: PublishTarget): Promise<void>
+  sharedQueues(): Promise<TeamQueues[]>
+  sharedQueueSupervise(teamId: string, id: string, config: SupervisorConfig | null): Promise<void>
+  sharedQueueSave(teamId: string, draft: SharedQueueDraft, folder: string, consent?: Consent): Promise<void>
+  sharedQueueRemove(teamId: string, queueId: string): Promise<void>
+  /** hash: of the tasks you were shown. folder: your clone of the repository. */
+  sharedQueueApprove(teamId: string, queueId: string, hash: string, folder: string, consent?: Consent): Promise<void>
+  sharedQueueDecline(teamId: string, queueId: string): Promise<void>
+  /** Who should do each task: an agent's suggestion, or an even split when it cannot give one. */
+  sharedQueueSuggest(tasks: string[], people: Person[]): Promise<{ assignees: string[]; by: 'claude' | 'split' }>
   queueApprove(id: string): Promise<void>
   queueRemove(id: string): Promise<void>
   queuePause(paused: boolean): Promise<void>

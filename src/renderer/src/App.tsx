@@ -2,12 +2,15 @@ import { ReviewBadge, useReviewCount } from './Review'
 import { NextStep, PrChip } from './Branch'
 import { NewLessons } from './NewLessons'
 import { Changes } from './Changes'
+import type { Prefill } from './AddTasks'
+import { ProjectPicker } from './ProjectPicker'
+import { Resizer, useSidebarWidth } from './Resizer'
 import { Queue } from './Queue'
 import { warningCount, WorkNotices } from './WorkNotices'
 import { SetupCheck } from './Setup'
 import { SubAgents } from './SubAgents'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { AGENTS, STATE_LABEL, needsYou, sessionState, type AgentId, type LinearIssue, type Presence, type Session, type Settings, type TeamsView } from '../../shared/types'
+import { AGENTS, STATE_LABEL, needsYou, sessionState, type AgentId, type LinearIssue, type Presence, type Project, type Session, type Settings, type TeamsView } from '../../shared/types'
 import { disposeTerminal, getTerminal, setTerminalTheme } from './terminals'
 import { Dashboard } from './Dashboard'
 import { TicketPicker } from './Linear'
@@ -220,10 +223,12 @@ export function App() {
     if (active && active.id !== activeId) setActiveId(active.id)
   }, [active, activeId])
   const waiting = sessions.filter(needsYou).length
+  const [sideWidth, setSideWidth] = useSidebarWidth()
+  const [plan, setPlan] = useState<Prefill | null>(null)
   const split = splitId && splitId !== active?.id ? (sessions.find((s) => s.id === splitId) ?? null) : null
 
   return (
-    <div className={`app ${panel && !popped && view !== 'overview' ? 'with-panel' : ''}`}>
+    <div className={`app ${panel && !popped && view !== 'overview' ? 'with-panel' : ''}`} style={{ '--side': `${sideWidth}px` } as React.CSSProperties}>
       <aside className="sidebar">
         <div className="brand">
           <img className="for-dark" src={mark} alt="" />
@@ -359,7 +364,7 @@ export function App() {
           })}
         </nav>
         )}
-        {view === 'sessions' && sessions.length > 0 && <Queue compact sessions={sessions} onOpen={openSession} />}
+        {view === 'sessions' && <Queue compact sessions={sessions} onOpen={openSession} prefill={plan} onPrefilled={() => setPlan(null)} />}
         <div className="spacer" />
         <div className="footer">
         <button className="team-status" onClick={() => setShowTeam(true)} title={offline.map((t) => `${t.name}: ${t.error}`).join('\n') || 'Your teams'}>
@@ -373,6 +378,7 @@ export function App() {
         </button>
         </div>
       </aside>
+      <Resizer width={sideWidth} onWidth={setSideWidth} />
       <main className="main">
         {view === 'overview' ? (
           <Dashboard sessions={sessions} teammates={teammates} teams={teams} onOpen={openSession} onTools={() => openTools('ideas')} onReview={() => openTools('review')} />
@@ -447,6 +453,7 @@ export function App() {
       {showSettings && settings && <SettingsDialog settings={settings} onClose={() => setShowSettings(false)} />}
       {showNew && (
         <NewSession
+          onPlan={(p) => (setShowNew(false), setNewTeam(undefined), setView('sessions'), setPlan(p))}
           teams={teams}
           initialTeam={newTeam}
           onClose={() => (setShowNew(false), setNewTeam(undefined))}
@@ -664,13 +671,18 @@ function NewSession({
   teams,
   initialTeam,
   onClose,
-  onCreated
+  onCreated,
+  onPlan
 }: {
   teams: TeamsView | null
   initialTeam?: string
   onClose: () => void
   onCreated: (s: Session) => void
+  onPlan: (p: Prefill) => void
 }) {
+  const [queued, setQueued] = useState('')
+  const [parallel, setParallel] = useState(true)
+  const [atOnce, setAtOnce] = useState(3)
   // '' = the team this repo was last used with (decided by the main process).
   const [teamId, setTeamId] = useState(initialTeam ?? '')
   const [repo, setRepo] = useState(recentRepos()[0] ?? '')
@@ -695,11 +707,17 @@ function NewSession({
   const [remote, setRemote] = useState(false)
   const [remoteDefault, setRemoteDefault] = useState(false)
   const [more, setMore] = useState(false)
+  const [projects, setProjects] = useState<Project[]>([])
+  const loadProjects = () => void window.api.projects().then((p) => setProjects(p ?? []))
+  useEffect(loadProjects, [])
 
   useEffect(() => {
     void Promise.all([window.api.agents(), window.api.settings()]).then(([a, { settings }]) => {
       setInstalled(a)
       setFavorite(settings.favoriteAgent)
+      // The queue's own setting: the box shows what will happen.
+      setParallel(settings.maxParallel > 1)
+      setAtOnce(Math.max(settings.maxParallel, 2))
       setDefaults(settings.agentModels)
       setSetups(settings.repoSetup)
       setChecks(settings.repoCheck)
@@ -763,6 +781,12 @@ function NewSession({
       })
       if (ticket) localStorage.setItem('agentdeck.startTicket', String(startTicket))
       rememberRepo(repo)
+      const extra = queued.split('\n').map((l) => l.trim()).filter(Boolean)
+      if (extra.length && agent !== 'shell') {
+        await window.api.setSettings({ maxParallel: parallel ? atOnce : 1 })
+        const chosen = model.trim() || defaults[agent]
+        await window.api.queueAdd(extra.map((l) => ({ repo: s.repo, agent, ...(chosen && { model: chosen }), title: l.slice(0, 120), prompt: l })))
+      }
       if (check.trim() !== (checks[repo] ?? '')) void window.api.setSettings({ repoCheck: { ...checks, [repo]: check.trim() } })
       if (setup.trim() !== (setups[repo] ?? '')) void window.api.setSettings({ repoSetup: { ...setups, [repo]: setup.trim() } })
       localStorage.setItem('agentdeck.agent', agent)
@@ -789,15 +813,7 @@ function NewSession({
         </label>
         <input id="ns-task" autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder={ticket ? 'Session name' : 'e.g. Fix login redirect'} />
         <label htmlFor="ns-repo">Repository</label>
-        <div className="row field-row">
-          <select id="ns-repo" value={repo} onChange={(e) => setRepo(e.target.value)}>
-            {!repo && <option value="">Choose…</option>}
-            {[...new Set([repo, ...recentRepos()].filter(Boolean))].map((r) => (
-              <option key={r} value={r}>{r}</option>
-            ))}
-          </select>
-          <button type="button" onClick={() => void window.api.pickRepo().then((r) => r && setRepo(r))}>Browse…</button>
-        </div>
+        <ProjectPicker id="ns-repo" value={repo} projects={projects} recent={recentRepos()} teamId={teamId} onChange={setRepo} onProjects={loadProjects} />
         {teams && teams.teams.length > 1 && (
           <>
             <label htmlFor="ns-team">Share with</label>
@@ -920,6 +936,22 @@ function NewSession({
           )}
           </div>
         </details>
+        {agent !== 'shell' && (
+          <details className="more-options">
+            <summary>
+              Queue work <span className="optional">optional · more tasks for this project, run after you create</span>
+            </summary>
+            <div className="more-body">
+              <label htmlFor="ns-queue">Tasks <span className="optional">one per line</span></label>
+              <textarea id="ns-queue" rows={3} value={queued} onChange={(e) => setQueued(e.target.value)} />
+              <label className="check-row">
+                <input type="checkbox" checked={parallel} onChange={(e) => setParallel(e.target.checked)} />
+                Run in parallel
+              </label>
+              <button type="button" className="fit" disabled={!repo} onClick={() => onPlan({ repo, agent, model: model.trim(), text: queued })}>Plan it with teammates…</button>
+            </div>
+          </details>
+        )}
         {error && <div className="error">{error}</div>}
         <div className="row end">
           <button type="button" onClick={onClose}>Cancel</button>

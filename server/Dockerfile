@@ -12,7 +12,7 @@ RUN apk upgrade --no-cache && apk add --no-cache libstdc++ \
 COPY --from=build /usr/local/bin/node /usr/local/bin/node
 WORKDIR /app
 COPY --from=build /app/node_modules ./node_modules
-COPY package.json index.mjs mcp.mjs repos.mjs context.mjs review.mjs schema.sql ./
+COPY package.json index.mjs mcp.mjs repos.mjs context.mjs review.mjs queues.mjs schema.sql ./
 USER node
 EXPOSE 8787
 CMD ["node", "index.mjs"]
