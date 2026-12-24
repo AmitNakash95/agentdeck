@@ -37,6 +37,7 @@ export function installMenu(command: (c: AppCommand) => void, textSize: (next: (
       label: 'File',
       submenu: [
         { label: 'New Session…', accelerator: 'CmdOrCtrl+N', click: () => command({ type: 'new-session' }) },
+        { label: 'New Session from Ticket…', accelerator: 'CmdOrCtrl+Shift+N', click: () => command({ type: 'tickets' }) },
         ...(mac ? [] : [settingsItem]),
         { type: 'separator' },
         mac ? { role: 'close' } : { role: 'quit' }

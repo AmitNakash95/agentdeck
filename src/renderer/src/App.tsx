@@ -115,6 +115,7 @@ export function App() {
           }
         } else if (c.type === 'open-session') openSession(c.id)
         else if (c.type === 'new-session') setShowNew(true)
+        else if (c.type === 'tickets') (setShowNew(false), setStartOn(null), setBrowsing(true))
         else if (c.type === 'overview') setPanel(true)
         else if (c.type === 'toggle-overview') toggleOverview()
         else if (c.type === 'tools') setView('tools')
@@ -239,6 +240,10 @@ export function App() {
   const split = splitId && splitId !== active?.id ? (sessions.find((s) => s.id === splitId) ?? null) : null
 
   const ticketSources: TicketSource[] = [...(linear ? ['linear' as const] : []), ...(github?.state === 'ready' ? ['github' as const] : [])]
+  // The ticket shortcut with nothing connected opens New session, which says how to connect.
+  useEffect(() => {
+    if (browsing && !ticketSources.length) (setBrowsing(false), setShowNew(true))
+  }, [browsing, ticketSources.length])
 
   return (
     <div className={`app ${panel && !popped && view !== 'overview' ? 'with-panel' : ''}`} style={{ '--side': `${sideWidth}px` } as React.CSSProperties}>
@@ -253,8 +258,8 @@ export function App() {
           <Icon name="plus" size={15} /> New session <kbd>{MOD}N</kbd>
         </button>
         {ticketSources.length > 0 && (
-          <button type="button" className="tickets-open" onClick={() => setBrowsing(true)}>
-            <Icon name="ticket" size={14} /> Tickets
+          <button type="button" className="tickets-open" title="New session from a ticket" onClick={() => setBrowsing(true)}>
+            <Icon name="ticket" size={14} /> Tickets <kbd>{isMac ? '⇧⌘N' : 'Ctrl+Shift+N'}</kbd>
           </button>
         )}
         <div className="tabs view-switch" role="group" aria-label="View">
@@ -475,7 +480,7 @@ export function App() {
         />
       )}
       {showSettings && settings && <SettingsDialog settings={settings} onClose={() => setShowSettings(false)} />}
-      {browsing && (
+      {browsing && ticketSources.length > 0 && (
         <TicketBrowser
           sources={ticketSources}
           sessions={sessions}
