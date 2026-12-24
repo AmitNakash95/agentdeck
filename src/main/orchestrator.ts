@@ -269,8 +269,9 @@ export class Orchestrator {
       if (t.status !== 'queued') continue
       try {
         const s = await this.host.create(
-          { repo: t.repo, agent: t.agent, title: t.title, model: t.model, teamId: t.teamId, baseBranch: t.baseBranch, setup: this.settings().repoSetup[t.repo] },
-          { prompt: t.prompt }
+          { repo: t.repo, agent: t.agent, title: t.title, model: t.model, teamId: t.teamId, baseBranch: t.baseBranch, setup: this.settings().repoSetup[t.repo], ...(t.ticket && { ticket: t.ticket, startTicket: t.startTicket, moreTickets: t.moreTickets }) },
+          // A ticket's first message is written from the ticket as it is when the session starts.
+          t.ticket ? undefined : { prompt: t.prompt }
         )
         Object.assign(t, { status: 'running', sessionId: s.id, startedAt: Date.now() })
         running++

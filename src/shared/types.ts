@@ -88,6 +88,8 @@ export interface Session {
   handoff?: 'finishing' | 'wrapping-up' | 'exiting' | 'stopping' | 'starting'
   /** The Linear ticket or GitHub issue this session works on. */
   ticket?: { identifier: string; title: string; url: string }
+  /** Further tickets the same session works through after `ticket`. */
+  moreTickets?: { identifier: string; title: string; url: string }[]
   /** The model the agent runs (empty: the agent's own default). */
   model?: string
 }
@@ -467,6 +469,8 @@ export interface NewSessionInput {
   ticket?: string
   /** With a ticket: move it to In Progress in Linear. */
   startTicket?: boolean
+  /** Tickets to work through after `ticket`, in this order, in the same session. */
+  moreTickets?: string[]
   /** Work on an existing branch or pull request (a branch name, #12, or its URL) instead of a new branch. */
   from?: string
   /** The model to run (empty: the agent's default; required for Ollama). */
@@ -497,6 +501,12 @@ export interface QueueTask extends TaskProposal {
   model?: string
   teamId?: string
   baseBranch?: string
+  /** A Linear ticket (ENG-12) or GitHub issue (owner/name#12) its session is started from. */
+  ticket?: string
+  /** Move that Linear ticket to In Progress when the session starts. */
+  startTicket?: boolean
+  /** Further tickets for the same session, in order. */
+  moreTickets?: string[]
   /** The session that proposed it, told when it finishes. */
   parent?: string
   /** It came from a queue shared with your team, and you approved it. */
@@ -761,7 +771,7 @@ export interface Api {
   diagnostics(): Promise<string>
   environment(): Promise<EnvironmentCheck[]>
   queue(): Promise<QueueState>
-  queueAdd(tasks: Pick<QueueTask, 'repo' | 'agent' | 'model' | 'title' | 'prompt'>[]): Promise<void>
+  queueAdd(tasks: Pick<QueueTask, 'repo' | 'agent' | 'model' | 'title' | 'prompt' | 'ticket' | 'startTicket' | 'moreTickets'>[]): Promise<void>
   projects(): Promise<Project[]>
   /** Asks where to put it, then creates a folder with a git repository. null: cancelled. */
   createProject(name: string, teamId?: string): Promise<string | null>
@@ -1141,3 +1151,6 @@ export interface RetroState {
   notes: RetroCandidate[]
   error?: string
 }
+
+/** Every ticket a session works on, in order. */
+export const ticketsOf = (s: Pick<Session, 'ticket' | 'moreTickets'>): NonNullable<Session['ticket']>[] => (s.ticket ? [s.ticket, ...(s.moreTickets ?? [])] : [])

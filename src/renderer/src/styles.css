@@ -1023,3 +1023,14 @@ html[data-platform='darwin'] .popout { padding-top: 10px; }
 .retro-note { display: flex; align-items: flex-start; gap: 8px; }
 .retro-note details { min-width: 0; flex: 1; }
 .retro-note pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 12px; }
+
+.ticket-line { display: flex; align-items: center; gap: 4px; }
+.ticket-line > input { flex: none; }
+.ticket-line > .ticket-row { flex: 1; min-width: 0; }
+.ticket-picked { align-items: center; justify-content: flex-end; gap: 10px; }
+.queue-tickets { display: flex; flex-direction: column; gap: 8px; overflow-y: auto; min-height: 0; }
+.queue-tickets ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.queue-tickets li { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 150px) auto; align-items: center; gap: 8px; }
+.queue-tickets li .ticket-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queue-how { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.queue-tickets li.ordered { grid-template-columns: auto minmax(0, 1fr) auto auto; }

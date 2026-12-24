@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AGENTS, sessionState, type SearchHit, type Session } from '../../shared/types'
+import { AGENTS, sessionState, ticketsOf, type SearchHit, type Session } from '../../shared/types'
 import { Icon } from './Icon'
 
 const MOD = navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl+'
@@ -53,7 +53,7 @@ export function SearchResults({ query, sessions, activeId, onOpen }: { query: st
   }, [q])
 
   const named = sessions.filter((s) =>
-    [s.title, s.branch, s.ticket?.identifier, s.ticket?.title, s.repo, AGENTS[s.agent].label].some((f) => f?.toLowerCase().includes(q))
+    [s.title, s.branch, ...ticketsOf(s).flatMap((t) => [t.identifier, t.title]), s.repo, AGENTS[s.agent].label].some((f) => f?.toLowerCase().includes(q))
   )
   const byId = new Map(sessions.map((s) => [s.id, s]))
   const said = (hits ?? []).filter((h) => byId.has(h.id))

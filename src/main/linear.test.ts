@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { LinearClient, LinearKeys, status, ticketPrompt, type Vault } from './linear'
+import { LinearClient, LinearKeys, status, ticketPrompt, ticketsPrompt, type Vault } from './linear'
 import { agentCommand } from './commands'
 import { invoke, quoteArg } from './platform'
 
@@ -137,5 +137,19 @@ describe('LinearKeys', () => {
     expect(keys.get()).toBe('lin_api_secret')
     const api = fakeLinear({ viewer: { viewer: { name: 'Sam' } } })
     expect(await status(keys, api.fn)).toEqual({ connected: true, user: 'Sam', remembered: false })
+  })
+})
+
+describe('several tickets in one session', () => {
+  const t = (n: number, description = '') => ({ id: `i${n}`, identifier: `ENG-${n}`, title: `Task ${n}`, description, url: `https://linear.app/x/ENG-${n}`, state: 'Todo', stateType: 'unstarted' as const, priority: 0, team: 'Eng', project: '', assignee: '', mine: true, createdAt: '', updatedAt: '' })
+
+  it('lists them in order, quoted and cut when long', () => {
+    const text = ticketsPrompt([t(2, 'x'.repeat(4000)), t(1, 'Do it')])
+    expect(text).toContain('one at a time')
+    expect(text.indexOf('1. ENG-2')).toBeLessThan(text.indexOf('2. ENG-1'))
+    expect(text).toContain('> Do it')
+    expect(text).toContain('(cut; the rest is at the link)')
+    expect(text.length).toBeLessThan(4000)
+    expect(ticketsPrompt([t(1)])).toBe(ticketPrompt(t(1)))
   })
 })

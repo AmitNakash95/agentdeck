@@ -290,7 +290,7 @@ export class SessionManager extends EventEmitter {
   /** First messages for agents not yet started (a Linear ticket); used once, never saved. */
   private firstPrompt = new Map<string, string>()
 
-  async create(input: NewSessionInput, from?: { prompt: string; ticket?: NonNullable<Session['ticket']> }): Promise<Session> {
+  async create(input: NewSessionInput, from?: { prompt: string; ticket?: NonNullable<Session['ticket']>; moreTickets?: Session['moreTickets'] }): Promise<Session> {
     const repo = await g.repoRoot(input.repo)
     let model = input.model?.trim() || ''
     if (model && !MODEL_NAME.test(model)) throw new Error(`"${model}" is not a model name.`)
@@ -361,6 +361,7 @@ export class SessionManager extends EventEmitter {
       ...(model && { model }),
       ...(input.agent === 'claude' && (input.remoteControl ?? this.remoteDefault()) && { remoteControl: true }),
       ...(from?.ticket && { ticket: from.ticket }),
+      ...(from?.moreTickets && { moreTickets: from.moreTickets }),
       slot: freeSlot(this.sessions)
     }
     if (from) this.firstPrompt.set(id, from.prompt)

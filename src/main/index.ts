@@ -25,7 +25,7 @@ import { openPr } from './pr'
 import { searchSessions } from './search'
 import { cleanSkill, linkSkills, localSkills, skillsIndex, writeTeamSkills } from './skills'
 import { existsSync, rmSync, writeFileSync } from 'node:fs'
-import { LinearClient, LinearKeys, status as linearStatus, ticketPrompt } from './linear'
+import { LinearClient, LinearKeys, status as linearStatus, ticketsPrompt } from './linear'
 import { ZOOM, linuxAutostart, loadSettings, sanitize, saveSettings } from './settings'
 import { AppTray } from './tray'
 import { installMenu } from './menu'
@@ -84,18 +84,19 @@ sessions.lessons = lessons
 // Initial context (preprompt and files) of each team and project, given to every new agent session.
 const initialContext = new InitialContext(join(HOME, 'initial'))
 sessions.initial = initialContext
-const orchestrator = new Orchestrator(sessions.host(), () => settings, { queue: join(HOME, 'queue.json'), history: join(HOME, 'history.json') })
+const orchestrator = new Orchestrator({ ...sessions.host(), create: (input, from) => (input.ticket ? createSession(input) : sessions.create(input, from)) }, () => settings, { queue: join(HOME, 'queue.json'), history: join(HOME, 'history.json') })
 setInterval(() => void orchestrator.tick().catch((e) => logError(LOGS, 'orchestrator', e)), 5000).unref()
 ipcMain.handle('queue:get', () => orchestrator.queue())
 const projects = new Projects(join(HOME, 'projects.json'))
 const sessionRepos = () => sessions.list().map((s) => s.repo)
+const TICKET_ID = /^([A-Za-z][A-Za-z0-9_]*-\d+|[\w.-]+\/[\w.-]+#\d+)$/
 ipcMain.handle('queue:add', (_e, tasks: unknown) => {
   // Only repositories you picked, created or already work in: the window does not name folders.
   const known = new Set([...projects.saved(), ...sessionRepos()])
   orchestrator.add(
     (Array.isArray(tasks) ? tasks : [])
       .filter((t) => known.has(t?.repo) && t.agent in AGENTS && (!t.model || MODEL_NAME.test(t.model)))
-      .map((t) => ({ repo: String(t.repo), agent: t.agent, model: t.model ? String(t.model) : undefined, title: String(t.title).slice(0, 120), prompt: String(t.prompt).slice(0, 4000) }))
+      .map((t) => ({ repo: String(t.repo), agent: t.agent, model: t.model ? String(t.model) : undefined, title: String(t.title).slice(0, 120), prompt: String(t.prompt).slice(0, 4000), ...(typeof t.ticket === 'string' && TICKET_ID.test(t.ticket) && { ticket: t.ticket, startTicket: t.startTicket === true, ...(Array.isArray(t.moreTickets) && { moreTickets: t.moreTickets.filter((x: unknown): x is string => typeof x === 'string' && TICKET_ID.test(x)).slice(0, 9) }) }) }))
   )
 })
 const supervisor = new Supervisor(join(HOME, 'supervisor.json'), {
@@ -947,15 +948,18 @@ ipcMain.handle('sessions:create', async (_e, input: NewSessionInput) => {
 
 async function createSession(input: NewSessionInput): Promise<Session> {
   if (!input.ticket) return sessions.create(input)
-  const started = (issue: Ticket) => sessions.create(input, { prompt: ticketPrompt(issue), ticket: { identifier: issue.identifier, title: issue.title, url: issue.url } })
-  if (input.ticket.includes('#')) return started(await github.issue(input.ticket))
-  const key = linearKeys.get()
-  if (!key) throw new Error('Connect Linear in Settings first.')
-  const client = new LinearClient(key)
-  const issue = await client.get(input.ticket)
-  const session = await started(issue)
-  // Moving the ticket is a nicety: the session runs whether or not Linear accepts it.
-  if (input.startTicket) void client.start(issue.identifier).catch((e) => console.error('Linear:', (e as Error).message))
+  let linear: LinearClient | undefined
+  const linearClient = () => {
+    const key = linearKeys.get()
+    if (!key) throw new Error('Connect Linear in Settings first.')
+    return (linear ??= new LinearClient(key))
+  }
+  const issues: Ticket[] = []
+  for (const id of [input.ticket, ...(input.moreTickets ?? [])]) issues.push(id.includes('#') ? await github.issue(id) : await linearClient().get(id))
+  const [first, ...more] = issues.map((i) => ({ identifier: i.identifier, title: i.title, url: i.url }))
+  const session = await sessions.create(input, { prompt: ticketsPrompt(issues), ticket: first, ...(more.length && { moreTickets: more }) })
+  // Moving the tickets is a nicety: the session runs whether or not Linear accepts it.
+  if (input.startTicket) for (const i of issues.filter((x) => !x.identifier.includes('#'))) void linearClient().start(i.identifier).catch((e) => console.error('Linear:', (e as Error).message))
   return session
 }
 
