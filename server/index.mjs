@@ -670,16 +670,19 @@ const routes = {
         tickets: tickets(p.tickets),
         member: ownerOf(who)
       }
+      // A hook reporter says how long to keep the session listed, as it only speaks when something happens.
+      const ttl = p.ttlMinutes === undefined ? 1 : p.ttlMinutes
+      if (!Number.isInteger(ttl) || ttl < 1 || ttl > 240) throw new HttpError(400, 'invalid ttlMinutes')
       const before = (await pool.query('select status, tickets from presence where id = $1', [s.session])).rows[0]
       const { rowCount } = await pool.query(
         // A row belongs to whoever created it; others (except the admin) cannot change it. Members appear under
         // their own name.
         `insert into presence (id, repo, user_name, machine, title, branch, agent, status, updated_at, owner, tickets)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, now(), $9, $11)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, now() + make_interval(mins => $12 - 1), $9, $11)
          on conflict (id) do update set repo = $2, user_name = $3, machine = $4, title = $5, branch = $6,
-           agent = $7, status = $8, updated_at = now(), tickets = $11
+           agent = $7, status = $8, updated_at = now() + make_interval(mins => $12 - 1), tickets = $11
          where presence.owner = $9 or presence.owner is null or $10`,
-        [s.session, s.repo, s.user, str(p.machine, 'machine', 200), str(p.title, 'title'), str(p.branch, 'branch'), s.agent, s.status, s.member, who.role === 'admin', s.tickets]
+        [s.session, s.repo, s.user, str(p.machine, 'machine', 200), str(p.title, 'title'), str(p.branch, 'branch'), s.agent, s.status, s.member, who.role === 'admin', s.tickets, ttl]
       )
       if (rowCount) await log.seen(s, before)
     }

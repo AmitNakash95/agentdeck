@@ -284,6 +284,16 @@ if (process.env.SKIP_DOCKER) {
         check((await req(owner, '/v1/presence', 'PUT', [row('a2', 'running', ['not a ticket'])])).status === 400, 'tickets: only ticket ids are accepted')
         await req(owner, '/v1/claims/release', 'POST', { ticket })
         await req(owner, '/v1/presence', 'DELETE', ['a1', 'd2'])
+        const { report } = (await import(new URL('../../server/reporter.mjs', import.meta.url).href)) as { report: (input: unknown, env: Record<string, string>, deps: unknown) => Promise<string | undefined> }
+        const hook = { dir: mkdtempSync(join(tmpdir(), 'hook-')), gitOf: (_: string, a: string) => (a === 'remote' ? 'git@github.com:acme/tickets.git' : `dana/${ticket.toLowerCase()}-x`) }
+        const hookEnv = { AGENTDECK_URL: server, AGENTDECK_TOKEN: member }
+        await report({ session_id: 'ext', cwd: '.', hook_event_name: 'Stop' }, hookEnv, hook)
+        const listed = (await (await req(owner, '/v1/presence?repo=github.com/acme/tickets')).json()) as { id: string; updatedAt: string; tickets?: string[] }[]
+        const ext = listed.find((p) => p.id === 'hook-ext')
+        check(ext?.tickets?.[0] === ticket && Date.parse(ext.updatedAt) > Date.now() + 3_600_000 && (await claimsFor(owner))[0]?.user === 'Dana', 'reporter: a session outside AgentDeck is listed, stays listed, and claims its ticket')
+        await report({ session_id: 'ext', hook_event_name: 'SessionEnd' }, hookEnv, hook)
+        check(!((await (await req(owner, '/v1/presence?repo=github.com/acme/tickets')).json()) as { id: string }[]).some((p) => p.id === 'hook-ext'), 'reporter: and leaves when it ends')
+        await req(owner, '/v1/claims/release', 'POST', { ticket })
       }
 
       // Skills: a member's share waits for the admin; approving replaces the old version; members cannot approve.
