@@ -316,7 +316,7 @@ export function ReviewBadge({ count }: { count: number }) {
   if (count <= 0) return null
   return (
     <span className="tab-badge" role="status" aria-label={`${count} suggested lesson${count === 1 ? '' : 's'} waiting for review`} title="Suggested lessons waiting for review">
-      {count > 99 ? '99+' : count}
+      {count > 999 ? '999+' : count}
     </span>
   )
 }
