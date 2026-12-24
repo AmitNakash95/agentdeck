@@ -44,7 +44,7 @@ import type { Reference } from './knowledge/lessons'
 import { LessonsService } from './team/lessons'
 import { HOME, WORKTREES } from './store'
 import { InitialContext } from './initialcontext'
-import { Teams } from './team/registry'
+import { PERSONAL, Teams } from './team/registry'
 import { iconPath, kitDir } from './kit'
 import { prerequisites, startLocalServer } from './team/setup'
 import { setupRemoteServer } from './team/ssh'
@@ -1038,6 +1038,9 @@ ipcMain.on('sessions:menu', (e, id: string) => {
     { label: 'Open in split view', click: () => command({ type: 'session-action', id, action: 'split' }) },
     ...(s.agent === 'claude'
       ? [{ label: 'Remote control', type: 'checkbox', checked: !!s.remoteControl, click: () => void sessions.setRemoteControl(id, !s.remoteControl).catch(fail) }]
+      : []),
+    ...(sessions.teamOf(s) !== PERSONAL
+      ? [{ label: 'Hidden from teammates', type: 'checkbox' as const, checked: !!s.hidden, click: () => sessions.setHidden(id, !s.hidden) }]
       : []),
     { type: 'separator' },
     live

@@ -656,6 +656,7 @@ function SessionView({
               {' · '}
               {AGENTS[session.agent].label}
               {session.model ? ` (${session.model})` : ''} · {STATE_LABEL[sessionState(session)]}
+              {session.hidden && ' · hidden from team'}
               {session.exitCode !== undefined && session.exitCode !== 0 && ` (${session.exitCode})`}
             </span>
           </div>
@@ -790,6 +791,7 @@ function NewSession({
   const [checks, setChecks] = useState<Settings['repoCheck']>({})
   const [check, setCheck] = useState('')
   const [remote, setRemote] = useState(false)
+  const [hidden, setHidden] = useState(false)
   const [remoteDefault, setRemoteDefault] = useState(false)
   const [more, setMore] = useState(false)
   const [projects, setProjects] = useState<Project[]>([])
@@ -866,6 +868,7 @@ function NewSession({
         ...(from.trim() && { from: from.trim() }),
         ...(setup.trim() && { setup: setup.trim() }),
         ...(agent === 'claude' && { remoteControl: remote }),
+        ...(hidden && { hidden }),
         teamId: teamId || undefined,
         ...(ticket && { ticket: ticket.identifier, startTicket })
       })
@@ -993,6 +996,12 @@ function NewSession({
               ))}
             </select>
           </>
+        )}
+        {teams && teams.teams.length > 1 && teamId !== 'personal' && (
+          <label className="check-row">
+            <input type="checkbox" checked={hidden} onChange={(e) => setHidden(e.target.checked)} />
+            Hide from teammates <span className="optional">they don't see this session; team lessons still apply</span>
+          </label>
         )}
         {agent === 'claude' && (
           <div className="remote-row">

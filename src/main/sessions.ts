@@ -350,6 +350,7 @@ export class SessionManager extends EventEmitter {
       // No task given: name it for the agent; rename it any time.
       title: title || `${AGENTS[input.agent].label} session`,
       ...(input.privateTitle && { privateTitle: true }),
+      ...(input.hidden && { hidden: true }),
       agent: input.agent,
       repo,
       branch,
@@ -824,6 +825,14 @@ export class SessionManager extends EventEmitter {
     this.write(s.id, newsNote(news))
     await new Promise((r) => setTimeout(r, 250))
     this.write(s.id, '\r')
+  }
+
+  /** Hides a session from teammates, or shows it again. Its team lessons are unaffected. */
+  setHidden(id: string, hidden: boolean): void {
+    const s = this.get(id)
+    s.hidden = hidden || undefined
+    this.changed()
+    this.publishSoon()
   }
 
   /**

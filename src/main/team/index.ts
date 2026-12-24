@@ -536,7 +536,7 @@ export class Team {
     const now = new Date().toISOString()
     await this.refreshRules()
     // Never published: sessions on a repository this team does not accept (they stay on this computer).
-    const live = sessions.filter((s) => s.status !== 'exited' && !this.lockReason(s.repoKey, s.repo))
+    const live = sessions.filter((s) => s.status !== 'exited' && !s.hidden && !this.lockReason(s.repoKey, s.repo))
     const rows: Presence[] = live.map((s) => ({
       id: s.id,
       repo: s.repoKey,

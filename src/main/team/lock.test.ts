@@ -128,6 +128,12 @@ describe('a team with a lock', () => {
     expect(JSON.stringify(sent)).not.toContain('ACME')
   })
 
+  it('never publishes a hidden session', async () => {
+    const { t, sent } = serverTeam(['github.com/acme/*'])
+    await t.publish([{ ...session('github.com/acme/shop', tmp()), hidden: true }])
+    expect(sent.at(-1) ?? []).toEqual([])
+  })
+
   it('drops a queued lesson the server refuses for good, and keeps one that failed for another reason', async () => {
     const { t, lessons } = serverTeam(['github.com/acme/*'])
     t.backend.addLearning = async () => {
