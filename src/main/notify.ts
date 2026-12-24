@@ -1,7 +1,7 @@
 import { isAsked, type TeamQueues } from '../shared/sharedqueue'
-import type { AppCommand, BranchState, Learning, Presence, Session, Settings } from '../shared/types'
+import type { AppCommand, NoticeKind, BranchState, Learning, Presence, Session, Settings } from '../shared/types'
 
-export type NoteKind = 'waiting' | 'done' | 'invite' | 'team' | 'lesson' | 'tool' | 'pr' | 'update'
+export type NoteKind = NoticeKind
 
 export interface Note {
   kind: NoteKind

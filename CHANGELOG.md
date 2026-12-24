@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0
+
+- **Notifications bell**: everything that wants you (a waiting agent, an invitation, a pull request, a lesson to review) in one panel, with a button to deal with each, whether or not a desktop notification was shown.
+- A session that is not running says so on its terminal, with a Resume button.
+- **New session** and **Add tasks** are laid out as Where, What and Who, with rarely used settings folded away; New session switches to several tasks or a ticket.
+- The macOS build of a release runs on an Intel runner, and a build that gets no runner no longer blocks the release.
+
 ## 0.5.0
 
 - **Several tickets at once**: tick tickets in the Tickets browser (or ⌘/Ctrl-click) and queue them. Give each its own session, one after another or in parallel, or one session that works through them in an order you set and closes them all in one pull request.

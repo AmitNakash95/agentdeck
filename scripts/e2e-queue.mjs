@@ -145,7 +145,7 @@ async function main() {
   // 2. Your own tasks: a model, and one at a time unless "Run in parallel" is ticked.
   await amit.run(`await addTasks(); pick('shop-amit'); await w(); for(let i=0;i<20&&!document.querySelector('[aria-label=Model] option[value=haiku]');i++) await w(); set(document.querySelector('[aria-label=Model]'),'haiku'); set(document.querySelector('#at-tasks'),'Add a licence\\nAdd a code of conduct'); const p=label('Run in parallel').querySelector('input'); if(p.checked) p.click()`)
   await amit.shot('01-add-tasks')
-  await amit.run(`btn('Queue them').click()`)
+  await amit.run(`btn('Queue ').click()`)
   const solo = await until('the first solo task to start', async () => { const t = await amit.tasks(); return t.some((x) => x.status === 'running') && t })
   check(solo.every((t) => t.model === 'haiku') && solo.filter((t) => t.status === 'running').length === 1, `the chosen model is used, one task at a time (${solo.map((t) => `${t.model}:${t.status}`).join(', ')})`)
   await until('the solo tasks to finish', async () => (await amit.tasks()).every((t) => t.status === 'done'), 150_000)
@@ -161,7 +161,7 @@ async function main() {
   // 4. New session can queue follow-up work.
   await amit.run(`btn('New session').click(); await w(1200); const r=document.querySelector('#ns-repo'); set(r,[...r.options].find(o=>o.value.endsWith('/shop-amit')).value); await w(1200); const d=all('.modal details').at(-1); d.open=true; await w(); set(document.querySelector('#ns-queue'),'Follow up: tidy the readme'); d.scrollIntoView({block:'end'})`)
   await amit.shot('03-new-session')
-  await amit.run(`btn('Create').click()`)
+  await amit.run(`btn('Start session',document.querySelector('.modal')).click()`)
   await until('the follow-up to be queued', async () => (await amit.tasks()).some((t) => t.title.startsWith('Follow up')))
   check(true, 'New session queues the extra work')
 

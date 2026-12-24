@@ -16,6 +16,8 @@ export interface Prefill {
   agent: AgentId
   model: string
   text: string
+  /** For your own queue, not a work plan. */
+  solo?: boolean
 }
 
 /** New tasks for your queue, or a work plan shared with teammates (also how you edit one of yours). */
@@ -36,7 +38,7 @@ export function AddTasks({ projects, teams, settings, editing, prefill, onProjec
   const [parallel, setParallel] = useState(settings.maxParallel > 1)
   const [atOnce, setAtOnce] = useState(Math.max(settings.maxParallel, 2))
   const [budget, setBudget] = useState(settings.queueTokenBudget)
-  const [teamId, setTeamId] = useState(editing?.team.teamId ?? (prefill ? teams.find((t) => !t.error)?.teamId ?? '' : ''))
+  const [teamId, setTeamId] = useState(editing?.team.teamId ?? (prefill && !prefill.solo ? teams.find((t) => !t.error)?.teamId ?? '' : ''))
   const [name, setName] = useState(editing?.queue.name ?? '')
   const [members, setMembers] = useState<string[]>(editing?.queue.members ?? [])
   const [who, setWho] = useState<Record<number, string>>(() => Object.fromEntries((editing?.queue.tasks ?? []).map((t, i) => [i, t.assignee])))
@@ -102,14 +104,25 @@ export function AddTasks({ projects, teams, settings, editing, prefill, onProjec
     <div className="modal-bg" onClick={onClose}>
       <form className="modal wide add-tasks" role="dialog" aria-label={editing ? 'Edit work plan' : 'Add tasks'} onClick={(e) => e.stopPropagation()} onSubmit={(e) => (e.preventDefault(), !blocked && void submit(!team))}>
         <h2>{editing ? 'Edit work plan' : team ? 'Work plan' : 'Add tasks'}</h2>
+        <p className="modal-sub">{team ? 'Split tasks between you and your teammates, each with their own agents.' : 'Each line runs as its own session, on its own branch.'}</p>
         {!editing && teams.length > 0 && (
           <div className="tabs" role="group" aria-label="Mode">
             <button type="button" className={teamId ? '' : 'on'} aria-pressed={!teamId} onClick={() => (setTeamId(''), setWho({}))}>Just me</button>
             <button type="button" className={teamId ? 'on' : ''} aria-pressed={!!teamId} onClick={() => !teamId && setTeamId(teams[0].teamId)}>Work plan with teammates</button>
           </div>
         )}
+        <section className="form-step" aria-label="Where">
+          <h3>Where</h3>
         <label htmlFor="at-repo">Project</label>
         <ProjectPicker id="at-repo" value={repo} projects={projects} teamId={teamId} onChange={setRepo} onProjects={onProjects} />
+        </section>
+        <section className="form-step" aria-label="What">
+          <h3>What</h3>
+        <label htmlFor="at-tasks">Tasks <span className="optional">one per line</span></label>
+        <textarea id="at-tasks" rows={5} autoFocus placeholder={'Fix the login redirect\nAdd tests for the date parser'} value={text} onChange={(e) => setText(e.target.value)} />
+        </section>
+        <section className="form-step" aria-label="Who">
+          <h3>Who</h3>
         <div className="row field-row">
           <label className="grow">Agent
             <select aria-label="Agent" value={agent} onChange={(e) => (setAgent(e.target.value as AgentId), setModel(''))}>
@@ -120,8 +133,7 @@ export function AddTasks({ projects, teams, settings, editing, prefill, onProjec
             <ModelPicker agent={agent} value={model} fallback={settings.agentModels[agent]} onChange={setModel} />
           </label>
         </div>
-        <label htmlFor="at-tasks">Tasks <span className="optional">one per line</span></label>
-        <textarea id="at-tasks" rows={5} autoFocus placeholder={'Fix the login redirect\nAdd tests for the date parser'} value={text} onChange={(e) => setText(e.target.value)} />
+        </section>
 
         {team && (
           <div className="share-box">
@@ -199,10 +211,17 @@ export function AddTasks({ projects, teams, settings, editing, prefill, onProjec
         {parallel && (
           <label className="inline">At once <input type="number" min={2} max={20} value={atOnce} onChange={(e) => setAtOnce(Number(e.target.value))} /></label>
         )}
-        <label className="inline">Token limit <input type="number" min={0} step={100000} value={budget} title="0 means no limit" onChange={(e) => setBudget(Number(e.target.value))} /></label>
+
+        <details className="more-options">
+          <summary>Limits <span className="optional">token budget for the queue</span></summary>
+          <div className="more-body">
+          <label className="inline">Token limit <input type="number" min={0} step={100000} value={budget} title="0 means no limit" onChange={(e) => setBudget(Number(e.target.value))} /></label>
+          </div>
+        </details>
 
         {error && <div className="warn" role="alert">{error}</div>}
         <div className="row end">
+          {(!repo || !lines.length) && <span className="form-hint">{!repo ? 'Choose a project.' : 'Write at least one task.'}</span>}
           <button type="button" onClick={onClose}>Cancel</button>
           {team ? (
             <>
@@ -210,7 +229,7 @@ export function AddTasks({ projects, teams, settings, editing, prefill, onProjec
               <button type="button" className="primary" disabled={blocked} onClick={() => void submit(true)}>Go</button>
             </>
           ) : (
-            <button className="primary" disabled={blocked}>Queue them</button>
+            <button className="primary" disabled={blocked}>{lines.length > 1 ? `Queue ${lines.length} tasks` : 'Queue task'}</button>
           )}
         </div>
       </form>

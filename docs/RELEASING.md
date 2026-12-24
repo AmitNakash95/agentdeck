@@ -6,7 +6,7 @@
    attests the build provenance with Sigstore. Then it opens a **draft** release with the files and `SHA256SUMS.txt`.
 4. Read the draft, then publish it.
 
-If a platform's build never gets a runner (GitHub cancels it, usually macOS), the draft is made without its files and says so.
+The macOS build runs on an Intel runner (`macos-15-intel`), which makes both the Intel and Apple Silicon apps; a step checks each app carries its own architecture. If the macOS build does not finish (no runner, or an error), the draft is still made from the Linux and Windows files and says it has no macOS downloads. Read the failed job before publishing such a draft.
 Publishing such a release as the latest one breaks that platform's download links and update check until the next full release.
 
 A release candidate works the same: set `package.json` to `0.1.0-rc.1`, merge, tag `v0.1.0-rc.1`. A tag with a
