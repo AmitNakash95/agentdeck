@@ -8,6 +8,16 @@ import { PERSONAL, Teams } from './registry'
 const home = () => mkdtempSync(join(tmpdir(), 'agentdeck-teams-'))
 
 describe('Teams', () => {
+  it('offers your GitHub name only until you have chosen one', () => {
+    const t = new Teams(home())
+    t.suggestUser('  Dana L ')
+    expect(t.view().user).toBe('Dana L')
+    const h = home()
+    writeFileSync(join(h, 'teams.json'), JSON.stringify({ user: 'Chosen' }))
+    const chosen = new Teams(h)
+    chosen.suggestUser('Dana L')
+    expect(chosen.view().user).toBe('Chosen')
+  })
   it('always has Personal, first', () => {
     const t = new Teams(home())
     expect(t.all().map((x) => x.id)).toEqual([PERSONAL])

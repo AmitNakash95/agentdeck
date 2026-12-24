@@ -9,6 +9,7 @@ import { sessionMetrics } from './metrics'
 import { CLAUDE_MODELS, ollamaModels, ollamaEnv } from './commands'
 import { Projects } from './projects'
 import { SharedQueues, suggest } from './sharedqueue'
+import { Github } from './github'
 import { askAgent, Supervisor } from './supervisor'
 import type { Consent, Person, SharedQueueDraft, SupervisorConfig } from '../shared/sharedqueue'
 import { releasesUrl, Updates } from './updates'
@@ -181,6 +182,21 @@ ipcMain.handle('projects:publish', async (_e, path: string, target: PublishTarge
   await projects.publish(path, target)
   // Publishing gives the repository a shared name: it stays with the same team.
   teams.assign(await repoKey(path), team)
+})
+const github = new Github()
+ipcMain.handle('github:status', async (_e, fresh?: boolean) => {
+  const status = await github.status(fresh === true)
+  if (status.state === 'ready') teams.suggestUser(status.name)
+  return status
+})
+ipcMain.handle('github:repos', () => github.repos())
+ipcMain.handle('github:clone', async (_e, repo: string) => {
+  const opts: Electron.OpenDialogOptions = { properties: ['openDirectory', 'createDirectory'], title: `Choose where to clone ${repo}`, buttonLabel: 'Clone here' }
+  const res = await dialog.showOpenDialog(opts)
+  if (res.canceled) return null
+  const path = await github.clone(String(repo), res.filePaths[0])
+  projects.remember(path)
+  return path
 })
 ipcMain.handle('queue:approve', (_e, id: string) => orchestrator.approve(id))
 ipcMain.handle('queue:remove', (_e, id: string) => orchestrator.remove(id))

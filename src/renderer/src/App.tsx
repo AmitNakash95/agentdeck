@@ -10,7 +10,7 @@ import { warningCount, WorkNotices } from './WorkNotices'
 import { SetupCheck } from './Setup'
 import { SubAgents } from './SubAgents'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { AGENTS, STATE_LABEL, needsYou, sessionState, type AgentId, type LinearIssue, type Presence, type Project, type Session, type Settings, type TeamsView } from '../../shared/types'
+import { AGENTS, STATE_LABEL, needsYou, sessionState, type AgentId, type LinearIssue, type Presence, type GithubStatus, type Project, type Session, type Settings, type TeamsView } from '../../shared/types'
 import { disposeTerminal, getTerminal, setTerminalTheme } from './terminals'
 import { Dashboard } from './Dashboard'
 import { TicketPicker } from './Linear'
@@ -227,6 +227,9 @@ export function App() {
   const [sideWidth, setSideWidth] = useSidebarWidth()
   const [plan, setPlan] = useState<Prefill | null>(null)
   const [openPlan, setOpenPlan] = useState('')
+  const [github, setGithub] = useState<GithubStatus | null>(null)
+  // Again after the New session dialog closes: you may have connected from its Clone panel.
+  useEffect(() => void window.api.githubStatus()?.then(setGithub, () => {}), [showNew])
   const split = splitId && splitId !== active?.id ? (sessions.find((s) => s.id === splitId) ?? null) : null
 
   return (
@@ -368,6 +371,12 @@ export function App() {
         )}
         {view === 'sessions' && <Queue compact sessions={sessions} onOpen={openSession} prefill={plan} onPrefilled={() => setPlan(null)} openPlan={openPlan} onPlanOpened={() => setOpenPlan('')} />}
         <div className="spacer" />
+        {github?.state === 'ready' && (
+          <div className="github-profile" title={`Signed in to GitHub as ${github.login}`}>
+            {github.avatar && <img src={github.avatar} alt="" />}
+            <span>{github.name}</span>
+          </div>
+        )}
         <div className="footer">
         <button className="team-status" onClick={() => setShowTeam(true)} title={offline.map((t) => `${t.name}: ${t.error}`).join('\n') || 'Your teams'}>
           <span className={`dot ${offline.length ? 'waiting' : 'running static'}`} />

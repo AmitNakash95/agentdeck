@@ -90,6 +90,13 @@ export class Teams {
     return this.registry.user
   }
 
+  private suggested = ''
+
+  /** A better name to offer when joining or creating a team (your GitHub name), while you have not chosen one. */
+  suggestUser(name: string): void {
+    this.suggested = name.trim()
+  }
+
   /** Personal first, then the others by name. */
   all(): Team[] {
     const rest = [...this.teams.values()].filter((t) => t.id !== PERSONAL).sort((a, b) => a.name.localeCompare(b.name))
@@ -105,7 +112,8 @@ export class Teams {
   }
 
   view(): TeamsView {
-    return { user: this.registry.user, teams: this.all().map((t) => t.summary()) }
+    const user = (this.registry.user === userInfo().username && this.suggested) || this.registry.user
+    return { user, teams: this.all().map((t) => t.summary()) }
   }
 
   /** The team new sessions on this repo go to: the one it was last used with. */

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { CloneBox } from './CloneBox'
 import type { Project } from '../../shared/types'
 
 /**
@@ -17,7 +18,7 @@ export function ProjectPicker({ id, value, projects, recent = [], teamId, onChan
   /** A project was added or published: load the list again. */
   onProjects: () => void
 }) {
-  const [mode, setMode] = useState<'' | 'new' | 'publish'>('')
+  const [mode, setMode] = useState<'' | 'new' | 'clone' | 'publish'>('')
   const [name, setName] = useState('')
   const [url, setUrl] = useState('')
   const [isPrivate, setPrivate] = useState(true)
@@ -64,8 +65,10 @@ export function ProjectPicker({ id, value, projects, recent = [], teamId, onChan
         </select>
         <button type="button" disabled={busy} title="Any git repository on this computer" onClick={() => void browse()}>Browse…</button>
         <button type="button" aria-expanded={mode === 'new'} onClick={() => setMode(mode === 'new' ? '' : 'new')}>New…</button>
+        <button type="button" aria-expanded={mode === 'clone'} title="A repository from GitHub" onClick={() => setMode(mode === 'clone' ? '' : 'clone')}>Clone…</button>
       </div>
-      {current && !current.published && mode !== 'new' && (
+      {mode === 'clone' && <CloneBox onCloned={(path) => (onChange(path), setMode(''), onProjects())} />}
+      {current && !current.published && mode !== 'new' && mode !== 'clone' && (
         <div className="muted small">
           This project is only on this computer.{' '}
           <button type="button" className="link" aria-expanded={mode === 'publish'} onClick={() => setMode(mode === 'publish' ? '' : 'publish')}>Publish it…</button>

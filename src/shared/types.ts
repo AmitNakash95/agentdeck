@@ -748,6 +748,11 @@ export interface Api {
   /** Asks where to put it, then creates a folder with a git repository. null: cancelled. */
   createProject(name: string, teamId?: string): Promise<string | null>
   publishProject(path: string, target: PublishTarget): Promise<void>
+  /** Who the GitHub CLI is signed in as; `fresh` asks again. */
+  githubStatus(fresh?: boolean): Promise<GithubStatus>
+  githubRepos(): Promise<GithubRepo[]>
+  /** Asks where to put it, then clones. null: cancelled. */
+  githubClone(repo: string): Promise<string | null>
   sharedQueues(): Promise<TeamQueues[]>
   sharedQueueSupervise(teamId: string, id: string, config: SupervisorConfig | null): Promise<void>
   sharedQueueSave(teamId: string, draft: SharedQueueDraft, folder: string, consent?: Consent): Promise<void>
@@ -1072,4 +1077,15 @@ export interface TeamStatus {
   error?: string
   /** Learnings saved while the backend was unreachable, waiting to upload. */
   pending: number
+}
+
+export type GithubStatus =
+  | { state: 'no-cli' | 'signed-out' }
+  | { state: 'ready'; login: string; name: string; avatar: string }
+
+export interface GithubRepo {
+  /** owner/name */
+  name: string
+  private: boolean
+  description: string
 }
