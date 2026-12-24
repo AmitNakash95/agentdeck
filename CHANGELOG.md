@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
 
 - **Several tickets at once**: tick tickets in the Tickets browser (or ⌘/Ctrl-click) and queue them. Give each its own session, one after another or in parallel, or one session that works through them in an order you set and closes them all in one pull request.
 - **GitHub** has its own section in Settings → Connections: who you are signed in as, and how to sign in.
