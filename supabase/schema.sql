@@ -24,6 +24,8 @@ create table if not exists presence (
   updated_at  timestamptz not null default now()
 );
 create index if not exists presence_repo on presence (repo, updated_at);
+-- The tickets each session works on. Run this file again on an existing project.
+alter table presence add column if not exists tickets text[] not null default '{}';
 
 -- Row level security: the API key used by AgentDeck may read and add learnings (never delete them; the suggested lessons
 -- block below lets it change a lesson's status and text) and manage presence rows.

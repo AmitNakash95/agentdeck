@@ -198,6 +198,15 @@ export class SelfHostedBackend implements TeamBackend {
     await this.call('/v1/decisions', 'POST', decision)
   }
 
+  /** Teammates' claims; a server from before claims has none. */
+  listClaims(): Promise<{ ticket: string; user: string; mine: boolean }[]> {
+    return this.call('/v1/claims')
+  }
+
+  async releaseClaims(what: { ticket?: string; session?: string }): Promise<void> {
+    await this.call('/v1/claims/release', 'POST', what)
+  }
+
   listQueues(): Promise<{ me: string; people: Person[]; queues: SharedQueue[] }> {
     return this.call('/v1/queues')
   }

@@ -29,6 +29,7 @@ const api: Api = {
   setupLocalServer: (teamName, user, lan) => ipcRenderer.invoke('team:setupLocal', teamName, user, lan),
   projectDir: () => ipcRenderer.invoke('app:projectDir'),
   teamPresence: () => ipcRenderer.invoke('team:presence'),
+  ticketHolders: () => ipcRenderer.invoke('team:ticketHolders'),
   learnings: (id) => ipcRenderer.invoke('sessions:learnings', id),
   sendNews: (id) => ipcRenderer.invoke('sessions:sendNews', id),
   showInMain: (command) => ipcRenderer.send('main:show', command),

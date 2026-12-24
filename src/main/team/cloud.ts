@@ -75,7 +75,15 @@ export class CloudBackend implements TeamBackend {
   }
 
   async upsertPresence(rows: Presence[]): Promise<void> {
-    if (rows.length) await this.call('presence?on_conflict=id', 'POST', rows.map(toDbPresence), 'resolution=merge-duplicates')
+    if (!rows.length) return
+    const send = (body: unknown) => this.call('presence?on_conflict=id', 'POST', body, 'resolution=merge-duplicates')
+    // Every row has the same keys, as PostgREST requires.
+    const full = rows.map((r) => ({ ...toDbPresence(r), tickets: r.tickets ?? [] }))
+    await send(full).catch((e: Error) => {
+      // A project whose schema.sql predates tickets: share everything else.
+      if (!/tickets/.test(e.message)) throw e
+      return send(rows.map(({ tickets: _, ...r }) => toDbPresence(r)))
+    })
   }
 
   async removePresence(ids: string[]): Promise<void> {

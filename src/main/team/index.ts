@@ -1,8 +1,8 @@
 import { chmodSync, existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs'
 import { hostname, userInfo } from 'node:os'
 import { join } from 'node:path'
-import type { Decision, Learning, Member, Presence, Session, TeamConfig, TeamInfo, TeamStatus, TeamSummary } from '../../shared/types'
-import { AGENTS, sharedTitle } from '../../shared/types'
+import type { Decision, Learning, Member, Presence, Session, TeamConfig, TeamInfo, TeamStatus, TeamSummary, TicketHolder } from '../../shared/types'
+import { AGENTS, sharedTitle, ticketsOf } from '../../shared/types'
 import { approvedOnly, decisionKind, lessonEvent, normText, suggestionVerdict, type Verdict } from '../../shared/review'
 import { PRESENCE_TTL_MS, type TeamBackend } from './backend'
 import { CloudBackend } from './cloud'
@@ -546,6 +546,7 @@ export class Team {
       branch: s.branch,
       agent: s.agent,
       status: s.status,
+      ...(s.ticket && { tickets: ticketsOf(s).map((t) => t.identifier) }),
       updatedAt: now
     }))
     const liveIds = new Set(live.map((s) => s.id))
@@ -556,6 +557,19 @@ export class Team {
     }).catch(() => undefined)
     for (const id of gone) this.published.delete(id)
     for (const id of liveIds) this.published.add(id)
+  }
+
+  /** Who else has which ticket: the server's claims, and what teammates' live sessions work on. */
+  async ticketHolders(): Promise<TicketHolder[]> {
+    const claims = (await this.server()?.listClaims().catch(() => [])) ?? []
+    const live = (await this.presence('all')).flatMap((p) => (p.tickets ?? []).map((ticket) => ({ ticket, user: p.user })))
+    const held = [...claims.filter((c) => !c.mine).map(({ ticket, user }) => ({ ticket, user })), ...live.filter((l) => l.user !== this.config.user)]
+    return [...new Map(held.map((h) => [`${h.ticket}\n${h.user}`, h])).values()]
+  }
+
+  /** Gives up the tickets a session held: it was archived or hidden. Best effort; a claim also lapses on its own. */
+  async releaseClaims(session: string): Promise<void> {
+    await this.server()?.releaseClaims({ session }).catch(() => undefined)
   }
 
   /** Teammates' sessions on the given repos, excluding this machine's. */

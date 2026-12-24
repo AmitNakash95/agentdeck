@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ticketsOf, type Ticket, type TicketScope, type Session } from '../../shared/types'
+import { ticketsOf, type Ticket, type TicketHolder, type TicketScope, type Session } from '../../shared/types'
 import { Icon } from './Icon'
 import { QueueTickets } from './QueueTickets'
 import { arrange, NO_FILTERS, NO_PROJECT, PRIORITY, STATUSES, type TicketFilters, type TicketGroup, type TicketSort, type TicketSource } from './tickets'
@@ -52,6 +52,13 @@ export function TicketBrowser({ sources, sessions, onStart, onOpenSession, onClo
   const [selected, setSelected] = useState('')
   const [error, setError] = useState('')
   const [reload, setReload] = useState(0)
+  // Teammates who already have a ticket: shown, not enforced.
+  const [held, setHeld] = useState<TicketHolder[]>([])
+  useEffect(() => {
+    let stale = false
+    void window.api.ticketHolders?.().then((h) => !stale && setHeld(h ?? []), () => {})
+    return () => void (stale = true)
+  }, [reload])
   const [picked, setPicked] = useState<Ticket[]>([])
   const [queueing, setQueueing] = useState(false)
   const [queued, setQueued] = useState<string[]>([])
@@ -98,6 +105,7 @@ export function TicketBrowser({ sources, sessions, onStart, onOpenSession, onClo
   const all = [...shown, ...elsewhere]
   const current = all.find((i) => i.id === selected) ?? all[0]
   const sessionFor = (i: Ticket) => sessions.find((s) => ticketsOf(s).some((t) => t.identifier === i.identifier))
+  const holderOf = (i: Ticket) => held.filter((h) => h.ticket === i.identifier).map((h) => h.user).join(', ')
 
   // A ticket that already has a session, or waits in the queue, is not queued twice.
   const taken = (i: Ticket) => !!sessionFor(i) || queued.includes(i.identifier)
@@ -147,6 +155,7 @@ export function TicketBrowser({ sources, sessions, onStart, onOpenSession, onClo
       <span className="mono">{shortId(i)}</span>
       <span className="ticket-title">{i.title}</span>
       {sessionFor(i) && <span className="badge">Session</span>}
+      {holderOf(i) && <span className="badge held">{holderOf(i)} is on it</span>}
       {!sessionFor(i) && queued.includes(i.identifier) && <span className="badge">Queued</span>}
       {i.priority > 0 && <span className={`ticket-priority p${i.priority}`}>{PRIORITY[i.priority]}</span>}
       {scope !== 'mine' && i.assignee && <span className="queue-meta">{i.mine ? 'You' : i.assignee}</span>}
@@ -237,6 +246,7 @@ export function TicketBrowser({ sources, sessions, onStart, onOpenSession, onClo
               <>
                 <div className="muted small"><span className="mono">{current.identifier}</span> · {current.state}{current.updatedAt && ` · updated ${ago(current.updatedAt)}`}</div>
                 <h3>{current.title}</h3>
+                {holderOf(current) && <div className="warn" role="status">{holderOf(current)} is already on this ticket. Check with them before you start.</div>}
                 <div className="muted small">{[current.team, current.project, current.priority ? `${PRIORITY[current.priority]} priority` : '', current.mine ? 'Assigned to you' : current.assignee || 'Unassigned'].filter(Boolean).join(' · ')}</div>
                 <pre>{current.description.trim() || 'No description.'}</pre>
                 <div className="row end">

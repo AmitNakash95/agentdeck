@@ -128,6 +128,17 @@ describe('a team with a lock', () => {
     expect(JSON.stringify(sent)).not.toContain('ACME')
   })
 
+  it('publishes the tickets a session works on, and lists who else has one', async () => {
+    const { t, sent } = serverTeam(['github.com/acme/*'])
+    const ticket = (identifier: string) => ({ identifier, title: 'x', url: 'u' })
+    await t.publish([{ ...session('github.com/acme/shop', tmp()), ticket: ticket('ENG-1'), moreTickets: [ticket('ENG-2')] }])
+    expect(sent.at(-1)![0].tickets).toEqual(['ENG-1', 'ENG-2'])
+    const claims = [{ ticket: 'ENG-3', user: 'Noa', mine: false }, { ticket: 'ENG-4', user: 'Dana', mine: true }]
+    Object.assign(t, { server: () => ({ listClaims: async () => claims }) })
+    t.backend.listPresence = async () => [{ ...(sent.at(-1)![0]), machine: 'other', user: 'Noa', tickets: ['ENG-3', 'ENG-5'] }]
+    expect(await t.ticketHolders()).toEqual([{ ticket: 'ENG-3', user: 'Noa' }, { ticket: 'ENG-5', user: 'Noa' }])
+  })
+
   it('never publishes a hidden session', async () => {
     const { t, sent } = serverTeam(['github.com/acme/*'])
     await t.publish([{ ...session('github.com/acme/shop', tmp()), hidden: true }])

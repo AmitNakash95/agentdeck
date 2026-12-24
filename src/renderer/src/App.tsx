@@ -370,7 +370,7 @@ export function App() {
                                 <div
                                   key={m.id}
                                   className="session teammate"
-                                  title={`${m.user} · ${m.machine}${m.branch ? ` · ${m.branch}` : ''}${m.agent in AGENTS ? ` · ${AGENTS[m.agent].label}` : ''}`}
+                                  title={`${m.user} · ${m.machine}${m.tickets?.length ? ` · ${m.tickets.join(', ')}` : ''}${m.branch ? ` · ${m.branch}` : ''}${m.agent in AGENTS ? ` · ${AGENTS[m.agent].label}` : ''}`}
                                 >
                                   <span className={`dot ${m.status}`} />
                                   <span className="session-title">{m.title}</span>

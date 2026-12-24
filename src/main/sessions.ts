@@ -833,6 +833,7 @@ export class SessionManager extends EventEmitter {
     s.hidden = hidden || undefined
     this.changed()
     this.publishSoon()
+    if (hidden && s.ticket) void this.teams.get(s.teamId).releaseClaims(s.id)
   }
 
   /**
@@ -1000,6 +1001,7 @@ export class SessionManager extends EventEmitter {
     await g.removeWorktree(s.repo, s.worktree, s.branch, deleteBranch)
     this.sessions = this.sessions.filter((x) => x.id !== id)
     this.changed()
+    if (s.ticket) void this.teams.get(s.teamId).releaseClaims(s.id)
   }
 
   /** Ends a session's process and waits for it to exit (Windows keeps the folder locked until then). */

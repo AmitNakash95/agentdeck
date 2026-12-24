@@ -295,6 +295,12 @@ export interface SearchHit {
   matches: { who: 'you' | 'agent' | 'terminal'; text: string }[]
 }
 
+/** A teammate who already has a ticket. */
+export interface TicketHolder {
+  ticket: string
+  user: string
+}
+
 /** A Linear ticket or a GitHub issue, as the ticket browser lists it. */
 export interface Ticket {
   id: string
@@ -970,6 +976,8 @@ export interface Api {
   /** Absolute path of the project, for showing copyable deploy commands. */
   projectDir(): Promise<string>
   /** Teammates' running sessions (not this machine's), freshest first. */
+  /** Tickets teammates already have. */
+  ticketHolders(): Promise<TicketHolder[]>
   teamPresence(): Promise<Presence[]>
   learnings(id: string): Promise<Learning[]>
   /** Tells the agent about its new lessons, now or when it finishes its turn. */
@@ -1125,6 +1133,8 @@ export interface Presence {
   updatedAt: string
   /** Set on this side: which of your teams this teammate is in. */
   teamId?: string
+  /** The Linear tickets or GitHub issues it works on. */
+  tickets?: string[]
 }
 
 export interface TeamStatus {
