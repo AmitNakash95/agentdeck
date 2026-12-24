@@ -238,7 +238,7 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 - Each session gets its own git worktree and branch (`agent/<task>-<id>` under `~/.agentdeck/worktrees`) in a real terminal (xterm.js + node-pty).
 - Pick the agent from a list, make one your **default**, and set a **model** per session (or a default model per agent).
 - **Local models with Ollama**: the Ollama agent runs a model on your computer through Claude Code's agent loop (Ollama speaks the Anthropic API). Nothing leaves your machine.
-- Live state in the sidebar, the menu bar or tray, and desktop notifications: **working**, **needs you** (a question or a permission prompt), **done** (finished its turn), and **resolved** (you closed it, or its pull request merged). Click any of them to jump to the session.
+- Live state in the sidebar, the menu bar or tray, and desktop notifications: **working**, **needs you** (a question or a permission prompt), **done** (finished its turn), and **resolved** (you closed it, or its pull request merged). Click any of them to jump to the session. A session that is not running says so over its terminal, with a **Resume** button.
 - **Spawned agents**: the agents a session starts (Claude Code's Agent tool) show under it, working and finished, with what each was asked to do.
 - **Session metrics** under each session: how long it has run, time working, time spent waiting for you (and how often it asked), prompts and tool calls, tokens with the share served from cache, how full its context is, the model, and lines changed. Read from the agent's own transcript on your computer (Claude Code and Codex); nothing leaves it.
 - **Hand off**: a long conversation re-reads its whole context every turn, so AgentDeck starts a fresh one in the same worktree. Safely: the agent finishes its step, is asked to stop and say where things stand, exits by itself, and only then the new conversation starts, briefed on the work so far. A checkbox stops it right away instead. Suggested once the context passes 120k tokens.
@@ -252,6 +252,10 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 - **First run** checks git, the agent CLIs and `gh`, and shows the command that fixes what is missing. A window error offers Reload instead of a blank screen, and errors are logged (**Settings → General → Open log folder**, secrets blanked).
 - **Resume** after a restart (`claude --continue`, `codex resume --last`); **Archive** removes the worktree and, if you want, the branch.
 - The task is optional, and you can **rename** a session any time: double-click its name (its branch keeps its own).
+- **Notifications**: the bell beside Settings keeps what wants you, whether or not a desktop notification was shown, each with a button to deal with it.
+
+  <img src="docs/notifications.png" alt="The notifications panel above the bell, and a finished session saying so over its terminal with a Resume button" width="760">
+
 - **Start from a ticket**: **Tickets** in the sidebar (or **Choose a ticket or issue** in New session) lists your open Linear tickets and GitHub issues: yours, unassigned or everyone's. Filter by status, project or repository, team, priority and label, search, sort and group, and read one before you start. The agent gets it as its first message; an issue picks your copy of its repository, and a Linear ticket the folder you last used for its project or team. Connect Linear in Settings; GitHub uses your `gh` sign-in. AgentDeck can move a Linear ticket to In Progress. It lists up to the 300 most recently updated; search reaches further. GitHub Projects boards are not read. Tick several (or ⌘/Ctrl-click) to queue them: a session each, one after another or in parallel, or one session that works through them in your order.
 
 **Team tools**

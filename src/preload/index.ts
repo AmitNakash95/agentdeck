@@ -169,6 +169,14 @@ const api: Api = {
     ipcRenderer.on('settings', fn)
     return () => ipcRenderer.removeListener('settings', fn)
   },
+  notices: () => ipcRenderer.invoke('notices:list'),
+  noticeRead: (id) => ipcRenderer.invoke('notices:read', id),
+  noticeDismiss: (id) => ipcRenderer.invoke('notices:dismiss', id),
+  onNotices: (cb) => {
+    const fn = (_e: unknown, items: Parameters<typeof cb>[0]) => cb(items)
+    ipcRenderer.on('notices', fn)
+    return () => ipcRenderer.removeListener('notices', fn)
+  },
   onCommand: (cb) => {
     const fn = (_e: unknown, c: AppCommand) => cb(c)
     ipcRenderer.on('command', fn)

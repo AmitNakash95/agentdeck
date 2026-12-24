@@ -10,6 +10,7 @@ import { CLAUDE_MODELS, ollamaModels, ollamaEnv } from './commands'
 import { Projects } from './projects'
 import { SharedQueues, suggest } from './sharedqueue'
 import { Github } from './github'
+import { Inbox } from './inbox'
 import { Retro } from './retro'
 import { askAgent, Supervisor } from './supervisor'
 import type { Consent, Person, SharedQueueDraft, SupervisorConfig } from '../shared/sharedqueue'
@@ -404,6 +405,10 @@ const send = (channel: string, ...args: unknown[]) => {
   // Terminals are drawn in the main window only.
   if (channel === 'sessions' || channel === 'settings') overviewWin?.webContents.send(channel, ...args)
 }
+const inbox = new Inbox(join(HOME, 'notices.json'), (items) => send('notices', items))
+ipcMain.handle('notices:list', () => inbox.list())
+ipcMain.handle('notices:read', (_e, id?: unknown) => inbox.read(typeof id === 'string' ? id : undefined))
+ipcMain.handle('notices:dismiss', (_e, id?: unknown) => inbox.dismiss(typeof id === 'string' ? id : undefined))
 sessions.on('data', (id: string, data: string) => send('session:data', id, data))
 sessions.on('sessions', (list) => {
   send('sessions', list)
@@ -414,7 +419,10 @@ sessions.on('sessions', (list) => {
  * rest: Do Not Disturb / Focus, and whether AgentDeck may notify at all. A click opens what the note is about.
  */
 function notify(note: Note): void {
-  if (quitting || !settings[NOTE_SETTING[note.kind]] || (win?.isVisible() && win.isFocused()) || !Notification.isSupported()) return
+  if (quitting) return
+  // The bell keeps it either way; what follows only decides the desktop notification.
+  inbox.add(note)
+  if ( !settings[NOTE_SETTING[note.kind]] || (win?.isVisible() && win.isFocused()) || !Notification.isSupported()) return
   const n = new Notification({ title: note.title, body: note.body, silent: note.kind === 'lesson' })
   n.on('click', () => command(note.command))
   n.show()

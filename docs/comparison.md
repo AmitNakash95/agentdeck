@@ -14,7 +14,7 @@ written; check their sites before you decide, and [tell us](https://github.com/A
 | What it is | Markdown standards, specs and slash commands your agent follows | An app or TUI that runs several agents in git worktrees | `git worktree add`, tmux, tabs | An app that runs the sessions **and** keeps what they learn |
 | Runs the agents | No (the agent does) | Yes | Yes, by you | Yes |
 | Own branch per session | No | Yes | If you set it up | Yes, automatic |
-| Tells you who needs you | No | Varies | No | Yes: working, needs you, done, with desktop notifications |
+| Tells you who needs you | No | Varies | No | Yes: working, needs you, done, with desktop notifications and a notifications list |
 | Remembers across sessions | Through the files in your repo | Mostly per session | No | **Shared lessons and a knowledge vault** that every new session reads |
 | Shares with a team | Through git | Mostly single-user | No | **Teams**: live sessions, lessons, tools and skills, self-hosted or on your cloud |
 | Cloud and CI agents | No | Mostly no | No | Yes, over MCP they register sessions and read and save lessons |

@@ -1034,3 +1034,35 @@ html[data-platform='darwin'] .popout { padding-top: 10px; }
 .queue-tickets li .ticket-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .queue-how { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .queue-tickets li.ordered { grid-template-columns: auto minmax(0, 1fr) auto auto; }
+
+.term-wrap { position: relative; flex: 1; min-height: 0; flex-direction: column; }
+.stopped-notice { position: absolute; inset: 0 6px; display: grid; place-items: center; pointer-events: none; background: color-mix(in srgb, var(--term-bg) 55%, transparent); border-radius: var(--r-m) var(--r-m) 0 0; }
+.stopped-card { pointer-events: auto; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 28px 40px; max-width: 420px; text-align: center; background: var(--term-bg); border: 2px solid var(--amber); border-radius: 18px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45); }
+.stopped-card h2 { margin: 0; font-size: 26px; letter-spacing: -0.02em; }
+.stopped-card p { margin: 0 0 6px; color: var(--muted); }
+.stopped-mark { color: var(--amber); }
+.stopped-notice.finished .stopped-card { border-color: var(--green); }
+.stopped-notice.finished .stopped-mark { color: var(--green); }
+
+.modal-sub { margin: -2px 0 8px; color: var(--muted); font-size: 13px; }
+.form-step { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); padding-top: 10px; margin-top: 6px; }
+.modal .form-step > h3 { margin: 0; font-size: 14px; font-weight: 700; }
+.form-step > label:first-of-type { margin-top: 0; }
+.modal .row.end { align-items: center; }
+.form-hint { margin-inline-end: auto; color: var(--muted); font-size: 12px; }
+
+.footer .bell { flex: none; position: relative; }
+.bell.urgent { color: var(--amber); }
+.bell-count { position: absolute; top: -4px; inset-inline-end: -4px; min-width: 16px; padding: 0 4px; border-radius: 9px; background: var(--red); color: #fff; font-size: 10px; font-weight: 700; line-height: 16px; }
+.bell-back { -webkit-app-region: no-drag; position: fixed; inset: 0; z-index: 9; }
+.bell-panel { position: absolute; bottom: 64px; inset-inline-start: 16px; width: min(440px, calc(100vw - 32px)); max-height: calc(100vh - 110px); overflow-y: auto; background: var(--term-bg); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 24px 70px rgba(0, 0, 0, 0.5); padding: 12px; }
+.bell-head { display: flex; align-items: center; gap: 12px; padding: 0 6px 6px; }
+.bell-head h2 { margin: 0; margin-inline-end: auto; font-size: 15px; }
+.bell-empty { margin: 8px 6px; color: var(--muted); }
+.bell-panel ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.bell-panel li { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 11px; border: 1px solid transparent; }
+.bell-panel li.new { background: rgba(var(--ink), 0.06); }
+.bell-panel li.new.waiting, .bell-panel li.new.invite { border-color: var(--amber); }
+.bell-panel li > div { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.bell-panel li strong { font-size: 13px; overflow-wrap: anywhere; }
+.bell-icon { color: var(--muted); }

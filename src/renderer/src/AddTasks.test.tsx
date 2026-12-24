@@ -32,7 +32,7 @@ describe('Add tasks', () => {
     expect(screen.getByLabelText('At once')).toBeTruthy()
     await userEvent.click(screen.getByRole('checkbox', { name: /Run in parallel/ }))
     await userEvent.type(screen.getByLabelText(/^Tasks/), 'Fix it')
-    await userEvent.click(screen.getByRole('button', { name: 'Queue them' }))
+    await userEvent.click(screen.getByRole('button', { name: /^Queue / }))
     expect(api.setSettings).toHaveBeenCalledWith({ maxParallel: 1, queueTokenBudget: 0 })
   })
 
@@ -41,7 +41,7 @@ describe('Add tasks', () => {
     await screen.findByRole('option', { name: 'opus' })
     await userEvent.selectOptions(screen.getByLabelText('Model'), 'opus')
     await userEvent.type(screen.getByLabelText(/^Tasks/), 'One{Enter}Two')
-    await userEvent.click(screen.getByRole('button', { name: 'Queue them' }))
+    await userEvent.click(screen.getByRole('button', { name: /^Queue / }))
     expect(api.queueAdd).toHaveBeenCalledWith(['One', 'Two'].map((l) => ({ repo: '/code/app', agent: 'claude', model: 'opus', title: l, prompt: l })))
     expect(onDone).toHaveBeenCalled()
   })

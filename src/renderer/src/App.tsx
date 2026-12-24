@@ -13,6 +13,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AGENTS, STATE_LABEL, needsYou, sessionState, type AgentId, type Ticket, type Presence, type GithubStatus, type Project, type Session, type Settings, type TeamsView } from '../../shared/types'
 import { disposeTerminal, getTerminal, setTerminalTheme } from './terminals'
 import { Dashboard } from './Dashboard'
+import { StoppedNotice } from './StoppedNotice'
+import { Notifications } from './Notifications'
 import { TicketBrowser } from './TicketBrowser'
 import { isIssue, rememberTicketRepo, repoForTicket, type TicketSource } from './tickets'
 import { SessionStats } from './SessionStats'
@@ -402,6 +404,16 @@ export function App() {
           {offline.length > 0 && <span className="warn"> · {offline.length} offline</span>}
           {pending > 0 && <span className="muted"> · {pending} to upload</span>}
         </button>
+        <Notifications
+          onOpen={({ command: c }) => {
+            if (c.type === 'open-session') openSession(c.id)
+            else if (c.type === 'open-plan') (setView('sessions'), setOpenPlan(c.key))
+            else if (c.type === 'tools') setView('tools')
+            else if (c.type === 'review') openTools('review')
+            else if (c.type === 'settings') setShowSettings(true)
+            else setView('sessions')
+          }}
+        />
         <button className="icon-button" onClick={() => setShowSettings(true)} title={`Settings (${MOD},)`} aria-label="Settings">
           <Icon name="gear" size={16} />
         </button>
@@ -674,7 +686,13 @@ function SessionView({
       <SubAgents session={session} />
       <SessionStats session={session} onError={setError} />
       {error && <div className="error" onClick={() => setError('')}>{error}</div>}
-      <TerminalPane id={session.id} visible={tab === 'terminal'} />
+      <div className="term-wrap" style={{ display: tab === 'terminal' ? 'flex' : 'none' }}>
+        <div className="term-wrap" style={{ display: tab === 'terminal' ? 'flex' : 'none' }}>
+        <TerminalPane id={session.id} visible={tab === 'terminal'} />
+        <StoppedNotice session={session} onResume={() => void run(window.api.restart(session.id))} />
+      </div>
+        <StoppedNotice session={session} onResume={() => void run(window.api.restart(session.id))} />
+      </div>
       {tab === 'changes' && <Changes session={session} onError={setError} />}
       {learning && <LearningDialog session={session} onClose={() => setLearning(false)} />}
     </div>
@@ -869,6 +887,24 @@ function NewSession({
         }}
       >
         <h2>New session</h2>
+        <p className="modal-sub">One agent, working on its own branch of your project.</p>
+        <div className="tabs" role="group" aria-label="What to start">
+          <button type="button" className="on" aria-pressed="true">One session</button>
+          <button type="button" aria-pressed="false" onClick={() => onPlan({ repo, agent, model: model.trim(), text: title, solo: true })}>Several tasks</button>
+          {sources.length > 0 && <button type="button" aria-pressed="false" onClick={() => setChoosing(true)}>From a ticket</button>}
+        </div>
+        <section className="form-step" aria-label="Where">
+          <h3>Where</h3>
+        <label htmlFor="ns-repo">Repository</label>
+        <ProjectPicker id="ns-repo" value={repo} projects={projects} recent={recentRepos()} teamId={teamId} onChange={setRepo} onProjects={loadProjects} />
+        <ContextNote teamId={teamId} repo={repo} />
+        </section>
+        <section className="form-step" aria-label="What">
+          <h3>What</h3>
+        <label htmlFor="ns-task">
+          Name it <span className="optional">optional · you can rename it later</span>
+        </label>
+        <input id="ns-task" autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder={ticket ? 'Session name' : 'e.g. Fix login redirect'} />
         {sources.length > 0 ? (
           <>
             <label>Ticket <span className="optional">optional · the agent starts with it</span></label>
@@ -902,24 +938,9 @@ function NewSession({
             onStart={(i) => (setTicket(i), setTitle(`${i.identifier} ${i.title}`), setChoosing(false))}
           />
         )}
-        <label htmlFor="ns-task">
-          What are you working on? <span className="optional">optional · you can rename it later</span>
-        </label>
-        <input id="ns-task" autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder={ticket ? 'Session name' : 'e.g. Fix login redirect'} />
-        <label htmlFor="ns-repo">Repository</label>
-        <ProjectPicker id="ns-repo" value={repo} projects={projects} recent={recentRepos()} teamId={teamId} onChange={setRepo} onProjects={loadProjects} />
-        {teams && teams.teams.length > 1 && (
-          <>
-            <label htmlFor="ns-team">Share with</label>
-            <select id="ns-team" value={teamId} onChange={(e) => setTeamId(e.target.value)}>
-              <option value="">Same team as last time (Personal for a new repository)</option>
-              {teams.teams.map((t) => (
-                <option key={t.id} value={t.id}>{t.id === 'personal' ? 'Nobody (Personal)' : t.name}</option>
-              ))}
-            </select>
-          </>
-        )}
-        <ContextNote teamId={teamId} repo={repo} />
+        </section>
+        <section className="form-step" aria-label="Who">
+          <h3>Who</h3>
         <label htmlFor="ns-agent">Agent</label>
         <div className="row field-row">
           <select id="ns-agent" value={agent} title={installed?.[agent] ?? undefined} onChange={(e) => setAgent(e.target.value as AgentId)}>
@@ -941,6 +962,23 @@ function NewSession({
             {favorite === agent ? '★ Default' : '☆ Make default'}
           </button>
         </div>
+        </section>
+        <details className="more-options" open={more} onToggle={(e) => setMore(e.currentTarget.open)}>
+          <summary>
+            More options <span className="optional">sharing, remote control, branch, model, setup and check commands</span>
+          </summary>
+          <div className="more-body">
+        {teams && teams.teams.length > 1 && (
+          <>
+            <label htmlFor="ns-team">Share with</label>
+            <select id="ns-team" value={teamId} onChange={(e) => setTeamId(e.target.value)}>
+              <option value="">Same team as last time (Personal for a new repository)</option>
+              {teams.teams.map((t) => (
+                <option key={t.id} value={t.id}>{t.id === 'personal' ? 'Nobody (Personal)' : t.name}</option>
+              ))}
+            </select>
+          </>
+        )}
         {agent === 'claude' && (
           <div className="remote-row">
             <label className="check-row">
@@ -953,11 +991,6 @@ function NewSession({
             </label>
           </div>
         )}
-        <details className="more-options" open={more} onToggle={(e) => setMore(e.currentTarget.open)}>
-          <summary>
-            More options <span className="optional">branch or pull request, model, setup and check commands</span>
-          </summary>
-          <div className="more-body">
           <label htmlFor="ns-from">
             Start from a branch or pull request <span className="optional">optional · a name, #12 or a link</span>
           </label>
@@ -1034,8 +1067,9 @@ function NewSession({
         )}
         {error && <div className="error">{error}</div>}
         <div className="row end">
+          {!repo && <span className="form-hint">Choose a project to start.</span>}
           <button type="button" onClick={onClose}>Cancel</button>
-          <button className="primary" disabled={!repo || !base || busy || (installed !== null && !installed[agent])}>{busy ? 'Creating…' : 'Create'}</button>
+          <button className="primary" disabled={!repo || !base || busy || (installed !== null && !installed[agent])}>{busy ? 'Starting…' : 'Start session'}</button>
         </div>
       </form>
     </div>

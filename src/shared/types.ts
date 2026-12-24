@@ -814,6 +814,11 @@ export interface Api {
   setSettings(patch: Partial<Settings>): Promise<Settings>
   onSettings(cb: (s: Settings) => void): () => void
   onCommand(cb: (c: AppCommand) => void): () => void
+  /** The bell's list, newest first. */
+  notices(): Promise<Notice[]>
+  noticeRead(id?: string): Promise<void>
+  noticeDismiss(id?: string): Promise<void>
+  onNotices(cb: (items: Notice[]) => void): () => void
   listSessions(): Promise<Session[]>
   /** Absolute path of each agent's CLI, or null when it is not installed. */
   agents(): Promise<Record<AgentId, string | null>>
@@ -1154,3 +1159,16 @@ export interface RetroState {
 
 /** Every ticket a session works on, in order. */
 export const ticketsOf = (s: Pick<Session, 'ticket' | 'moreTickets'>): NonNullable<Session['ticket']>[] => (s.ticket ? [s.ticket, ...(s.moreTickets ?? [])] : [])
+
+export type NoticeKind = 'waiting' | 'done' | 'invite' | 'team' | 'lesson' | 'tool' | 'pr' | 'update'
+
+/** One entry behind the bell. */
+export interface Notice {
+  id: string
+  kind: NoticeKind
+  title: string
+  body: string
+  command: AppCommand
+  at: number
+  read: boolean
+}
