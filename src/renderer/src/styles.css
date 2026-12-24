@@ -1001,6 +1001,9 @@ html[data-platform='darwin'] .popout { padding-top: 10px; }
 .modal.ticket-browser { width: min(1040px, calc(100vw - 48px)); height: min(720px, calc(100vh - 48px)); display: flex; flex-direction: column; gap: 10px; overflow: hidden; }
 .ticket-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .ticket-head h2 { margin: 0; margin-inline-end: auto; }
+.ticket-head .icon-button { width: 32px; height: 32px; flex: none; border-radius: var(--r-s); }
+.ticket-connect { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid var(--line-strong); border-radius: var(--r-m); font-size: 13px; }
+.ticket-connect span { margin-inline-end: auto; }
 .ticket-head .tabs, .ticket-filters .chips { display: flex; }
 .ticket-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .ticket-filters input[type='search'] { flex: 1 1 220px; }

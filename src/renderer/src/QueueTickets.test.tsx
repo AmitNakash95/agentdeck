@@ -22,7 +22,7 @@ describe('queueing several tickets', () => {
       queueAdd: vi.fn(() => Promise.resolve()),
       models: vi.fn(() => Promise.resolve([]))
     })
-    render(<TicketBrowser sources={['linear']} sessions={[]} onStart={vi.fn()} onOpenSession={vi.fn()} onClose={vi.fn()} />)
+    render(<TicketBrowser sources={['linear']} sessions={[]} onStart={vi.fn()} onOpenSession={vi.fn()} onClose={vi.fn()} onConnect={() => {}} />)
     const user = userEvent.setup()
     await user.click(await screen.findByLabelText('Select ENG-1'))
     await user.click(screen.getByLabelText('Select ENG-2'))
@@ -51,7 +51,7 @@ describe('queueing several tickets', () => {
       queueAdd: vi.fn(() => Promise.resolve()),
       models: vi.fn(() => Promise.resolve([]))
     })
-    render(<TicketBrowser sources={['linear']} sessions={[]} onStart={vi.fn()} onOpenSession={vi.fn()} onClose={vi.fn()} />)
+    render(<TicketBrowser sources={['linear']} sessions={[]} onStart={vi.fn()} onOpenSession={vi.fn()} onClose={vi.fn()} onConnect={() => {}} />)
     const user = userEvent.setup()
     await user.click(await screen.findByLabelText('Select ENG-1'))
     await user.click(screen.getByLabelText('Select ENG-2'))
