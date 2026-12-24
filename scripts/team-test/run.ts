@@ -268,6 +268,8 @@ if (process.env.SKIP_DOCKER) {
         const v2 = await adminS.shareSkill({ name, description: 'v2', files: files('v2') })
         const now = (await danaS.listSkills()).filter((s) => s.name === name)
         check(v2.status === 'approved' && now.length === 1 && now[0].description === 'v2', "skills: the admin's update replaces the approved version")
+        const kept = String(compose('exec', '-T', 'db', 'psql', '-U', 'agentdeck', '-d', 'agentdeck', '-Atc', "select status || ':' || description from skills where name = '" + name + "' order by created_at"))
+        check(kept.trim() === 'superseded:v1\napproved:v2', `skills: the version it replaced is kept, and not listed (${kept.trim()})`)
         await danaS.removeSkill(v2.id)
         check((await danaS.listSkills()).some((s) => s.id === v2.id), 'skills: a member cannot remove an approved skill')
         const bad = await danaS.shareSkill({ name, description: '', files: [{ path: '../x', content: '' }, ...files('x')] }).then(() => '', (e: Error) => e.message)

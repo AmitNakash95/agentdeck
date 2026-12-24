@@ -238,7 +238,7 @@ async function approveTool(id, by) {
     await c.query('begin')
     const { rows } = await c.query("update team_tools set status = 'approved', decided_by = $2, decided_at = now() where id = $1 returning repo_key, name", [id, by])
     if (!rows[0]) throw new HttpError(404, 'no such tool')
-    await c.query("delete from team_tools where repo_key = $1 and name = $2 and status = 'approved' and id <> $3", [rows[0].repo_key, rows[0].name, id])
+    await c.query("update team_tools set status = 'superseded' where repo_key = $1 and name = $2 and status = 'approved' and id <> $3", [rows[0].repo_key, rows[0].name, id])
     await c.query('commit')
   } catch (e) {
     await c.query('rollback')
@@ -255,7 +255,7 @@ async function approveContext(id, by) {
     await c.query('begin')
     const { rows } = await c.query("update initial_context set status = 'approved', decided_by = $2, decided_at = now() where id = $1 returning scope", [id, by])
     if (!rows[0]) throw new HttpError(404, 'no such set')
-    await c.query("delete from initial_context where scope = $1 and status = 'approved' and id <> $2", [rows[0].scope, id])
+    await c.query("update initial_context set status = 'superseded' where scope = $1 and status = 'approved' and id <> $2", [rows[0].scope, id])
     await c.query('commit')
   } catch (e) {
     await c.query('rollback')
@@ -272,7 +272,7 @@ async function approveSkill(id, by) {
     await c.query('begin')
     const { rows } = await c.query("update skills set status = 'approved', decided_by = $2, decided_at = now() where id = $1 returning name", [id, by])
     if (!rows[0]) throw new HttpError(404, 'no such skill')
-    await c.query("delete from skills where name = $1 and status = 'approved' and id <> $2", [rows[0].name, id])
+    await c.query("update skills set status = 'superseded' where name = $1 and status = 'approved' and id <> $2", [rows[0].name, id])
     await c.query('commit')
   } catch (e) {
     await c.query('rollback')
@@ -329,8 +329,8 @@ const routes = {
   'GET /v1/context': async (_req, _url, who) => {
     const { rows } =
       who.role === 'admin'
-        ? await pool.query('select * from initial_context order by scope, created_at limit 2000')
-        : await pool.query("select * from initial_context where status = 'approved' or author_id = $1 order by scope, created_at limit 2000", [ownerOf(who)])
+        ? await pool.query("select * from initial_context where status <> 'superseded' order by scope, created_at limit 2000")
+        : await pool.query("select * from initial_context where status = 'approved' or (author_id = $1 and status = 'proposed') order by scope, created_at limit 2000", [ownerOf(who)])
     return (await acceptedOnly(rows, (r) => (r.scope === TEAM_SCOPE ? 'any' : r.scope), (r) => r.scope !== TEAM_SCOPE)).map((r) => contextRow(r, ownerOf(who)))
   },
 
@@ -375,8 +375,8 @@ const routes = {
   'GET /v1/skills': async (_req, _url, who) => {
     const { rows } =
       who.role === 'admin'
-        ? await pool.query('select * from skills order by name, created_at limit 1000')
-        : await pool.query("select * from skills where status = 'approved' or author_id = $1 order by name, created_at limit 1000", [ownerOf(who)])
+        ? await pool.query("select * from skills where status <> 'superseded' order by name, created_at limit 1000")
+        : await pool.query("select * from skills where status = 'approved' or (author_id = $1 and status = 'proposed') order by name, created_at limit 1000", [ownerOf(who)])
     return rows.map((r) => ({ ...skillRow(r), mine: r.author_id === ownerOf(who) }))
   },
 
@@ -414,8 +414,8 @@ const routes = {
   'GET /v1/tools': async (_req, _url, who) => {
     const { rows } =
       who.role === 'admin'
-        ? await pool.query('select * from team_tools order by repo_key, name, created_at limit 2000')
-        : await pool.query("select * from team_tools where status = 'approved' or author_id = $1 order by repo_key, name, created_at limit 2000", [ownerOf(who)])
+        ? await pool.query("select * from team_tools where status <> 'superseded' order by repo_key, name, created_at limit 2000")
+        : await pool.query("select * from team_tools where status = 'approved' or (author_id = $1 and status = 'proposed') order by repo_key, name, created_at limit 2000", [ownerOf(who)])
     return rows.map((r) => toolRow(r, who))
   },
 

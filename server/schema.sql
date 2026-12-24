@@ -164,3 +164,11 @@ create table if not exists team_queue_claims (
   member      text not null,
   primary key (queue_id, task_id)
 );
+
+-- Approving a new version keeps the one it replaces, as 'superseded': kept for the record, never sent to anyone.
+alter table skills drop constraint if exists skills_status_check;
+alter table skills add constraint skills_status_check check (status in ('proposed', 'approved', 'superseded'));
+alter table team_tools drop constraint if exists team_tools_status_check;
+alter table team_tools add constraint team_tools_status_check check (status in ('proposed', 'approved', 'superseded'));
+alter table initial_context drop constraint if exists initial_context_status_check;
+alter table initial_context add constraint initial_context_status_check check (status in ('proposed', 'approved', 'superseded'));
