@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Who has which ticket.** Starting a session from a ticket claims it, and teammates see **… is on it** in Tickets before they start. Claims lapse after a day without a live session, and are released when the session is archived or hidden.
+- **Hide a session from teammates** (New session → More options, or the session's menu) and keep getting team lessons.
+- **Agents outside AgentDeck** can report themselves: a hook script for Claude Code and Codex (`server/reporter.mjs`).
+- **Work history for other tools.** The team server keeps who started, waited, finished and claimed what, readable at `GET /v1/events` or sent to a webhook. No titles, branches, prompts or code. See [docs/events.md](docs/events.md).
+- **Old versions are kept** when a new version of a team skill, tool or initial context is approved.
+- **Tokens per model** are counted when a session changes model; hover the token count.
+- **Update your team server** (re-run its setup or deploy script) for claims, history, the reporter and kept versions. Supabase teams: run `supabase/schema.sql` again to share ticket ids.
 - **Queued tasks no longer share their text.** A queued task's title is the first line of its prompt, and teammates saw it. They now see **Queued task** and a short id, and the branch is `agent/task-<id>`; you still see the full title. Tasks from tickets keep the ticket's title. Branches already made keep their names; rename a session to share a name of your own.
 
 ## 0.6.1

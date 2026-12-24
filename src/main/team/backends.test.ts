@@ -362,3 +362,29 @@ describe('Teams (several teams on one computer)', () => {
     await expect(t.join('adk1_oops', 'x')).rejects.toThrow(/damaged/)
   })
 })
+
+describe('tickets on team storage', () => {
+  it('reads and releases claims on a team server', async () => {
+    const seen = fakeFetch((u) => (u.pathname === '/v1/claims' ? [{ ticket: 'ENG-1', user: 'Noa', mine: false }] : { released: 1 }))
+    const b = new SelfHostedBackend('http://team.test', 'x'.repeat(20))
+    expect(await b.listClaims()).toEqual([{ ticket: 'ENG-1', user: 'Noa', mine: false }])
+    await b.releaseClaims({ session: 's1' })
+    expect(seen.map((c) => c.url.pathname)).toEqual(['/v1/claims', '/v1/claims/release'])
+    expect(JSON.parse(String(seen[1].init.body))).toEqual({ session: 's1' })
+  })
+
+  it('shares everything else with a Supabase project whose schema predates tickets, and reports other failures', async () => {
+    const seen = fakeFetch((_u, init) => (String(init.body).includes('tickets') ? { status: 400, body: { message: "Could not find the 'tickets' column" } } : undefined))
+    const b = new CloudBackend('https://x.supabase.co', 'k'.repeat(20))
+    await b.upsertPresence([presence('a', { tickets: ['ENG-1'] })])
+    expect(JSON.parse(String(seen[1].init.body))[0]).not.toHaveProperty('tickets')
+    fakeFetch(() => ({ status: 500, raw: 'boom' }))
+    await expect(b.upsertPresence([presence('a')])).rejects.toThrow(/500/)
+  })
+
+  it('has no ticket holders for Personal, and releasing there does nothing', async () => {
+    const teams = new Teams(dir())
+    expect(await teams.ticketHolders()).toEqual([])
+    await expect(teams.get(PERSONAL).releaseClaims('s')).resolves.toBeUndefined()
+  })
+})

@@ -113,7 +113,7 @@ AgentDeck starts from the team, then gives each agent its own hand:
 | 👀 **Who needs me?** | Tab through terminals | 🟢 working · 🟠 needs you · ○ done · resolved, the agents each one spawned, and a desktop ping |
 | ✅ **Review** | `git diff` gymnastics | A Changes tab shows everything since the branch began, per file; commit all of it or the files you tick |
 | 🔀 **Pull requests** | Check GitHub for CI and reviews | Each session knows its branch and PR: checks, review, conflicts, merged. One click asks the agent to fix what failed |
-| 🔒 **Privacy** | n/a | No account, no telemetry; code stays in git. Team data is only titles, statuses and lessons |
+| 🔒 **Privacy** | n/a | No account, no telemetry; code stays in git. Team data is titles, branches, statuses, ticket ids and lessons, plus what you choose to share |
 
 ### How it compares
 
@@ -232,6 +232,8 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 - **Done means**: give a repository a check command (New session → More options). When an agent finishes a turn that changed something, it runs; a failure goes back to the agent with the output in `.agentdeck-check.log`, three times at most. Like the setup command it is stored on your computer and never read from the repository.
 - **Overlap warnings**: when two sessions on a repository change the same file, both get a warning icon that opens the details, and each agent is told in `.agentdeck-session.md`.
 - **Own ports and names**: every session gets `AGENTDECK_PORT` (a block of ten from 4100) and `AGENTDECK_SUFFIX` for database or container names, and its agent is told to use them.
+- **Hide a session** from teammates (New session → More options, or the session's menu); team lessons still reach it.
+- **Agents outside AgentDeck** show up too, with a [hook script](docs/events.md#agents-outside-agentdeck) for Claude Code and Codex, and other tools can read the team's [work history](docs/events.md).
 - **Recall**: agents ask who else is working (`parallel_work`) and search what earlier sessions concluded (`recall`), so nothing is investigated twice. Kept on your computer.
 
 **Sessions**
@@ -256,7 +258,7 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 
   <img src="docs/notifications.png" alt="The notifications panel above the bell, and a finished session saying so over its terminal with a Resume button" width="760">
 
-- **Start from a ticket**: **Tickets** in the sidebar (or **Choose a ticket or issue** in New session) lists your open Linear tickets and GitHub issues: yours, unassigned or everyone's. Filter by status, project or repository, team, priority and label, search, sort and group, and read one before you start. The agent gets it as its first message; an issue picks your copy of its repository, and a Linear ticket the folder you last used for its project or team. Connect Linear in Settings (when it is not connected, Tickets says so and has a button that takes you there); GitHub uses your `gh` sign-in. AgentDeck can move a Linear ticket to In Progress. It lists up to the 300 most recently updated; search reaches further. GitHub Projects boards are not read. Tick several (or ⌘/Ctrl-click) to queue them: a session each, one after another or in parallel, or one session that works through them in your order.
+- **Start from a ticket**: **Tickets** in the sidebar (or **Choose a ticket or issue** in New session) lists your open Linear tickets and GitHub issues: yours, unassigned or everyone's. Filter by status, project or repository, team, priority and label, search, sort and group, and read one before you start. The agent gets it as its first message; an issue picks your copy of its repository, and a Linear ticket the folder you last used for its project or team. Connect Linear in Settings (when it is not connected, Tickets says so and has a button that takes you there); GitHub uses your `gh` sign-in. AgentDeck can move a Linear ticket to In Progress. It lists up to the 300 most recently updated; search reaches further. GitHub Projects boards are not read. On a team, a ticket a teammate already has says so before you start ([claims and events](docs/events.md)). Tick several (or ⌘/Ctrl-click) to queue them: a session each, one after another or in parallel, or one session that works through them in your order.
 
 **Team tools**
 - AgentDeck reads the sessions it started (Claude Code and Codex, on your computer only) and spots work agents keep repeating: the same steps in a row, the same long output read again, a command that fails until the same fix, the same files read first, a command you stopped. Each idea comes with the evidence and a ready script or note.
