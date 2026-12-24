@@ -252,6 +252,40 @@ if (process.env.SKIP_DOCKER) {
         check(back.teams[0].lessons.some((l) => l.status === 'rejected') && back.teams[0].lessons.some((l) => l.status === 'suggested') && (back.decisions?.length ?? 0) > 5, 'review: a backup keeps every status and the whole history')
       }
 
+      // Tickets: one person per ticket, and a history of the work that other tools can read.
+      {
+        const req = (token: string, path: string, method = 'GET', body?: unknown) =>
+          fetch(`${server}${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body), headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' } })
+        const owner = 'test-team-token-0123456789'
+        const member = dana.config.token!
+        const ticket = `ENG-${Date.now() % 100_000}`
+        const row = (id: string, status = 'running', tickets = [ticket]) => ({ id, repo: 'github.com/acme/tickets', user: 'Amit', machine: 'm', title: 't', branch: 'b', agent: 'claude', status, tickets })
+        const claimsFor = async (token: string) => ((await (await req(token, '/v1/claims')).json()) as { ticket: string; user: string; mine: boolean }[]).filter((c) => c.ticket === ticket)
+        await req(member, '/v1/presence', 'PUT', [row('d1')])
+        await req(owner, '/v1/presence', 'PUT', [row('a1')])
+        const held = await claimsFor(owner)
+        check(held.length === 1 && held[0].user === 'Dana' && !held[0].mine && (await claimsFor(member))[0].mine, 'tickets: the first to start on a ticket holds it')
+        await req(member, '/v1/presence', 'PUT', [row('d1')])
+        await req(member, '/v1/presence', 'PUT', [row('d1', 'waiting')])
+        await req(member, '/v1/presence', 'DELETE', ['d1'])
+        check((await claimsFor(owner))[0].user === 'Dana', 'tickets: stopping a session keeps the claim')
+        const history = (await (await req(owner, `/v1/events?ticket=${ticket}`)).json()) as { version: number; next: number; events: { seq: number; type: string; session: string }[] }
+        const dana1 = history.events.filter((e) => e.session === 'd1').map((e) => e.type).join()
+        check(history.version === 1 && dana1 === 'session.started,ticket.claimed,session.status,session.ended', `tickets: the history says what happened, once each (${dana1})`)
+        check(((await (await req(owner, `/v1/events?after=${history.next}&ticket=${ticket}`)).json()) as { events: unknown[] }).events.length === 0, 'tickets: a consumer reads only what is new')
+        check(!JSON.stringify(history.events).includes('"title"') && !JSON.stringify(history.events).includes('"branch"'), 'tickets: events carry no free text')
+        check(((await (await req(member, '/v1/claims/release', 'POST', { ticket })).json()) as { released: number }).released === 1, 'tickets: your own claim can be released')
+        await req(owner, '/v1/presence', 'PUT', [row('a1')])
+        check((await claimsFor(member))[0]?.user === 'Amit', 'tickets: once released, the next to work on it holds it')
+        check(((await (await req(member, '/v1/claims/release', 'POST', { ticket })).json()) as { released: number }).released === 0, "tickets: a member cannot release someone else's")
+        compose('exec', '-T', 'db', 'psql', '-U', 'agentdeck', '-d', 'agentdeck', '-c', `update ticket_claims set renewed_at = now() - interval '25 hours' where ticket = '${ticket}'`)
+        await req(member, '/v1/presence', 'PUT', [row('d2')])
+        check((await claimsFor(owner))[0].user === 'Dana', 'tickets: an idle claim is taken over after a day')
+        check((await req(owner, '/v1/presence', 'PUT', [row('a2', 'running', ['not a ticket'])])).status === 400, 'tickets: only ticket ids are accepted')
+        await req(owner, '/v1/claims/release', 'POST', { ticket })
+        await req(owner, '/v1/presence', 'DELETE', ['a1', 'd2'])
+      }
+
       // Skills: a member's share waits for the admin; approving replaces the old version; members cannot approve.
       {
         const files = (v: string) => [{ path: 'SKILL.md', content: `---\nname: notes\ndescription: ${v}\n---\n` }]

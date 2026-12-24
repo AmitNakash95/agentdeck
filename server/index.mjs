@@ -7,6 +7,7 @@ import pg from 'pg'
 import { mcp } from './mcp.mjs'
 import { normalizeRule, refusal, RepoRules, ruleSql } from './repos.mjs'
 import { queueRoutes } from './queues.mjs'
+import { TICKET, work } from './work.mjs'
 import { ContextError, TEAM_SCOPE, contextInput, contextRow } from './context.mjs'
 import { decisionRow, norm, record, verdict } from './review.mjs'
 
@@ -154,7 +155,8 @@ const presenceRow = (r) => ({
   branch: r.branch,
   agent: r.agent,
   status: r.status,
-  updatedAt: r.updated_at.toISOString()
+  updatedAt: r.updated_at.toISOString(),
+  ...(r.tickets?.length ? { tickets: r.tickets } : {})
 })
 
 const SKILL_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/
@@ -286,6 +288,13 @@ async function listSavers() {
   const { rows } = await pool.query('select id from team_savers order by id')
   return rows.map((r) => r.id)
 }
+
+const tickets = (v) => {
+  if (v === undefined) return []
+  if (!Array.isArray(v) || v.length > 20 || v.some((t) => typeof t !== 'string' || !TICKET.test(t))) throw new HttpError(400, 'invalid tickets')
+  return v
+}
+const log = work({ pool, webhookUrl: process.env.WEBHOOK_URL, webhookSecret: process.env.WEBHOOK_SECRET })
 
 const routes = {
   ...queueRoutes({ pool, body, HttpError, acceptRepo, newId: randomUUID }),
@@ -652,27 +661,27 @@ const routes = {
     if (!Array.isArray(rows) || rows.length > 500) throw new HttpError(400, 'expected an array of sessions')
     for (const p of rows) await acceptRepo(str(p?.repo, 'repo'))
     for (const p of rows) {
-      await pool.query(
+      const s = {
+        session: str(p.id, 'id', 64),
+        repo: str(p.repo, 'repo'),
+        user: who.role === 'admin' ? str(p.user, 'user', 200) : who.name,
+        agent: oneOf(p.agent, AGENTS, 'agent'),
+        status: oneOf(p.status, STATUSES, 'status'),
+        tickets: tickets(p.tickets),
+        member: ownerOf(who)
+      }
+      const before = (await pool.query('select status, tickets from presence where id = $1', [s.session])).rows[0]
+      const { rowCount } = await pool.query(
         // A row belongs to whoever created it; others (except the admin) cannot change it. Members appear under
         // their own name.
-        `insert into presence (id, repo, user_name, machine, title, branch, agent, status, updated_at, owner)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, now(), $9)
+        `insert into presence (id, repo, user_name, machine, title, branch, agent, status, updated_at, owner, tickets)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, now(), $9, $11)
          on conflict (id) do update set repo = $2, user_name = $3, machine = $4, title = $5, branch = $6,
-           agent = $7, status = $8, updated_at = now()
+           agent = $7, status = $8, updated_at = now(), tickets = $11
          where presence.owner = $9 or presence.owner is null or $10`,
-        [
-          str(p.id, 'id', 64),
-          str(p.repo, 'repo'),
-          who.role === 'admin' ? str(p.user, 'user', 200) : who.name,
-          str(p.machine, 'machine', 200),
-          str(p.title, 'title'),
-          str(p.branch, 'branch'),
-          oneOf(p.agent, AGENTS, 'agent'),
-          oneOf(p.status, STATUSES, 'status'),
-          ownerOf(who),
-          who.role === 'admin'
-        ]
+        [s.session, s.repo, s.user, str(p.machine, 'machine', 200), str(p.title, 'title'), str(p.branch, 'branch'), s.agent, s.status, s.member, who.role === 'admin', s.tickets]
       )
+      if (rowCount) await log.seen(s, before)
     }
     return { ok: true }
   },
@@ -680,8 +689,32 @@ const routes = {
   'DELETE /v1/presence': async (req, _url, who) => {
     const ids = await body(req)
     if (!Array.isArray(ids) || ids.length > 500 || ids.some((i) => typeof i !== 'string')) throw new HttpError(400, 'expected an array of ids')
-    await pool.query('delete from presence where id = any($1) and (owner = $2 or owner is null or $3)', [ids, ownerOf(who), who.role === 'admin'])
+    const { rows } = await pool.query('delete from presence where id = any($1) and (owner = $2 or owner is null or $3) returning *', [ids, ownerOf(who), who.role === 'admin'])
+    await log.ended(rows)
     return { ok: true }
+  },
+
+  'GET /v1/claims': async (_req, _url, who) => acceptedOnly(await log.claims(ownerOf(who)), (c) => c.repo),
+
+  // By ticket, or everything one session holds: your own claims, or anyone's for the admin.
+  'POST /v1/claims/release': async (req, _url, who) => {
+    const { ticket, session } = await body(req)
+    if (ticket === undefined && session === undefined) throw new HttpError(400, 'expected a ticket or a session')
+    const released = await log.release(
+      { ticket: ticket === undefined ? undefined : str(ticket, 'ticket', 220), session: session === undefined ? undefined : str(session, 'session', 64) },
+      ownerOf(who),
+      who.role === 'admin'
+    )
+    return { released }
+  },
+
+  // The team's history, for other tools: pass the last `seq` you saw as `after`.
+  'GET /v1/events': async (_req, url) => {
+    const after = Number(url.searchParams.get('after') ?? 0)
+    const limit = Number(url.searchParams.get('limit') ?? 500)
+    if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 1000) throw new HttpError(400, 'invalid after or limit')
+    const events = await log.events({ after, limit, ticket: url.searchParams.get('ticket') ?? undefined })
+    return { version: 1, events: await acceptedOnly(events, (e) => e.repo), next: events.at(-1)?.seq ?? after }
   },
 
   'GET /v1/presence': async (_req, url) => {
@@ -705,6 +738,7 @@ setInterval(() => void pool.query(`delete from presence where updated_at < now()
 
 const handleMcp = mcp({
   pool,
+  log,
   acceptRepo: (key) => repoRules.accepts(key),
   repoRefusal: refusal,
   teamName: process.env.TEAM_NAME ?? 'AgentDeck team',
