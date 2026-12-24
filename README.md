@@ -28,7 +28,7 @@
 
 <p align="center">
   <picture>
-    <img src="docs/screenshot-light.png" alt="AgentDeck in its liquid-glass design: sessions grouped by team and project, a terminal running tests, teammates and a remote CI agent in the sidebar" width="900">
+    <img src="docs/screenshot-light.png" alt="AgentDeck in its liquid-glass design: sessions grouped by team and project, a terminal running tests, teammates in the sidebar" width="900">
   </picture>
 </p>
 
@@ -125,7 +125,7 @@ Press **⌘0** (Ctrl+0) to show or hide the whole picture beside your sessions (
 
 <p align="center">
   <picture>
-    <img src="docs/overview-light.png" alt="The Overview: sessions that need you, changes to review sized in lines, who is on which project with teammates and a remote CI agent, and recent lessons" width="900">
+    <img src="docs/overview-light.png" alt="The Overview: suggested lessons waiting for approval, the task queue, sessions that need you, changes to review and who is on which project" width="900">
   </picture>
 </p>
 <p align="center"><sub>Light, dark or system theme, and a calmer solid style (Graphite, Slate, Sage or Sand): <b>Settings → Appearance</b> (⌘,).</sub></p>
@@ -217,7 +217,7 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 - **Shared lessons**: saved to the project's primary store (this computer for Personal, or the team's server, cloud or Supabase), whatever else you turn on. `.agentdeck/LEARNINGS.md` in every worktree, kept out of git; agents are told to read it first. Optional extras such as the knowledge vault only add copies.
 - **Suggested lessons**: a lesson you save with "Save learning" is approved at once. A lesson an AI agent writes — with its own `save_lesson` tool, which every local session has regardless of backend, a remote agent over a team server's MCP endpoint, or, independently, a `type: lesson` note it saves in your optional knowledge vault — is kept as a *suggestion*: visible in **Tools → Lesson review**, never lost, but not in `LEARNINGS.md`, not in the vault import and not read by any session until a person approves it. You can approve, edit then approve, or reject; rejecting an approved lesson removes it from future sessions. Review is a fixed-size window with a scrolling list that shows which agent and session suggested each one; the History tab adds a tally per agent (suggested, approved, edited, rejected, waiting). An agent session may suggest 5 lessons and an agent 20 a day (rolling 24 hours); text you rejected is not suggested again. The Overview tab shows a badge with the number of suggestions waiting. On a team server the admins and the creator decide by default, and the creator can open it to every member in Team → the team → Approving lessons; on Personal and Supabase you do. Every decision is kept in the project's history under the name of whoever made it. Review first is the only mode in this version (no auto-accept).
 
-  <p align="center"><img src="docs/review-light.png" alt="The Review dialog: suggestions from Claude Code, Codex and a remote agent waiting for approval, and a badge on the Overview tab" width="760"></p>
+  <p align="center"><img src="docs/review-light.png" alt="Lesson review: suggestions from teammates' agents waiting for approval, and a badge on the Overview tab" width="760"></p>
 - **Live lessons**: when a lesson for a repo is approved while an agent is working on it, that session shows a lightbulb count in the sidebar and a slim "N new lessons" bar above the terminal (checked every 30 seconds). Open the bar to read them, then **Send to agent**: a short note naming them is typed once the agent has finished its turn, never mid-work, into a permission prompt or onto something you have half typed. **Cancel** takes back a send that is still waiting, and **Dismiss** hides the lessons for that session. An agent that searches with `knowledge_search` is also told about lessons added since its session started. Nothing is sent without your click.
 - **Decision history per project**: an append-only log of who did what to each lesson (suggested by which agent and session, approved, edited with the text before and after, rejected, removed) and of project decisions an agent or you wrote as `type: decision` notes in the knowledge vault. It is stored with the lessons (this computer, the team server's database or Supabase), so everyone on the team reads the same history, it is part of every backup, and nothing can edit or delete an entry (the team server's database refuses it). See it in **Tools → Lesson review → History**.
 - **Overview** (`⌘0` / `Ctrl+0`): a panel beside your sessions that you show or hide, expand to the whole window, or pop out into its own window for a second screen. What needs you, longest first; changes to review, sized in lines; who is on which project, with overlaps flagged; the **team activity** feed (who started and finished what, lessons, approved skills and tools, merged pull requests); the latest lessons, and a banner when suggested lessons wait for your review.

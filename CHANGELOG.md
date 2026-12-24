@@ -11,6 +11,10 @@
 - **Wrong tokens no longer lock out valid ones.** After repeated failed sign-ins from one address, only wrong tokens are
   refused.
 
+### Added and changed
+
+- **Icons** on every tab, panel heading and menu item, including the application, tray and session menus. Tools are a
+  hammer with sparkles, lessons a light bulb, and every warning and error message starts with a warning sign.
 - **Who has which ticket.** Starting a session from a ticket claims it, and teammates see **… is on it** in Tickets before they start. Claims lapse after a day without a live session, and are released when the session is archived or hidden; an admin (on Supabase, any member) can release one from Tickets. Works on team servers and Supabase.
 - **Hide a session from teammates** (New session → More options, or the session's menu) and keep getting team lessons.
 - **Agents outside AgentDeck** can report themselves: a hook script for Claude Code and Codex (`server/reporter.mjs`).

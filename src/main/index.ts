@@ -29,6 +29,7 @@ import { existsSync, rmSync, writeFileSync } from 'node:fs'
 import { LinearClient, LinearKeys, status as linearStatus, ticketsPrompt } from './linear'
 import { ZOOM, linuxAutostart, loadSettings, sanitize, saveSettings } from './settings'
 import { AppTray } from './tray'
+import { menuIcon } from './menu-icons'
 import { installMenu } from './menu'
 import { BackupScheduler, readBackupFile, setSkillSource, setToolSource, apply as applyImport, collect, count, incomplete, preview, review, snapshot, stamp, writePrivate } from './backup'
 import { writeBackup, type BackupSkill } from '../shared/lessons'
@@ -1039,26 +1040,27 @@ ipcMain.on('sessions:menu', (e, id: string) => {
   const act = (action: 'rename' | 'learning') => () => command({ type: 'session-action', id, action })
   const live = sessions.isLive(id)
   const menu = Menu.buildFromTemplate([
-    { label: 'Open', click: () => command({ type: 'open-session', id }) },
-    { label: 'Rename…', click: act('rename') },
+    { label: 'Open', icon: menuIcon('terminal'), click: () => command({ type: 'open-session', id }) },
+    { label: 'Rename…', icon: menuIcon('pencil'), click: act('rename') },
     s.resolved
-      ? { label: 'Reopen', click: () => sessions.resolve(id, false) }
-      : { label: 'Mark resolved', toolTip: 'Done with it: it moves to the end of its project', click: () => sessions.resolve(id, true) },
-    { label: 'Open in split view', click: () => command({ type: 'session-action', id, action: 'split' }) },
+      ? { label: 'Reopen', icon: menuIcon('restart'), click: () => sessions.resolve(id, false) }
+      : { label: 'Mark resolved', icon: menuIcon('check'), toolTip: 'Done with it: it moves to the end of its project', click: () => sessions.resolve(id, true) },
+    { label: 'Open in split view', icon: menuIcon('split'), click: () => command({ type: 'session-action', id, action: 'split' }) },
     ...(s.agent === 'claude'
-      ? [{ label: 'Remote control', type: 'checkbox', checked: !!s.remoteControl, click: () => void sessions.setRemoteControl(id, !s.remoteControl).catch(fail) }]
+      ? [{ label: 'Remote control', icon: menuIcon('phone'), type: 'checkbox', checked: !!s.remoteControl, click: () => void sessions.setRemoteControl(id, !s.remoteControl).catch(fail) }]
       : []),
     ...(sessions.teamOf(s) !== PERSONAL
-      ? [{ label: 'Hidden from teammates', type: 'checkbox' as const, checked: !!s.hidden, click: () => sessions.setHidden(id, !s.hidden) }]
+      ? [{ label: 'Hidden from teammates', icon: menuIcon('eyeOff'), type: 'checkbox' as const, checked: !!s.hidden, click: () => sessions.setHidden(id, !s.hidden) }]
       : []),
     { type: 'separator' },
     live
-      ? { label: 'Stop', toolTip: 'Stop the agent; Resume continues it', click: () => void sessions.pause(id).catch(fail) }
-      : { label: s.ran ? 'Resume' : 'Start', click: () => void sessions.restart(id).catch(fail) },
+      ? { label: 'Stop', icon: menuIcon('stop'), toolTip: 'Stop the agent; Resume continues it', click: () => void sessions.pause(id).catch(fail) }
+      : { label: s.ran ? 'Resume' : 'Start', icon: menuIcon('play'), click: () => void sessions.restart(id).catch(fail) },
     ...(s.agent !== 'shell'
       ? [
           {
             label: 'Hand off to a fresh conversation…',
+            icon: menuIcon('repeat'),
             click: () =>
               void dialog
                 .showMessageBox(win!, {
@@ -1077,12 +1079,13 @@ ipcMain.on('sessions:menu', (e, id: string) => {
       : []),
     { type: 'separator' },
     ...(s.branchState?.next && s.branchState.next.kind !== 'open-pr' && s.branchState.next.kind !== 'closed'
-      ? [{ label: s.branchState.next.label, toolTip: s.branchState.next.hint, click: () => void runNext(id).catch(fail) }]
+      ? [{ label: s.branchState.next.label, icon: menuIcon(s.branchState.next.kind === 'push' ? 'upload' : s.branchState.next.kind === 'merged' ? 'check' : 'pr'), toolTip: s.branchState.next.hint, click: () => void runNext(id).catch(fail) }]
       : []),
-    { label: 'Refresh branch and pull request', click: () => void sessions.refreshBranch(id).catch(fail) },
-    { label: 'Open folder', click: () => void shell.openPath(s.worktree) },
+    { label: 'Refresh branch and pull request', icon: menuIcon('refresh'), click: () => void sessions.refreshBranch(id).catch(fail) },
+    { label: 'Open folder', icon: menuIcon('folder'), click: () => void shell.openPath(s.worktree) },
     {
       label: s.pr ? 'View pull request' : 'Open pull request',
+      icon: menuIcon('pr'),
       click: () =>
         void openPr(s)
           .then((r) => {
@@ -1091,12 +1094,13 @@ ipcMain.on('sessions:menu', (e, id: string) => {
           })
           .catch(fail)
     },
-    ...(s.ticket?.url ? [{ label: `Open ${s.ticket.identifier} ${s.ticket.url.startsWith('https://github.com/') ? 'on GitHub' : 'in Linear'}`, click: () => void shell.openExternal(s.ticket!.url) }] : []),
-    { label: 'Copy branch name', click: () => clipboard.writeText(s.branch) },
-    { label: 'Save learning…', click: act('learning') },
+    ...(s.ticket?.url ? [{ label: `Open ${s.ticket.identifier} ${s.ticket.url.startsWith('https://github.com/') ? 'on GitHub' : 'in Linear'}`, icon: menuIcon('ticket'), click: () => void shell.openExternal(s.ticket!.url) }] : []),
+    { label: 'Copy branch name', icon: menuIcon('copy'), click: () => clipboard.writeText(s.branch) },
+    { label: 'Save learning…', icon: menuIcon('bulb'), click: act('learning') },
     { type: 'separator' },
     {
       label: 'Archive…',
+      icon: menuIcon('archive'),
       click: () => void askArchive(id).then((done) => done && command({ type: 'session-action', id, action: 'archived' })).catch(fail)
     }
   ] as Electron.MenuItemConstructorOptions[])
