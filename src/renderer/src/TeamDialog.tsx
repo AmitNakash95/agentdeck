@@ -339,7 +339,7 @@ function CreateCloud({ where, pre, dir, user, onDone }: { where: 'gcp' | 'aws' |
       <p className="muted">
         Three steps. {where === 'railway' ? 'The deploy takes a few minutes.' : 'The deploy takes about 10 minutes and asks before it creates anything.'}
       </p>
-      <h3>1. Tools</h3>
+      <h3><Icon name="tools" size={15} />1. Tools</h3>
       {where !== 'railway' && <Check ok={pre?.terraform} label="Terraform" fix="brew install terraform" />}
       {where === 'railway' ? (
         <Check ok={pre?.railway} label="Railway CLI" fix="brew install railway, then railway login" />
@@ -734,7 +734,7 @@ function ReviewPolicy({ teamId, owner, current }: { teamId: string; owner: boole
   return (
     <>
       <h3>
-        <Icon name="check" size={15} />
+        <Icon name="bulb" size={15} />
         Approving lessons
       </h3>
       <p className="muted">

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Icon } from './Icon'
 import { createPortal } from 'react-dom'
 import type { Consent, Person, SharedQueueView, SharedTask, TeamQueues } from '../../shared/sharedqueue'
 import { AGENTS, MODEL_NAME, type AgentId, type Project, type Settings } from '../../shared/types'
@@ -107,8 +108,8 @@ export function AddTasks({ projects, teams, settings, editing, prefill, onProjec
         <p className="modal-sub">{team ? 'Split tasks between you and your teammates, each with their own agents.' : 'Each line runs as its own session, on its own branch.'}</p>
         {!editing && teams.length > 0 && (
           <div className="tabs" role="group" aria-label="Mode">
-            <button type="button" className={teamId ? '' : 'on'} aria-pressed={!teamId} onClick={() => (setTeamId(''), setWho({}))}>Just me</button>
-            <button type="button" className={teamId ? 'on' : ''} aria-pressed={!!teamId} onClick={() => !teamId && setTeamId(teams[0].teamId)}>Work plan with teammates</button>
+            <button type="button" className={teamId ? '' : 'on'} aria-pressed={!teamId} onClick={() => (setTeamId(''), setWho({}))}><Icon name="person" size={14} />Just me</button>
+            <button type="button" className={teamId ? 'on' : ''} aria-pressed={!!teamId} onClick={() => !teamId && setTeamId(teams[0].teamId)}><Icon name="users" size={14} />Work plan with teammates</button>
           </div>
         )}
         <section className="form-step" aria-label="Where">

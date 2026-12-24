@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Icon } from './Icon'
 import { agentLabel, similarLessons } from '../../shared/review'
 import type { ReviewItem, ReviewView } from '../../shared/types'
 
@@ -102,17 +103,20 @@ export function ReviewDialog({ onClose, onChanged, inline }: { onClose: () => vo
 
   const body = (
       <div className={`modal review ${inline ? 'inline' : ''}`} role={inline ? 'region' : 'dialog'} aria-modal={inline ? undefined : true} aria-labelledby="review-title" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => !inline && e.key === 'Escape' && onClose()}>
-        <h2 id="review-title">Review lessons</h2>
+        <h2 id="review-title"><Icon name="bulb" size={16} />Review lessons</h2>
         <p className="muted">Lessons an AI agent writes wait here until a person approves them. No session reads one before that.</p>
 
         <div className="tabs" role="tablist">
           <button role="tab" aria-selected={tab === 'suggested'} className={tab === 'suggested' ? 'on' : ''} onClick={() => setTab('suggested')}>
+            <Icon name="bulb" size={14} />
             Suggested{view ? ` (${view.suggested.length})` : ''}
           </button>
           <button role="tab" aria-selected={tab === 'approved'} className={tab === 'approved' ? 'on' : ''} onClick={() => setTab('approved')}>
+            <Icon name="check" size={14} />
             Approved
           </button>
           <button role="tab" aria-selected={tab === 'history'} className={tab === 'history' ? 'on' : ''} onClick={() => setTab('history')}>
+            <Icon name="clock" size={14} />
             History
           </button>
         </div>

@@ -26,7 +26,7 @@ export function PrChip({ session }: { session: Session }) {
 const NEXT_ICON: Record<string, IconName> = {
   push: 'upload',
   'open-pr': 'upload',
-  checks: 'wrench',
+  checks: 'tools',
   conflicts: 'repeat',
   review: 'pencil',
   merged: 'archive',

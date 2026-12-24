@@ -9,7 +9,7 @@ const LOOK: Record<NoticeKind, [IconName, string]> = {
   invite: ['invite', 'See the plan'],
   team: ['users', 'Open'],
   lesson: ['bulb', 'Review'],
-  tool: ['wand', 'See it'],
+  tool: ['tools', 'See it'],
   pr: ['commit', 'Open'],
   update: ['restart', 'Open']
 }

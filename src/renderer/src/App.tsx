@@ -278,7 +278,7 @@ export function App() {
             <ReviewBadge count={suggested} />
           </button>
           <button aria-current={view === 'tools' ? 'page' : undefined} className={view === 'tools' ? 'on' : ''} onClick={() => openTools('ideas')}>
-            <Icon name="wand" size={14} />
+            <Icon name="tools" size={14} />
             Tools
           </button>
         </div>
@@ -652,11 +652,11 @@ function SessionView({
             )}
             <span className="mono branch">{session.branch}</span>
             <PrChip session={session} />
+            {session.hidden && <span className="meta-hidden" title="Hidden from teammates">· hidden</span>}
             <span className="meta-rest">
               {' · '}
               {AGENTS[session.agent].label}
               {session.model ? ` (${session.model})` : ''} · {STATE_LABEL[sessionState(session)]}
-              {session.hidden && ' · hidden from team'}
               {session.exitCode !== undefined && session.exitCode !== 0 && ` (${session.exitCode})`}
             </span>
           </div>
@@ -914,9 +914,9 @@ function NewSession({
         <h2>New session</h2>
         <p className="modal-sub">One agent, working on its own branch of your project.</p>
         <div className="tabs" role="group" aria-label="What to start">
-          <button type="button" className="on" aria-pressed="true">One session</button>
-          <button type="button" aria-pressed="false" onClick={() => onPlan({ repo, agent, model: model.trim(), text: title, solo: true })}>Several tasks</button>
-          {sources.length > 0 && <button type="button" aria-pressed="false" onClick={() => setChoosing(true)}>From a ticket</button>}
+          <button type="button" className="on" aria-pressed="true"><Icon name="terminal" size={14} />One session</button>
+          <button type="button" aria-pressed="false" onClick={() => onPlan({ repo, agent, model: model.trim(), text: title, solo: true })}><Icon name="list" size={14} />Several tasks</button>
+          {sources.length > 0 && <button type="button" aria-pressed="false" onClick={() => setChoosing(true)}><Icon name="ticket" size={14} />From a ticket</button>}
         </div>
         <section className="form-step" aria-label="Where">
           <h3>Where</h3>

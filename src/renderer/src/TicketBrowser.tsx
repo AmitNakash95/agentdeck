@@ -6,7 +6,7 @@ import { QueueTickets } from './QueueTickets'
 import { arrange, NO_FILTERS, NO_PROJECT, PRIORITY, STATUSES, type TicketFilters, type TicketGroup, type TicketSort, type TicketSource } from './tickets'
 
 const short = (e: unknown) => (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
-const SCOPES: [TicketScope, string][] = [['mine', 'Assigned to me'], ['unassigned', 'Unassigned'], ['all', 'Everyone']]
+const SCOPES = [['mine', 'Assigned to me', 'person'], ['unassigned', 'Unassigned', 'unassigned'], ['all', 'Everyone', 'users']] as const
 const SORTS: [TicketSort, string][] = [['updated', 'Recently updated'], ['priority', 'Priority'], ['status', 'Status'], ['created', 'Newest'], ['identifier', 'Ticket number']]
 const GROUPS: [TicketGroup, string][] = [['', 'No grouping'], ['status', 'By status'], ['project', 'By project']]
 const VIEW = 'agentdeck.tickets'
@@ -174,13 +174,13 @@ export function TicketBrowser({ sources, sessions, onStart, onOpenSession, onClo
           {sources.length > 1 && (
             <div className="tabs" role="group" aria-label="From">
               {sources.map((id) => (
-                <button key={id} type="button" className={source === id ? 'on' : ''} aria-pressed={source === id} onClick={() => change(id)}>{SOURCE_NAME[id]}</button>
+                <button key={id} type="button" className={source === id ? 'on' : ''} aria-pressed={source === id} onClick={() => change(id)}><Icon name={id === 'linear' ? 'ticket' : 'issue'} size={14} />{SOURCE_NAME[id]}</button>
               ))}
             </div>
           )}
           <div className="tabs" role="group" aria-label="Whose tickets">
-            {SCOPES.map(([id, label]) => (
-              <button key={id} type="button" className={scope === id ? 'on' : ''} aria-pressed={scope === id} onClick={() => setView((v) => ({ ...v, scope: id }))}>{label}</button>
+            {SCOPES.map(([id, label, icon]) => (
+              <button key={id} type="button" className={scope === id ? 'on' : ''} aria-pressed={scope === id} onClick={() => setView((v) => ({ ...v, scope: id }))}><Icon name={icon} size={14} />{label}</button>
             ))}
           </div>
           <button type="button" className="icon-button" aria-label="Refresh" title={`Load again from ${SOURCE_NAME[source]}`} disabled={!issues} onClick={() => setReload((n) => n + 1)}><Icon name="refresh" size={14} /></button>

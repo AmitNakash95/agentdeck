@@ -560,8 +560,9 @@ h2 > .icon, h3 > .icon { color: var(--muted); }
 .toolbar .title-block { min-width: 120px; }
 .toolbar .title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .toolbar .meta { display: flex; min-width: 0; font-size: 12px; white-space: nowrap; }
-.toolbar .meta .branch { overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
-.toolbar .meta .meta-rest { flex: none; }
+.toolbar .meta .branch { overflow: hidden; text-overflow: ellipsis; min-width: min(12ch, 100%); flex: 0 1 auto; }
+.toolbar .meta .meta-rest { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.toolbar .meta .meta-hidden { flex: none; margin-inline: 0.5ch; }
 .toolbar .tabs, .toolbar .actions { flex: none; }
 @container session (max-width: 900px) {
   .actions .act { padding-inline: 8px; }
@@ -1081,3 +1082,10 @@ html[data-platform='darwin'] .popout { padding-top: 10px; }
 .bell-panel li strong { font-size: 13px; overflow-wrap: anywhere; }
 .bell-icon { color: var(--muted); }
 pre.old-version { margin: 4px 0 6px; padding: 8px 10px; max-height: 200px; overflow: auto; background: var(--well); border: 1px solid var(--line); border-radius: 8px; font-size: 11.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Every warning and error message carries the warning triangle, in the message's own color. One rule, so a new message
+   cannot be forgotten. The offline dot and the session's waiting time have their own marks. */
+.warn:not(.small-dot, .stat-item)::before, .error::before, .error-text::before, .crash h1::before, .warnings-pop h3.bad::before {
+  content: ''; display: inline-block; width: 1.15em; height: 1.15em; margin-inline-end: 0.45em; vertical-align: -0.2em;
+  background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4 2.8 19.5h18.4L12 4Z M12 10v4.5 M12 17.2v.1'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4 2.8 19.5h18.4L12 4Z M12 10v4.5 M12 17.2v.1'/%3E%3C/svg%3E") center / contain no-repeat;
+}
