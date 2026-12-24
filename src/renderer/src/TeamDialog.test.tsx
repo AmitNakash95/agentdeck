@@ -37,6 +37,26 @@ function open(opts: { info: TeamInfo; members?: Member[]; api?: Record<string, u
 const row = (name: string) => screen.getByText(name, { selector: 'span' }).closest('.member') as HTMLElement
 const buttonsIn = (el: HTMLElement) => within(el).queryAllByRole('button').map((b) => b.textContent)
 
+describe('team screen: old versions and old servers', () => {
+  const old = [{ kind: 'skill' as const, id: 'v1', name: 'release-notes', preview: 'the old text', author: 'Dana', createdAt: '2026-12-01T00:00:00.000Z' }]
+
+  it('shows the admin what was replaced and restores it', async () => {
+    const restoreVersion = vi.fn(() => Promise.resolve())
+    open({ info: { ...info('admin'), features: ['claims', 'versions'] }, api: { oldVersions: vi.fn(() => Promise.resolve(old)), restoreVersion } })
+    await userEvent.click(await screen.findByText('Previous versions'))
+    await userEvent.click(screen.getByText('release-notes'))
+    expect(screen.getByText('the old text')).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Restore' }))
+    expect(restoreVersion).toHaveBeenCalledWith('t1', 'skill', 'v1')
+    expect(screen.queryByText(/older than the app/)).toBeNull()
+  })
+
+  it('says when the server needs updating', async () => {
+    open({ info: info('member') })
+    expect(await screen.findByText(/older than the app/)).toBeTruthy()
+  })
+})
+
 describe('team screen: who sees what', () => {
   it('the creator sees Make admin and Remove on every member, and Remove admin on admins', async () => {
     open({ info: info('admin', true), members: [member('Dana'), member('Rita', 'admin')] })

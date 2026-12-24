@@ -1,4 +1,4 @@
-import type { ContextEntry, ContextSet, Decision, Learning, Member, Presence, SharedTool, SkillFile, TeamInfo, TeamSkill, ToolDraft } from '../../shared/types'
+import type { OldVersion, ContextEntry, ContextSet, Decision, Learning, Member, Presence, SharedTool, SkillFile, TeamInfo, TeamSkill, ToolDraft } from '../../shared/types'
 import type { Person, QueueReply, SharedQueue, SharedQueueDraft } from '../../shared/sharedqueue'
 import { http, type AddResult, type Claim, type TeamBackend } from './backend'
 
@@ -196,6 +196,14 @@ export class SelfHostedBackend implements TeamBackend {
 
   async addDecision(decision: Decision): Promise<void> {
     await this.call('/v1/decisions', 'POST', decision)
+  }
+
+  listVersions(): Promise<OldVersion[]> {
+    return this.call('/v1/versions')
+  }
+
+  async restoreVersion(kind: OldVersion['kind'], id: string): Promise<void> {
+    await this.call('/v1/versions/restore', 'POST', { kind, id })
   }
 
   /** Teammates' claims; a server from before claims has none. */

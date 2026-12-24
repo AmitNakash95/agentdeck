@@ -1080,3 +1080,4 @@ html[data-platform='darwin'] .popout { padding-top: 10px; }
 .bell-panel li > div { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .bell-panel li strong { font-size: 13px; overflow-wrap: anywhere; }
 .bell-icon { color: var(--muted); }
+pre.old-version { margin: 4px 0 6px; padding: 8px 10px; max-height: 200px; overflow: auto; background: var(--well); border: 1px solid var(--line); border-radius: 8px; font-size: 11.5px; white-space: pre-wrap; overflow-wrap: anywhere; }

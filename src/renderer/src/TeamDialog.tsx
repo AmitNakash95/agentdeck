@@ -2,7 +2,7 @@ import { Icon, type IconName } from './Icon'
 import { useEffect, useState } from 'react'
 import { teamSetupPrompt } from './prompts'
 import { ConfirmDialog } from './Confirm'
-import type { Member, Prerequisites, TeamConfig, TeamInfo, TeamSummary, TeamsView } from '../../shared/types'
+import type { Member, Prerequisites, TeamConfig, TeamInfo, OldVersion, TeamSummary, TeamsView } from '../../shared/types'
 
 type Where = 'local' | 'remote' | 'gcp' | 'aws' | 'railway' | 'cloud'
 type Screen = { name: 'home' } | { name: 'add' } | { name: 'team'; id: string } | { name: 'join' } | { name: 'create'; where?: Where } | { name: 'manual' }
@@ -556,6 +556,12 @@ function Connected({ team, onLeave }: { team: TeamSummary; onLeave: () => void }
 
       {info && !isSupabase && team.backend !== 'local' && <ReviewPolicy teamId={team.id} owner={!!info.owner} current={info.reviewBy ?? 'admin'} />}
 
+      {info && !isSupabase && team.backend !== 'local' && !info.features?.includes('claims') && (
+        <p className="warn" role="status">This team's server is older than the app: ticket claims, work history and old versions need it updated. Re-run its setup or deploy script.</p>
+      )}
+
+      {info?.role === 'admin' && info.features?.includes('versions') && <OldVersions teamId={team.id} />}
+
       <ConnectAgent teamId={team.id} />
 
       <div className="row danger-zone">
@@ -624,6 +630,30 @@ function Connected({ team, onLeave }: { team: TeamSummary; onLeave: () => void }
  * The repositories a team accepts. Once the admin lists one, the team server refuses sessions, lessons and tools from
  * any other, so a private repository cannot reach this team by a wrong click.
  */
+/** What newer approvals replaced, to read or bring back. */
+function OldVersions({ teamId }: { teamId: string }) {
+  const [versions, setVersions] = useState<OldVersion[]>([])
+  const [error, setError] = useState('')
+  const load = () => void window.api.oldVersions(teamId).then(setVersions, (e) => setError(cleanError(e)))
+  useEffect(load, [teamId])
+  if (!versions.length && !error) return null
+  return (
+    <details className="more-options">
+      <summary>Previous versions <span className="optional">skills, tools and initial context that were replaced</span></summary>
+      <div className="more-body">
+        {error && <div className="warn" role="alert">{error}</div>}
+        {versions.map((v) => (
+          <details key={v.id}>
+            <summary>{v.name} <span className="queue-meta">{v.author} · {new Date(v.createdAt).toLocaleDateString()}</span></summary>
+            <pre className="old-version">{v.preview}</pre>
+            <button type="button" onClick={() => (setError(''), void window.api.restoreVersion(teamId, v.kind, v.id).then(load, (e) => setError(cleanError(e))))}>Restore</button>
+          </details>
+        ))}
+      </div>
+    </details>
+  )
+}
+
 function RepoLock({ teamId, admin }: { teamId: string; admin: boolean }) {
   const [rules, setRules] = useState<string[] | null>(null)
   const [pattern, setPattern] = useState('')

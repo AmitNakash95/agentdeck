@@ -458,7 +458,32 @@ const routes = {
     return { ok: true }
   },
 
-  'GET /v1/whoami': async (_req, _url, who) => ({ ok: true, role: who.role, owner: !!who.owner, name: who.name, team: process.env.TEAM_NAME ?? 'AgentDeck team', review: true, reviewBy: await reviewBy() }),
+  'GET /v1/whoami': async (_req, _url, who) => ({ ok: true, role: who.role, owner: !!who.owner, name: who.name, team: process.env.TEAM_NAME ?? 'AgentDeck team', review: true, reviewBy: await reviewBy(), features: ['claims', 'versions'] }),
+
+  // What newer approvals replaced: skills, team tools and initial context. The admin can read and restore them.
+  'GET /v1/versions': async (_req, _url, who) => {
+    admin(who, 'see old versions')
+    const { rows } = await pool.query(
+      `select 'skill' as kind, id, name, left(coalesce((select f->>'content' from jsonb_array_elements(files) f where f->>'path' = 'SKILL.md' limit 1), ''), 4000) as preview, author, created_at from skills where status = 'superseded'
+       union all select 'tool', id, repo_name || ': ' || name, left(content, 4000), author, created_at from team_tools where status = 'superseded'
+       union all select 'context', id, case when scope = $1 then 'Team initial context' else 'Initial context for ' || scope end, left(prompt, 4000), author, created_at from initial_context where status = 'superseded'
+       order by created_at desc limit 200`,
+      [TEAM_SCOPE]
+    )
+    return rows.map((r) => ({ kind: r.kind, id: r.id, name: r.name, preview: r.preview, author: r.author, createdAt: r.created_at.toISOString() }))
+  },
+
+  // Restoring approves it again, which keeps the one it replaces.
+  'POST /v1/versions/restore': async (req, _url, who) => {
+    admin(who, 'restore old versions')
+    const { kind, id } = await body(req)
+    const [table, approve] = { skill: ['skills', approveSkill], tool: ['team_tools', approveTool], context: ['initial_context', approveContext] }[kind] ?? []
+    if (!table) throw new HttpError(400, 'invalid kind')
+    const vid = uid(id)
+    if (!(await pool.query(`select 1 from ${table} where id = $1 and status = 'superseded'`, [vid])).rowCount) throw new HttpError(404, 'no such old version')
+    await approve(vid, who.name)
+    return { ok: true }
+  },
 
   // Who approves suggested lessons: the admins (default) or every member. Opening it up is the creator's call alone,
   // like making someone an admin.

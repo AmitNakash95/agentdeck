@@ -980,6 +980,8 @@ export interface Api {
   /** Teammates' running sessions (not this machine's), freshest first. */
   /** Tickets teammates already have. */
   ticketHolders(): Promise<TicketHolder[]>
+  oldVersions(teamId: string): Promise<OldVersion[]>
+  restoreVersion(teamId: string, kind: OldVersion['kind'], id: string): Promise<void>
   releaseTicket(teamId: string, ticket: string): Promise<void>
   teamPresence(): Promise<Presence[]>
   learnings(id: string): Promise<Learning[]>
@@ -1037,6 +1039,19 @@ export interface TeamInfo {
   review?: boolean
   /** Who may approve and reject suggested lessons: the admins (default), or every member. */
   reviewBy?: 'admin' | 'members'
+  /** What this server can do beyond the basics; an older server says nothing. */
+  features?: string[]
+}
+
+/** A skill, tool or initial context that a newer approval replaced. */
+export interface OldVersion {
+  kind: 'skill' | 'tool' | 'context'
+  id: string
+  name: string
+  /** The start of its text. */
+  preview: string
+  author: string
+  createdAt: string
 }
 
 export interface Member {

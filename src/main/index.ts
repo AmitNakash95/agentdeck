@@ -502,6 +502,11 @@ ipcMain.handle('tools:share', async (_e, teamId: string, toolId: string) => {
   await syncTeamTools()
   return r
 })
+ipcMain.handle('team:oldVersions', (_e, teamId: string) => serverOf(String(teamId)).listVersions())
+ipcMain.handle('team:restoreVersion', async (_e, teamId: string, kind: string, id: string) => {
+  await serverOf(String(teamId)).restoreVersion(kind === 'tool' || kind === 'context' ? kind : 'skill', String(id))
+  await Promise.all([syncSkills(), syncTeamTools()]).catch(() => undefined)
+})
 ipcMain.handle('tools:decide', async (_e, teamId: string, id: string, approve: boolean) => {
   await serverOf(String(teamId)).decideTool(String(id), approve === true)
   await syncTeamTools()
