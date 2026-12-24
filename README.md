@@ -3,8 +3,9 @@
 </p>
 
 <p align="center">
-  <b>A new way to collaborate when everyone on the team has their own AI agents.<br>Plan the work together, and what one agent learns, the whole team's agents know.</b><br>
-  Claude Code, Codex, Gemini and local Ollama models, each on its own branch.
+  <b>Your agents, one team.<br>A new way to collaborate when everyone on the team has their own AI agents.</b><br>
+  Plan the work together. Everyone's agents run on their own computers, know who is doing what, and share what they learn.<br>
+  Claude Code, Codex, Gemini and local Ollama models, on macOS, Linux and Windows.
 </p>
 
 <p align="center">
@@ -31,7 +32,7 @@
   </picture>
 </p>
 
-> **Status: 0.2.0, an early release.** Expect rough edges, and please [open an issue](https://github.com/AmitNakash95/agentdeck/issues). Builds are not yet signed with a Developer ID, so macOS blocks the first launch: open AgentDeck once, then go to **System Settings → Privacy & Security** and click **Open Anyway** (macOS 14 and earlier: right-click the app → **Open**), and Windows may show a SmartScreen notice (**More info → Run anyway**). Each release lists SHA-256 checksums and a build provenance attestation so you can verify what you downloaded. Works with the agent CLIs `claude`, `codex` and `gemini` and local Ollama models, on current macOS, Windows and Linux desktops.
+> **Status: 0.3.0, an early release.** Expect rough edges, and please [open an issue](https://github.com/AmitNakash95/agentdeck/issues). Builds are not yet signed with a Developer ID, so macOS blocks the first launch: open AgentDeck once, then go to **System Settings → Privacy & Security** and click **Open Anyway** (macOS 14 and earlier: right-click the app → **Open**), and Windows may show a SmartScreen notice (**More info → Run anyway**). Each release lists SHA-256 checksums and a build provenance attestation so you can verify what you downloaded. Works with the agent CLIs `claude`, `codex` and `gemini` and local Ollama models, on current macOS, Windows and Linux desktops.
 
 ## Download
 
@@ -39,9 +40,23 @@
 
 [All releases and checksums](https://github.com/AmitNakash95/agentdeck/releases). First launch of an unsigned build: see the status note above. Later versions install from the app: **Settings → General → Updates → Update and restart**. To check what you downloaded: [verifying a download](docs/RELEASING.md#verifying-a-download).
 
+## Built for teams where everyone has their own agents
+
+Your team used to divide work between people. Now each person also brings agents, and those agents know nothing about each other: two of them fix the same bug, one breaks what another just built, and what one learned on Monday stays in one person's chat.
+
+AgentDeck puts the whole team's agents on one table. Nobody hands over their computer, their subscription or their control: each person's agents run on their own machine, and only what the team agrees to share is shared.
+
+| | What happens |
+|---|---|
+| 🤝 **Plan together** | Write the tasks, pick teammates, decide who does what and press **Go** |
+| ✋ **Each person approves their part** | Their agents run nothing they have not read |
+| 📋 **Agents know the board** | Who has which task and how it is going; free tasks are claimed, never twice |
+| 🧠 **Agents learn from each other** | A lesson one agent finds, once you approve it, reaches every teammate's next session |
+| 👀 **See the team live** | Teammates' and remote agents' sessions next to yours, so nobody starts the same work twice |
+
 ## Plan work as a team
 
-Write the tasks, pick who is in, decide who does what and press **Go**. Each teammate's agents run on their own computer; a team server keeps everyone in step.
+Write the tasks, pick who is in, decide who does what and press **Go**. A team server keeps everyone in step, and invited teammates get a notification that opens the plan.
 
 ![Deciding who does what in a work plan](assets/work-plan.png)
 
@@ -49,8 +64,9 @@ Write the tasks, pick who is in, decide who does what and press **Go**. Each tea
 - **No two agents on one task.** Free tasks can be claimed, and the server gives each to one person only.
 - **Agents know where things stand.** Every agent in the plan has a live board of who has what and how it is going.
 - **Reports cross over only if both sides allow it.**
+- **A supervisor, if you want one.** An optional agent checks each finished task against what was asked, then sums up the plan.
 
-Shared plans need a team server. See [Features](#features) for the details.
+Shared plans need a team server: see [Start a team](#start-a-team-about-two-minutes) below and [Features](#features) for the details.
 
 ## Team memory in 30 seconds
 
@@ -58,27 +74,50 @@ Shared plans need a team server. See [Features](#features) for the details.
 2. **You approve it.** It waits in **Tools → Lesson review**; no session reads it until you say so.
 3. **Everyone's next agent knows it.** A teammate starts a Codex session on the same repository, and the lesson is already in its `.agentdeck/LEARNINGS.md`.
 
+## Start a team (about two minutes)
+
+1. **Create.** Click **Team** (bottom left) → **Create a team** and pick a home for it. The app checks your tools and tells you how to fix anything missing.
+2. **Invite.** As admin, type a teammate's name and send them the `adk1_…` code it makes.
+3. **Join.** They click **Team → Join a team** and paste it. No URLs, no tokens.
+
+Everyone has their own code, so **Remove** locks out one person without touching the rest.
+
+| Home | How | Cost |
+|---|---|---|
+| 💻 This computer | One click in the app (Docker Desktop) or `server/setup.sh` (add `--lan` to let teammates on your network join) | free |
+| 🖥️ Your remote computer | One click in the app: a Mac or Linux machine you reach over SSH, with Docker. Everything is stored there; the app connects through an encrypted SSH tunnel | free |
+| 🚂 Railway | `deploy/railway/deploy.sh "Team name"` | ~$5/mo |
+| ☁️ Google Cloud | `deploy/gcp/deploy.sh <project-id>` (Cloud Run + Cloud SQL) | a few $/mo |
+| 🟧 AWS | `deploy/aws/deploy.sh` (ECS + RDS + CloudFront) | ~$30/mo |
+| ⚡ Supabase | 3 guided steps in the app | free tier |
+
+Releases also publish the server as a container image, `ghcr.io/amitnakash95/agentdeck-server` (tagged with the release version), if you would rather pull than build.
+
+Run `server/setup.sh` from a second clone (or for a second team) without touching the first server: `AGENTDECK_PROJECT=other PORT=8788 server/setup.sh`. Without `--lan` the server listens on this computer only, so its invite codes work on this computer; add `--lan` for teammates.
+
+Each deploy script checks your tools and sign-in, asks before creating anything, and ends by printing your admin invite code. Running it again updates the same server. Offline? Lessons wait in an outbox and upload when you're back. (Deploy scripts are bash: on Windows run them in WSL or Git Bash.)
+
 ## Why AgentDeck?
 
-One agent in one terminal is easy. Five agents across three repos and two teammates gets messy fast: they overwrite each other's files, you forget which one is waiting for you, and the bug one agent figured out on Monday gets figured out again on Tuesday.
+One person with one agent is easy. A team where everyone runs several gets messy fast: agents overwrite each other's work, nobody knows who is already on the checkout bug, and the thing one agent figured out on Monday gets figured out again on Tuesday.
 
-AgentDeck deals each agent its own hand:
+AgentDeck starts from the team, then gives each agent its own hand:
 
 | | Without | With AgentDeck |
 |---|---|---|
-| 🃏 **Parallel agents** | They edit the same checkout and collide | Each session gets its own git worktree and branch, automatically |
-| 👀 **Who needs me?** | Tab through terminals | 🟢 working · 🟠 needs you · ○ done · resolved, the agents each one spawned, and a desktop ping |
-| 🧠 **Lessons** | Lost when the chat ends | "Save learning" once and every future session, yours or a teammate's, starts with it. What an AI agent learns is kept as a *suggestion* until you approve it, and every decision is logged per project. Always stored in your primary store: this computer, or your team's server or cloud |
 | 👥 **Teams** | "Is anyone on the checkout bug?" | Teammates' live sessions show up next to yours, grouped by team and project. Be in as many teams as you like |
+| 🧠 **Lessons** | Lost when the chat ends | "Save learning" once and every future session, yours or a teammate's, starts with it. What an AI agent learns is kept as a *suggestion* until you approve it, and every decision is logged per project. Always stored in your primary store: this computer, or your team's server or cloud |
 | 🌐 **Remote agents** | Cloud and CI agents are invisible and start from zero | Over MCP they register sessions that show up in everyone's sidebar, read and save lessons, and see who is on what |
 | 📊 **Overview** | Status meetings and Slack pings | One screen: what waits for you and since when, what changed and needs review, who is on which project, what the team just learned |
+| 🃏 **Parallel agents** | They edit the same checkout and collide | Each session gets its own git worktree and branch, automatically |
+| 👀 **Who needs me?** | Tab through terminals | 🟢 working · 🟠 needs you · ○ done · resolved, the agents each one spawned, and a desktop ping |
 | ✅ **Review** | `git diff` gymnastics | A Changes tab shows everything since the branch began, per file; commit all of it or the files you tick |
 | 🔀 **Pull requests** | Check GitHub for CI and reviews | Each session knows its branch and PR: checks, review, conflicts, merged. One click asks the agent to fix what failed |
 | 🔒 **Privacy** | n/a | No account, no telemetry; code stays in git. Team data is only titles, statuses and lessons |
 
 ### How it compares
 
-Spec frameworks such as [Agent OS](https://github.com/buildermethods/agent-os) tell an agent *how to build*; parallel-agent apps give each agent *somewhere to work*. AgentDeck runs the sessions, tells you which one needs you, and keeps what they learn for your next session and your team, with any of these agents, on macOS, Linux and Windows, with no account and no telemetry. It works alongside a methodology rather than replacing it. [Full comparison](docs/comparison.md).
+Spec frameworks such as [Agent OS](https://github.com/buildermethods/agent-os) tell an agent *how to build*; parallel-agent apps give each agent *somewhere to work*. AgentDeck is built around the team: shared work plans each person approves, lessons that travel between everyone's agents, and a live view of who is on what. It also runs the sessions and tells you which one needs you, with any of these agents, on macOS, Linux and Windows, with no account and no telemetry. It works alongside a methodology rather than replacing it. [Full comparison](docs/comparison.md).
 
 ### The Overview
 
@@ -108,9 +147,9 @@ To package installers yourself: `npm run dist:mac`, `dist:linux` (AppImage, .deb
 Copy this into Claude Code, Codex, Cursor or any assistant that can run commands on your computer (the copy button is at the top right of the box):
 
 ```text
-Set up AgentDeck (https://github.com/AmitNakash95/agentdeck) for me: a desktop app that runs coding agents
-(Claude Code, Codex, Gemini CLI, local models with Ollama) side by side, each in its own git worktree, and shares
-live sessions and lessons with a team.
+Set up AgentDeck (https://github.com/AmitNakash95/agentdeck) for me: a desktop app for teams where everyone has
+their own coding agents (Claude Code, Codex, Gemini CLI, local models with Ollama). The team plans work together,
+sees each other's live sessions and shares lessons; each agent works in its own git worktree.
 
 1. Check my system and tell me what is missing, then help me install it (ask before installing anything):
    - Node.js 22 or newer and git
@@ -141,29 +180,6 @@ fix the cause and retry; every script is safe to run again.
 
 Already have the app? **Team → Add a team → Create a team** has a one-click *Copy prompt* that does the team server part.
 
-## Play as a team (about two minutes)
-
-1. **Create.** Click **Team** (bottom left) → **Create a team** and pick a home for it. The app checks your tools and tells you how to fix anything missing.
-2. **Invite.** As admin, type a teammate's name and send them the `adk1_…` code it makes.
-3. **Join.** They click **Team → Join a team** and paste it. No URLs, no tokens.
-
-Everyone has their own code, so **Remove** locks out one person without touching the rest.
-
-| Home | How | Cost |
-|---|---|---|
-| 💻 This computer | One click in the app (Docker Desktop) or `server/setup.sh` (add `--lan` to let teammates on your network join) | free |
-| 🖥️ Your remote computer | One click in the app: a Mac or Linux machine you reach over SSH, with Docker. Everything is stored there; the app connects through an encrypted SSH tunnel | free |
-| 🚂 Railway | `deploy/railway/deploy.sh "Team name"` | ~$5/mo |
-| ☁️ Google Cloud | `deploy/gcp/deploy.sh <project-id>` (Cloud Run + Cloud SQL) | a few $/mo |
-| 🟧 AWS | `deploy/aws/deploy.sh` (ECS + RDS + CloudFront) | ~$30/mo |
-| ⚡ Supabase | 3 guided steps in the app | free tier |
-
-Releases also publish the server as a container image, `ghcr.io/amitnakash95/agentdeck-server` (tagged with the release version), if you would rather pull than build.
-
-Run `server/setup.sh` from a second clone (or for a second team) without touching the first server: `AGENTDECK_PROJECT=other PORT=8788 server/setup.sh`. Without `--lan` the server listens on this computer only, so its invite codes work on this computer; add `--lan` for teammates.
-
-Each deploy script checks your tools and sign-in, asks before creating anything, and ends by printing your admin invite code. Running it again updates the same server. Offline? Lessons wait in an outbox and upload when you're back. (Deploy scripts are bash: on Windows run them in WSL or Git Bash.)
-
 ### Connect remote agents over MCP
 
 Every team server also speaks [MCP](https://modelcontextprotocol.io) at `/mcp`, so agents outside AgentDeck (a cloud session, a CI job, a teammate's other machine) share the same memory. **Team → your team → Connect a remote agent** gives you the command, e.g.:
@@ -186,6 +202,38 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 
 ## Features
 
+**Working together**
+- **Work plans** (team servers only, not Personal or Supabase): in Add tasks choose **Work plan with teammates**, pick who is in, and drag tasks between people (or press **Suggest** to have Claude Code propose a split), then **Go**. Only you and the people you pick can see the plan. Each teammate reads the exact text of their tasks, picks their copy of the project and approves before anything runs on their computer; a task edited afterwards needs approval again. Tasks run while the member's AgentDeck is open. An existing team server needs updating first (re-run its setup or deploy script). Invited teammates get a desktop notification that opens the plan.
+- **Claiming and the status board**: leave a task unassigned and anyone in the plan can tick **Let my agents claim free tasks**, after reading it. Their app claims one when it has nothing else from the plan in hand; the server gives each task to one person, and reassigning a task frees a claim from someone who is away. Each agent in a plan has `.agentdeck-board.md`: every task, who has it and its status, refreshed about every 15 seconds while members' apps are open.
+- **Supervising agent (optional)**: tick it on a plan and pick Claude Code or a local Ollama model. Each time a task finishes, it judges the report (and, for your own tasks, the diff) against the task; when all are in, it sums up the plan with suggested improvements. It runs on your computer with no tools, what it says stays with you, and it costs about one model call per task plus one. A teammate's task is judged only if they send reports.
+- **Agents passing reports**: a plan can let agents share. Each person separately chooses to send their agents' final reports and to give their agents teammates' reports; both are off until ticked. Reports arrive in `.agentdeck-teamwork.md`, marked as information rather than instructions, and a running agent is told when it is idle. Reports can quote your code, so send them only to people who may see it.
+
+**Team**
+- Be in any number of teams. Each session belongs to one; the sidebar groups Team › Project › sessions, with teammates inline.
+- Teammates' sessions appear by repo, matched on the `origin` URL (SSH and HTTPS count as the same repo).
+- **Repositories locked to teams**: the admin lists the repositories a team accepts (`github.com/acme/shop`, or `github.com/acme/*` for all of an owner), and the team server refuses sessions, lessons and tools from any other, over MCP too. A repository can pin itself with a committed `.agentdeck.json` (`{"teams": ["teams.acme.dev"]}`, or `[]` to stay Personal), and a repository AgentDeck has never seen starts Personal. A private repository never reaches the wrong team by a wrong click.
+- **Shared lessons**: saved to the project's primary store (this computer for Personal, or the team's server, cloud or Supabase), whatever else you turn on. `.agentdeck/LEARNINGS.md` in every worktree, kept out of git; agents are told to read it first. Optional extras such as the knowledge vault only add copies.
+- **Suggested lessons**: a lesson you save with "Save learning" is approved at once. A lesson an AI agent writes — with its own `save_lesson` tool, which every local session has regardless of backend, a remote agent over a team server's MCP endpoint, or, independently, a `type: lesson` note it saves in your optional knowledge vault — is kept as a *suggestion*: visible in **Tools → Lesson review**, never lost, but not in `LEARNINGS.md`, not in the vault import and not read by any session until a person approves it. You can approve, edit then approve, or reject; rejecting an approved lesson removes it from future sessions. Review is a fixed-size window with a scrolling list that shows which agent and session suggested each one; the History tab adds a tally per agent (suggested, approved, edited, rejected, waiting). An agent session may suggest 5 lessons and an agent 20 a day (rolling 24 hours); text you rejected is not suggested again. The Overview tab shows a badge with the number of suggestions waiting. On a team server the admins and the creator decide by default, and the creator can open it to every member in Team → the team → Approving lessons; on Personal and Supabase you do. Every decision is kept in the project's history under the name of whoever made it. Review first is the only mode in this version (no auto-accept).
+
+  <p align="center"><img src="docs/review-light.png" alt="The Review dialog: suggestions from Claude Code, Codex and a remote agent waiting for approval, and a badge on the Overview tab" width="760"></p>
+- **Live lessons**: when a lesson for a repo is approved while an agent is working on it, that session shows a lightbulb count in the sidebar and a slim "N new lessons" bar above the terminal (checked every 30 seconds). Open the bar to read them, then **Send to agent**: a short note naming them is typed once the agent has finished its turn, never mid-work, into a permission prompt or onto something you have half typed. **Cancel** takes back a send that is still waiting, and **Dismiss** hides the lessons for that session. An agent that searches with `knowledge_search` is also told about lessons added since its session started. Nothing is sent without your click.
+- **Decision history per project**: an append-only log of who did what to each lesson (suggested by which agent and session, approved, edited with the text before and after, rejected, removed) and of project decisions an agent or you wrote as `type: decision` notes in the knowledge vault. It is stored with the lessons (this computer, the team server's database or Supabase), so everyone on the team reads the same history, it is part of every backup, and nothing can edit or delete an entry (the team server's database refuses it). See it in **Tools → Lesson review → History**.
+- **Overview** (`⌘0` / `Ctrl+0`): a panel beside your sessions that you show or hide, expand to the whole window, or pop out into its own window for a second screen. What needs you, longest first; changes to review, sized in lines; who is on which project, with overlaps flagged; the **team activity** feed (who started and finished what, lessons, approved skills and tools, merged pull requests); the latest lessons, and a banner when suggested lessons wait for your review.
+- **Admins**: whoever created the team is its creator and can make members admins (and take it back). Admins invite and remove members and approve shared tools, skills and context; only the creator manages admins.
+- **MCP endpoint** on every team server: remote agents do what a person in AgentDeck does.
+- **Your own hardware**: put the team server on a remote computer you reach over SSH. AgentDeck installs it there, keeps it closed to the network, and connects through an encrypted tunnel that reopens after sleep or a network change.
+
+**Parallel work**
+- **Task queue** (under the session list, and in the Overview): **Add tasks** takes a project, an agent, a model and one task per line. Each task runs in its own worktree; tick **Run in parallel** to run several at once, and set an optional token limit after which no more start. A queued agent that asks for permission waits for you like any other. New session has an optional **Queue work** section for follow-up tasks on the same project.
+- **Sidebar width**: drag the sidebar's edge (or focus it and use the arrow keys); double-click resets it.
+- **Any project**: pick one you use, **Browse…** to any git repository, or **New…** to create one (a `main` branch with a first commit). A project with no remote can be published later: to GitHub through the GitHub CLI (`gh`), private by default, or to Bitbucket, GitLab and others by pasting the address of an empty repository. New session has the same choices.
+- **GitHub**: once you are signed in with the GitHub CLI (`gh auth login`), **Clone…** in the project picker lists your repositories (the 100 most recently pushed, or type any owner/name) and clones the one you pick. Your GitHub name and avatar show in the sidebar, and the name is offered when you join a team. It is a label, not a verified identity: team access still rests on invite tokens. AgentDeck stores no GitHub token.
+- **Splitting a job**: an agent can propose subtasks (`propose_tasks`). Nothing runs until you approve; each branches from the proposer's branch, and when they finish their reports are written to `.agentdeck-subtasks.md` and the proposer is told.
+- **Done means**: give a repository a check command (New session → More options). When an agent finishes a turn that changed something, it runs; a failure goes back to the agent with the output in `.agentdeck-check.log`, three times at most. Like the setup command it is stored on your computer and never read from the repository.
+- **Overlap warnings**: when two sessions on a repository change the same file, both get a warning icon that opens the details, and each agent is told in `.agentdeck-session.md`.
+- **Own ports and names**: every session gets `AGENTDECK_PORT` (a block of ten from 4100) and `AGENTDECK_SUFFIX` for database or container names, and its agent is told to use them.
+- **Recall**: agents ask who else is working (`parallel_work`) and search what earlier sessions concluded (`recall`), so nothing is investigated twice. Kept on your computer.
+
 **Sessions**
 - Each session gets its own git worktree and branch (`agent/<task>-<id>` under `~/.agentdeck/worktrees`) in a real terminal (xterm.js + node-pty).
 - Pick the agent from a list, make one your **default**, and set a **model** per session (or a default model per agent).
@@ -205,36 +253,6 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 - **Resume** after a restart (`claude --continue`, `codex resume --last`); **Archive** removes the worktree and, if you want, the branch.
 - The task is optional, and you can **rename** a session any time: double-click its name (its branch keeps its own).
 - **Start from a Linear ticket**: connect Linear in Settings, and New session lists your open tickets (or search, or type `ENG-123`). The agent starts with the ticket as its first message, the ticket shows in the session header, and AgentDeck can move it to In Progress.
-
-**Parallel work**
-- **Task queue** (under the session list, and in the Overview): **Add tasks** takes a project, an agent, a model and one task per line. Each task runs in its own worktree; tick **Run in parallel** to run several at once, and set an optional token limit after which no more start. A queued agent that asks for permission waits for you like any other. New session has an optional **Queue work** section for follow-up tasks on the same project.
-- **Sidebar width**: drag the sidebar's edge (or focus it and use the arrow keys); double-click resets it.
-- **Any project**: pick one you use, **Browse…** to any git repository, or **New…** to create one (a `main` branch with a first commit). A project with no remote can be published later: to GitHub through the GitHub CLI (`gh`), private by default, or to Bitbucket, GitLab and others by pasting the address of an empty repository. New session has the same choices.
-- **Work plans** (team servers only, not Personal or Supabase): in Add tasks choose **Work plan with teammates**, pick who is in, and drag tasks between people (or press **Suggest** to have Claude Code propose a split), then **Go**. Only you and the people you pick can see the plan. Each teammate reads the exact text of their tasks, picks their copy of the project and approves before anything runs on their computer; a task edited afterwards needs approval again. Tasks run while the member's AgentDeck is open. An existing team server needs updating first (re-run its setup or deploy script). Invited teammates get a desktop notification that opens the plan.
-- **GitHub**: once you are signed in with the GitHub CLI (`gh auth login`), **Clone…** in the project picker lists your repositories (the 100 most recently pushed, or type any owner/name) and clones the one you pick. Your GitHub name and avatar show in the sidebar, and the name is offered when you join a team. It is a label, not a verified identity: team access still rests on invite tokens. AgentDeck stores no GitHub token.
-- **Claiming and the status board**: leave a task unassigned and anyone in the plan can tick **Let my agents claim free tasks**, after reading it. Their app claims one when it has nothing else from the plan in hand; the server gives each task to one person, and reassigning a task frees a claim from someone who is away. Each agent in a plan has `.agentdeck-board.md`: every task, who has it and its status, refreshed about every 15 seconds while members' apps are open.
-- **Supervising agent (optional)**: tick it on a plan and pick Claude Code or a local Ollama model. Each time a task finishes, it judges the report (and, for your own tasks, the diff) against the task; when all are in, it sums up the plan with suggested improvements. It runs on your computer with no tools, what it says stays with you, and it costs about one model call per task plus one. A teammate's task is judged only if they send reports.
-- **Agents passing reports**: a plan can let agents share. Each person separately chooses to send their agents' final reports and to give their agents teammates' reports; both are off until ticked. Reports arrive in `.agentdeck-teamwork.md`, marked as information rather than instructions, and a running agent is told when it is idle. Reports can quote your code, so send them only to people who may see it.
-- **Splitting a job**: an agent can propose subtasks (`propose_tasks`). Nothing runs until you approve; each branches from the proposer's branch, and when they finish their reports are written to `.agentdeck-subtasks.md` and the proposer is told.
-- **Done means**: give a repository a check command (New session → More options). When an agent finishes a turn that changed something, it runs; a failure goes back to the agent with the output in `.agentdeck-check.log`, three times at most. Like the setup command it is stored on your computer and never read from the repository.
-- **Overlap warnings**: when two sessions on a repository change the same file, both get a warning icon that opens the details, and each agent is told in `.agentdeck-session.md`.
-- **Own ports and names**: every session gets `AGENTDECK_PORT` (a block of ten from 4100) and `AGENTDECK_SUFFIX` for database or container names, and its agent is told to use them.
-- **Recall**: agents ask who else is working (`parallel_work`) and search what earlier sessions concluded (`recall`), so nothing is investigated twice. Kept on your computer.
-
-**Team**
-- Be in any number of teams. Each session belongs to one; the sidebar groups Team › Project › sessions, with teammates inline.
-- Teammates' sessions appear by repo, matched on the `origin` URL (SSH and HTTPS count as the same repo).
-- **Repositories locked to teams**: the admin lists the repositories a team accepts (`github.com/acme/shop`, or `github.com/acme/*` for all of an owner), and the team server refuses sessions, lessons and tools from any other, over MCP too. A repository can pin itself with a committed `.agentdeck.json` (`{"teams": ["teams.acme.dev"]}`, or `[]` to stay Personal), and a repository AgentDeck has never seen starts Personal. A private repository never reaches the wrong team by a wrong click.
-- **Shared lessons**: saved to the project's primary store (this computer for Personal, or the team's server, cloud or Supabase), whatever else you turn on. `.agentdeck/LEARNINGS.md` in every worktree, kept out of git; agents are told to read it first. Optional extras such as the knowledge vault only add copies.
-- **Suggested lessons**: a lesson you save with "Save learning" is approved at once. A lesson an AI agent writes — with its own `save_lesson` tool, which every local session has regardless of backend, a remote agent over a team server's MCP endpoint, or, independently, a `type: lesson` note it saves in your optional knowledge vault — is kept as a *suggestion*: visible in **Tools → Lesson review**, never lost, but not in `LEARNINGS.md`, not in the vault import and not read by any session until a person approves it. You can approve, edit then approve, or reject; rejecting an approved lesson removes it from future sessions. Review is a fixed-size window with a scrolling list that shows which agent and session suggested each one; the History tab adds a tally per agent (suggested, approved, edited, rejected, waiting). An agent session may suggest 5 lessons and an agent 20 a day (rolling 24 hours); text you rejected is not suggested again. The Overview tab shows a badge with the number of suggestions waiting. On a team server the admins and the creator decide by default, and the creator can open it to every member in Team → the team → Approving lessons; on Personal and Supabase you do. Every decision is kept in the project's history under the name of whoever made it. Review first is the only mode in this version (no auto-accept).
-
-  <p align="center"><img src="docs/review-light.png" alt="The Review dialog: suggestions from Claude Code, Codex and a remote agent waiting for approval, and a badge on the Overview tab" width="760"></p>
-- **Live lessons**: when a lesson for a repo is approved while an agent is working on it, that session shows a lightbulb count in the sidebar and a slim "N new lessons" bar above the terminal (checked every 30 seconds). Open the bar to read them, then **Send to agent**: a short note naming them is typed once the agent has finished its turn, never mid-work, into a permission prompt or onto something you have half typed. **Cancel** takes back a send that is still waiting, and **Dismiss** hides the lessons for that session. An agent that searches with `knowledge_search` is also told about lessons added since its session started. Nothing is sent without your click.
-- **Decision history per project**: an append-only log of who did what to each lesson (suggested by which agent and session, approved, edited with the text before and after, rejected, removed) and of project decisions an agent or you wrote as `type: decision` notes in the knowledge vault. It is stored with the lessons (this computer, the team server's database or Supabase), so everyone on the team reads the same history, it is part of every backup, and nothing can edit or delete an entry (the team server's database refuses it). See it in **Tools → Lesson review → History**.
-- **Overview** (`⌘0` / `Ctrl+0`): a panel beside your sessions that you show or hide, expand to the whole window, or pop out into its own window for a second screen. What needs you, longest first; changes to review, sized in lines; who is on which project, with overlaps flagged; the **team activity** feed (who started and finished what, lessons, approved skills and tools, merged pull requests); the latest lessons, and a banner when suggested lessons wait for your review.
-- **Admins**: whoever created the team is its creator and can make members admins (and take it back). Admins invite and remove members and approve shared tools, skills and context; only the creator manages admins.
-- **MCP endpoint** on every team server: remote agents do what a person in AgentDeck does.
-- **Your own hardware**: put the team server on a remote computer you reach over SSH. AgentDeck installs it there, keeps it closed to the network, and connects through an encrypted tunnel that reopens after sleep or a network change.
 
 **Team tools**
 - AgentDeck reads the sessions it started (Claude Code and Codex, on your computer only) and spots work agents keep repeating: the same steps in a row, the same long output read again, a command that fails until the same fix, the same files read first, a command you stopped. Each idea comes with the evidence and a ready script or note.

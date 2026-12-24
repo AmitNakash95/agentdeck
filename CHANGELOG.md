@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 - **Clone…** next to Browse and New picks one of your GitHub repositories (or any owner/name) and clones it. It uses your GitHub CLI sign-in; your GitHub name and avatar show in the sidebar, and your name is offered when you join a team.
 - A desktop notification tells you when a teammate invites you to a work plan, or changes one you approved; clicking it opens the plan. It follows the **Team activity and invitations** notification setting.

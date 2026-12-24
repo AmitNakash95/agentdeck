@@ -1,6 +1,6 @@
 {
   "name": "agentdeck",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "A new way for teams to collaborate when everyone has their own AI agents: shared work plans and shared lessons, with Claude Code, Codex, Gemini and Ollama.",
   "license": "MIT",
   "main": "out/main/index.js",
