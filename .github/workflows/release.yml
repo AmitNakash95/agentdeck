@@ -101,7 +101,9 @@ jobs:
   release:
     name: Draft release
     needs: build
-    if: startsWith(github.ref, 'refs/tags/')
+    # A build that never got a runner ends as cancelled (usually macOS): release the platforms that were built.
+    # A build that fails still stops the release.
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/') && (needs.build.result == 'success' || needs.build.result == 'cancelled') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -114,6 +116,9 @@ jobs:
           path: dist
           pattern: dist-*
           merge-multiple: true
+      - name: Linux and Windows are always there
+        working-directory: dist
+        run: ls *.AppImage *.deb *.exe latest.yml latest-linux.yml
       - name: Checksums
         working-directory: dist
         run: sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt
@@ -138,7 +143,8 @@ jobs:
         run: |
           # A tag with a suffix (v0.1.0-rc.1) is a pre-release: never offered to users by the in-app updater.
           pre=""; case "$TAG" in *-*) pre="--prerelease" ;; esac
-          gh release create "$TAG" dist/* --repo "$REPO" --draft $pre --verify-tag --title "AgentDeck $TAG" --generate-notes
+          note=""; [ -f dist/latest-mac.yml ] || note="**This release has no macOS downloads:** its macOS build did not run."
+          gh release create "$TAG" dist/* --repo "$REPO" --draft $pre --verify-tag --title "AgentDeck $TAG" --notes "$note" --generate-notes
 
   # The team server as a container image, for people who would rather pull it than build it (server/docker-compose.yml builds it).
   server-image:
