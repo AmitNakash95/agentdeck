@@ -946,6 +946,7 @@ ipcMain.handle('team:setupRemote', async (e, target: { host?: unknown; port?: un
   return teamsChanged()
 })
 ipcMain.handle('team:presence', () => sessions.teamPresence())
+ipcMain.handle('team:forRepo', async (_e, repo: string) => teams.teamFor(await repoKey(knownFolder(String(repo)))))
 ipcMain.handle('team:ticketHolders', () => teams.ticketHolders())
 ipcMain.handle('team:releaseTicket', (_e, teamId: string, ticket: string) => teams.get(String(teamId)).releaseTicket(String(ticket)))
 ipcMain.handle('sessions:learnings', (_e, id: string) => sessions.learnings(id))

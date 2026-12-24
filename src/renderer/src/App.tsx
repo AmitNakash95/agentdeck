@@ -792,6 +792,14 @@ function NewSession({
   const [check, setCheck] = useState('')
   const [remote, setRemote] = useState(false)
   const [hidden, setHidden] = useState(false)
+  // Who this project is shared with when "Share with" is left alone.
+  const [repoTeam, setRepoTeam] = useState('personal')
+  useEffect(() => {
+    let stale = false
+    setRepoTeam('personal')
+    if (repo) void window.api.teamForRepo?.(repo).then((t) => !stale && setRepoTeam(t ?? 'personal'), () => {})
+    return () => void (stale = true)
+  }, [repo])
   const [remoteDefault, setRemoteDefault] = useState(false)
   const [more, setMore] = useState(false)
   const [projects, setProjects] = useState<Project[]>([])
@@ -868,7 +876,7 @@ function NewSession({
         ...(from.trim() && { from: from.trim() }),
         ...(setup.trim() && { setup: setup.trim() }),
         ...(agent === 'claude' && { remoteControl: remote }),
-        ...(hidden && { hidden }),
+        ...(hidden && (teamId || repoTeam) !== 'personal' && { hidden }),
         teamId: teamId || undefined,
         ...(ticket && { ticket: ticket.identifier, startTicket })
       })
@@ -997,7 +1005,7 @@ function NewSession({
             </select>
           </>
         )}
-        {teams && teams.teams.length > 1 && teamId !== 'personal' && (
+        {(teamId || repoTeam) !== 'personal' && (
           <label className="check-row">
             <input type="checkbox" checked={hidden} onChange={(e) => setHidden(e.target.checked)} />
             Hide from teammates <span className="optional">they don't see this session; team lessons still apply</span>

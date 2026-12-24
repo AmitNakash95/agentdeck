@@ -979,6 +979,8 @@ export interface Api {
   projectDir(): Promise<string>
   /** Teammates' running sessions (not this machine's), freshest first. */
   /** Tickets teammates already have. */
+  /** The team a new session on this project shares with when you don't choose one. */
+  teamForRepo(repo: string): Promise<string>
   ticketHolders(): Promise<TicketHolder[]>
   oldVersions(teamId: string): Promise<OldVersion[]>
   restoreVersion(teamId: string, kind: OldVersion['kind'], id: string): Promise<void>

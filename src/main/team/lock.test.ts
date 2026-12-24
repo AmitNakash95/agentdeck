@@ -145,6 +145,21 @@ describe('a team with a lock', () => {
     expect(released).toEqual([{ ticket: 'ENG-3' }, { session: 's1' }])
   })
 
+  it('carries on when claims cannot be read or released', async () => {
+    const { t } = serverTeam(['github.com/acme/*'])
+    const down = async () => {
+      throw new Error('offline')
+    }
+    t.backend.listPresence = async () => []
+    t.backend.listClaims = down
+    t.backend.releaseClaims = down
+    expect(await t.ticketHolders()).toEqual([])
+    await expect(t.releaseClaims('s1')).resolves.toBeUndefined()
+    t.backend.listClaims = async () => [{ ticket: 'ENG-1', user: 'Noa' }]
+    Object.assign(t, { info: down })
+    expect(await t.ticketHolders()).toEqual([{ ticket: 'ENG-1', user: 'Noa' }])
+  })
+
   it('never publishes a hidden session', async () => {
     const { t, sent } = serverTeam(['github.com/acme/*'])
     await t.publish([{ ...session('github.com/acme/shop', tmp()), hidden: true }])

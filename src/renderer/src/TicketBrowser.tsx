@@ -251,6 +251,7 @@ export function TicketBrowser({ sources, sessions, onStart, onOpenSession, onClo
                 {holderOf(current) && (
                   <div className="warn" role="status">
                     {holderOf(current)} is already on this ticket. Check with them before you start.
+                    {claimOf(current) && ' '}
                     {claimOf(current) && (
                       <button type="button" className="link" title="Frees the ticket. A session of theirs that is still running claims it again." onClick={() => release(current)}>Release claim</button>
                     )}

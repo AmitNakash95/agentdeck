@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { Member, TeamInfo, TeamSummary, TeamsView } from '../../shared/types'
@@ -49,6 +49,18 @@ describe('team screen: old versions and old servers', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Restore' }))
     expect(restoreVersion).toHaveBeenCalledWith('t1', 'skill', 'v1')
     expect(screen.queryByText(/older than the app/)).toBeNull()
+  })
+
+  it('says why old versions could not be read or restored', async () => {
+    const features = ['claims', 'versions']
+    open({ info: { ...info('admin'), features }, api: { oldVersions: vi.fn(() => Promise.reject(new Error('server is down'))) } })
+    await userEvent.click(await screen.findByText('Previous versions'))
+    expect(screen.getByRole('alert').textContent).toContain('server is down')
+    cleanup()
+    open({ info: { ...info('admin'), features }, api: { oldVersions: vi.fn(() => Promise.resolve(old)), restoreVersion: vi.fn(() => Promise.reject(new Error('no such old version'))) } })
+    await userEvent.click(await screen.findByText('Previous versions'))
+    await userEvent.click(screen.getByRole('button', { name: 'Restore' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('no such old version')
   })
 
   it('says when the server needs updating', async () => {

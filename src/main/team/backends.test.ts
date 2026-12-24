@@ -392,6 +392,14 @@ describe('tickets on team storage', () => {
     expect(seen.slice(1).map((c) => c.url.search)).toEqual(['?ticket=eq.acme%2Fapp%231', '?session=eq.s1'])
   })
 
+  it('lists and restores replaced versions on a team server', async () => {
+    const seen = fakeFetch((u) => (u.pathname === '/v1/versions' ? [] : { ok: true }))
+    const b = new SelfHostedBackend('http://team.test', 'x'.repeat(20))
+    expect(await b.listVersions()).toEqual([])
+    await b.restoreVersion('tool', 'v1')
+    expect(JSON.parse(String(seen[1].init.body))).toEqual({ kind: 'tool', id: 'v1' })
+  })
+
   it('has no ticket holders for Personal, and releasing there does nothing', async () => {
     const teams = new Teams(dir())
     expect(await teams.ticketHolders()).toEqual([])

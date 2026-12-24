@@ -29,6 +29,7 @@ const api: Api = {
   setupLocalServer: (teamName, user, lan) => ipcRenderer.invoke('team:setupLocal', teamName, user, lan),
   projectDir: () => ipcRenderer.invoke('app:projectDir'),
   teamPresence: () => ipcRenderer.invoke('team:presence'),
+  teamForRepo: (repo) => ipcRenderer.invoke('team:forRepo', repo),
   ticketHolders: () => ipcRenderer.invoke('team:ticketHolders'),
   oldVersions: (teamId) => ipcRenderer.invoke('team:oldVersions', teamId),
   restoreVersion: (teamId, kind, id) => ipcRenderer.invoke('team:restoreVersion', teamId, kind, id),

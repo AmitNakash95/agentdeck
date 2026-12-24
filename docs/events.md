@@ -1,10 +1,10 @@
 # Work events, ticket claims and agents outside AgentDeck
 
-For a self-hosted team server (Docker, Google Cloud, AWS or Railway). Supabase teams share ticket ids with presence but have no claims or events.
+Self-hosted team servers (Docker, Google Cloud, AWS, Railway) offer the HTTP API below. [Supabase teams](#supabase-teams) have the same claims and events through Supabase itself. Update the server (re-run its setup or deploy script) or run `supabase/schema.sql` again.
 
 ## Ticket claims
 
-A session started from a ticket claims it: one person per ticket, the first one wins. Teammates see **… is on it** in Tickets and can still start; it is a warning, not a lock. A claim stays while the session is live and after it stops. It is released when the session is archived or hidden from the team, and lapses after 24 hours with no live session. Releasing a ticket you are still working on lasts only until your next check-in.
+A session started from a ticket claims it: one person per ticket, the first one wins. Teammates see **… is on it** in Tickets and can still start; it is a warning, not a lock. A claim stays while the session is live and after it stops. It is released when the session is archived or hidden from the team, and lapses after 24 hours with no live session. Releasing a ticket you are still working on lasts only until your next check-in. In Tickets, an admin (on Supabase, any member) can release a teammate's claim with **Release claim**.
 
 - `GET /v1/claims`: live claims (`ticket`, `repo`, `user`, `session`, `mine`, `claimedAt`, `renewedAt`).
 - `POST /v1/claims/release` with `{"ticket": "ENG-12"}` or `{"session": "<id>"}`: your own claims; an admin can release anyone's.
@@ -28,6 +28,15 @@ Events carry no free text: no titles, branch names, prompts, replies or code. Wi
 ### Webhook
 
 Set `WEBHOOK_URL` (and `WEBHOOK_SECRET`) on the server to receive each event as `{"version": 1, "events": [event]}`. With a secret, `x-agentdeck-signature: sha256=<HMAC-SHA256 of the body>` lets you check it came from your server. Delivery is tried once; catch up with `GET /v1/events`.
+
+## Supabase teams
+
+The database records claims and events itself. Read them with the project key:
+
+- `GET /rest/v1/ticket_claims` (live ones have `renewed_at` within 24 hours); `DELETE /rest/v1/ticket_claims?ticket=eq.ENG-12` releases one.
+- `GET /rest/v1/work_events?seq=gt.<last seen>&order=seq`: the same types and fields as above, with `user_name` for `user`. The key cannot write or change events.
+
+For a webhook, add a Supabase Database Webhook on inserts into `work_events`. There are no members on Supabase: everyone holds the same key, so anyone can release any claim. The hook script below needs a team server.
 
 ## Agents outside AgentDeck
 

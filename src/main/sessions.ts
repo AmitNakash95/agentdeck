@@ -350,7 +350,8 @@ export class SessionManager extends EventEmitter {
       // No task given: name it for the agent; rename it any time.
       title: title || `${AGENTS[input.agent].label} session`,
       ...(input.privateTitle && { privateTitle: true }),
-      ...(input.hidden && { hidden: true }),
+      // Personal is shared with nobody, so there is nothing to hide there.
+      ...(input.hidden && teamId !== PERSONAL && { hidden: true }),
       agent: input.agent,
       repo,
       branch,
