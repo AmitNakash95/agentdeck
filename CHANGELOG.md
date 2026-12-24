@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Security
+
+- **Remote agents get their own token.** The MCP connection command used to carry your own token, with which an agent
+  could save a lesson without review. It now carries one that can only suggest. Update the team server, then run the command
+  again on each connected agent. An agent connected with an older command holds that member's token: remove and re-invite
+  the member.
+- **Wrong tokens no longer lock out valid ones.** After repeated failed sign-ins from one address, only wrong tokens are
+  refused.
+
 - **Who has which ticket.** Starting a session from a ticket claims it, and teammates see **… is on it** in Tickets before they start. Claims lapse after a day without a live session, and are released when the session is archived or hidden; an admin (on Supabase, any member) can release one from Tickets. Works on team servers and Supabase.
 - **Hide a session from teammates** (New session → More options, or the session's menu) and keep getting team lessons.
 - **Agents outside AgentDeck** can report themselves: a hook script for Claude Code and Codex (`server/reporter.mjs`).

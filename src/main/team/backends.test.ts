@@ -400,6 +400,12 @@ describe('tickets on team storage', () => {
     expect(JSON.parse(String(seen[1].init.body))).toEqual({ kind: 'tool', id: 'v1' })
   })
 
+  it('asks a team server for an agent token', async () => {
+    const seen = fakeFetch(() => ({ token: 'agent_abc' }))
+    expect(await new SelfHostedBackend('http://team.test', 'x'.repeat(20)).agentToken('Amit')).toEqual({ token: 'agent_abc' })
+    expect(JSON.parse(String(seen[0].init.body))).toEqual({ name: 'Amit' })
+  })
+
   it('has no ticket holders for Personal, and releasing there does nothing', async () => {
     const teams = new Teams(dir())
     expect(await teams.ticketHolders()).toEqual([])

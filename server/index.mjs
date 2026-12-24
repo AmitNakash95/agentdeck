@@ -88,14 +88,36 @@ export const ownerOf = (who) => who.id ?? 'admin'
 
 /** Admin tokens come from TEAM_TOKEN; members get their own tokens from an admin (stored hashed). */
 async function identify(req) {
-  if (limited(req)) throw new HttpError(429, 'too many failed sign-ins; try again in a minute')
   const raw = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '').trim()
+  // A valid token always works: the limit below is only for wrong ones, so one bad client cannot lock out the others.
+  const who = raw ? await lookup(raw) : null
+  if (who) return who
+  if (limited(req)) throw new HttpError(429, 'too many failed sign-ins; try again in a minute')
+  failed(req)
+  return null
+}
+
+async function lookup(raw) {
   const given = Buffer.from(raw)
   if (tokens.some((t) => t.length === given.length && timingSafeEqual(t, given))) return { role: 'admin', name: 'admin', owner: true }
-  if (!raw) return failed(req), null
+  if (raw.startsWith(AGENT_PREFIX)) return agent(raw)
   const { rows } = await pool.query('select id, name, role from members where token_hash = $1 and revoked_at is null', [sha256(raw)])
-  if (!rows[0]) failed(req)
   return rows[0] ? { role: rows[0].role, name: rows[0].name, id: rows[0].id } : null
+}
+
+/**
+ * An agent's token (see POST /v1/agent-token): its owner's name, never their rights, and only the routes in AGENT_ROUTES.
+ * It stops working when the member is removed, or the admin token it was made with is changed.
+ */
+async function agent(raw) {
+  const { rows } = await pool.query(
+    'select a.member_id, a.admin_hash, a.name as admin_name, m.name from agent_tokens a left join members m on m.id = a.member_id and m.revoked_at is null where a.token_hash = $1',
+    [sha256(raw)]
+  )
+  const a = rows[0]
+  if (!a) return null
+  if (a.member_id) return a.name ? { role: 'member', name: a.name, id: a.member_id, agent: true } : null
+  return tokens.some((t) => sha256(t) === a.admin_hash) ? { role: 'member', name: a.admin_name, agent: true } : null
 }
 
 async function body(req) {
@@ -296,7 +318,22 @@ const tickets = (v) => {
 }
 const log = work({ pool, webhookUrl: process.env.WEBHOOK_URL, webhookSecret: process.env.WEBHOOK_SECRET })
 
+const AGENT_PREFIX = 'agent_'
+// Besides /mcp: what the hook reporter calls. Everything else, saving an approved lesson above all, needs a person's token.
+const AGENT_ROUTES = new Set(['PUT /v1/presence', 'DELETE /v1/presence', 'GET /v1/claims'])
+
 const routes = {
+  // A token to give a remote agent, instead of your own.
+  'POST /v1/agent-token': async (req, _url, who) => {
+    const { name } = await body(req)
+    const token = `${AGENT_PREFIX}${randomBytes(24).toString('base64url')}`
+    const adminHash = who.id ? null : sha256((req.headers.authorization ?? '').replace(/^Bearer\s+/i, '').trim())
+    await pool.query('insert into agent_tokens (token_hash, member_id, admin_hash, name) values ($1, $2, $3, $4)', [sha256(token), who.id ?? null, adminHash, who.id ? '' : str(name || 'admin', 'name')])
+    // The newest twenty per person stay.
+    await pool.query('delete from agent_tokens where member_id is not distinct from $1 and token_hash not in (select token_hash from agent_tokens where member_id is not distinct from $1 order by created_at desc limit 20)', [who.id ?? null])
+    return { token }
+  },
+
   ...queueRoutes({ pool, body, HttpError, acceptRepo, newId: randomUUID }),
   // The repositories this team accepts. Everyone may read them (AgentDeck refuses a session before it is shared);
   // only the admin changes them.
@@ -458,7 +495,7 @@ const routes = {
     return { ok: true }
   },
 
-  'GET /v1/whoami': async (_req, _url, who) => ({ ok: true, role: who.role, owner: !!who.owner, name: who.name, team: process.env.TEAM_NAME ?? 'AgentDeck team', review: true, reviewBy: await reviewBy(), features: ['claims', 'versions'] }),
+  'GET /v1/whoami': async (_req, _url, who) => ({ ok: true, role: who.role, owner: !!who.owner, name: who.name, team: process.env.TEAM_NAME ?? 'AgentDeck team', review: true, reviewBy: await reviewBy(), features: ['claims', 'versions', 'agent-tokens'] }),
 
   // What newer approvals replaced: skills, team tools and initial context. The admin can read and restore them.
   'GET /v1/versions': async (_req, _url, who) => {
@@ -806,6 +843,7 @@ createServer(async (req, res) => {
     if (!route) return send(404, { error: 'not found' })
     const who = await identify(req)
     if (!who) return send(401, { error: 'invalid token' })
+    if (who.agent && !AGENT_ROUTES.has(`${req.method} ${url.pathname}`)) return send(403, { error: 'an agent token cannot do this' })
     send(200, await route(req, url, who))
   } catch (e) {
     if (e instanceof HttpError) return send(e.status, { error: e.message })

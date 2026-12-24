@@ -755,12 +755,15 @@ function ReviewPolicy({ teamId, owner, current }: { teamId: string; owner: boole
 
 function ConnectAgent({ teamId }: { teamId: string }) {
   const [ep, setEp] = useState<{ url: string; token: string } | null>(null)
-  const [show, setShow] = useState(false)
+  const [shown, setShown] = useState<{ token: string; own: boolean } | null>(null)
+  const [error, setError] = useState('')
   useEffect(() => void window.api.mcpEndpoint(teamId).then(setEp), [teamId])
   if (!ep) return null
-  const auth = `Authorization: Bearer ${ep.token}`
+  // An older server makes no agent tokens: the command then carries your own, and says so.
+  const show = () => (setError(''), void window.api.agentToken(teamId).then((t) => setShown({ token: t ?? ep.token, own: !t }), (e) => setError(cleanError(e))))
+  const auth = `Authorization: Bearer ${shown?.token}`
   const claude = `claude mcp add --transport http agentdeck ${ep.url} --header "${auth}"`
-  const json = JSON.stringify({ mcpServers: { agentdeck: { type: 'http', url: ep.url, headers: { Authorization: `Bearer ${ep.token}` } } } })
+  const json = JSON.stringify({ mcpServers: { agentdeck: { type: 'http', url: ep.url, headers: { Authorization: `Bearer ${shown?.token}` } } } })
   return (
     <>
       <h3>
@@ -769,18 +772,21 @@ function ConnectAgent({ teamId }: { teamId: string }) {
       </h3>
       <p className="muted">
         Agents outside AgentDeck (a cloud session, a CI job, another machine) can read and save team lessons and show what they
-        are working on. The command contains your token: for a shared or CI agent, invite it as its own member instead.
+        are working on. The command carries a token of its own: the agent shows under your name, can only suggest lessons, and
+        has none of your rights.
       </p>
-      {show ? (
+      {shown ? (
         <>
+          {shown.own && <p className="error">This team server is older than the app, so the command contains your own token. Update the server first.</p>}
           <label>Claude Code</label>
           <Copy text={claude} />
           <label>Other MCP clients (JSON config)</label>
           <Copy text={json} />
         </>
       ) : (
-        <button type="button" className="fit" onClick={() => setShow(true)}>Show connection commands</button>
+        <button type="button" className="fit" onClick={show}>Show connection commands</button>
       )}
+      {error && <div className="error" role="alert">{error}</div>}
     </>
   )
 }

@@ -188,6 +188,8 @@ Every team server also speaks [MCP](https://modelcontextprotocol.io) at `/mcp`, 
 claude mcp add --transport http agentdeck https://your-team.example.com/mcp --header "Authorization: Bearer <token>"
 ```
 
+The command carries an agent token: the agent shows under your name, can only suggest lessons, and has none of your rights.
+
 | Tool | What the agent can do |
 |---|---|
 | `start_session` / `update_session` / `end_session` | Register its work on a project: it appears in every teammate's sidebar (tagged *remote*) and Overview, with status (working or waiting for a person), title and branch, until it ends |

@@ -525,6 +525,18 @@ if (process.env.SKIP_DOCKER) {
         check(huge === 413 || huge === 'closed', `api: a huge body is refused (${huge}) and the server carries on`)
         check((await raw(OWNER, 'GET', '/v1/whoami')).status === 200, 'api: the server still answers after a huge body')
 
+        // Agent tokens: the owner's name, none of their rights.
+        const made = await fetch(`${server}/v1/agent-token`, { method: 'POST', headers: { authorization: `Bearer ${eveToken}`, 'content-type': 'application/json' }, body: '{}' })
+        const { token: agentToken } = (await made.json()) as { token: string }
+        const sneak = { id: '0199bbbb-0000-7000-8000-000000000001', repo: 'github.com/acme/shop', text: 'sneaked in', author: 'x', session: 's', agent: 'claude', createdAt: new Date().toISOString() }
+        const posted = await fetch(`${server}/v1/learnings`, { method: 'POST', headers: { authorization: `Bearer ${agentToken}`, 'content-type': 'application/json' }, body: JSON.stringify(sneak) })
+        check(made.status === 200 && posted.status === 403, 'agent token: it cannot save an approved lesson')
+        check((await fetch(`${server}/v1/agent-token`, { method: 'POST', headers: { authorization: `Bearer ${agentToken}` }, body: '{}' })).status === 403, 'agent token: it cannot make more tokens')
+        const info = await fetch(`${server}/mcp`, { method: 'POST', headers: { authorization: `Bearer ${agentToken}`, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'team_info', arguments: {} } }) })
+        check(info.status === 200 && (await info.text()).includes('(member)'), 'agent token: MCP works, as a member')
+        check((await fetch(`${server}/v1/claims`, { headers: { authorization: `Bearer ${agentToken}` } })).status === 200, 'agent token: the hook reporter can read claims')
+
+
         check((await role(OWNER, { id: eveId, role: 'admin' })).status === 200 && (await role(OWNER, { id: eveId, role: 'admin' })).status === 200, 'api: making an admin twice is harmless')
         const who = (await raw(eveToken, 'GET', '/v1/whoami')).json
         check(who.role === 'admin' && who.owner === false && who.name === 'Eve', 'api: whoami says a promoted admin is admin but not the creator')
@@ -867,6 +879,14 @@ if (process.env.SKIP_DOCKER) {
         check(teams.all().length === 2 && teams.teamFor(repo) === PERSONAL && teams.teamFor(repo, true) === acme.id, 'teams: leaving forgets the team; its repos go back to Personal (old sessions to the old team)')
         await teams.publish([])
         await acmeMate.publish([])
+      }
+
+      // Last, because it uses up this address's allowance of wrong tokens for a minute.
+      {
+        const codes: number[] = []
+        for (let i = 0; i < 35; i++) codes.push((await fetch('http://127.0.0.1:18787/v1/whoami', { headers: { authorization: `Bearer wrong-${i}` } })).status)
+        check(codes.includes(429), 'sign-in: repeated wrong tokens are refused')
+        check((await fetch('http://127.0.0.1:18787/v1/whoami', { headers: { authorization: 'Bearer test-team-token-0123456789' } })).status === 200, 'sign-in: a valid token is not locked out')
       }
     } finally {
       proxy.close()

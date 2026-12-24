@@ -40,11 +40,13 @@ For a webhook, add a Supabase Database Webhook on inserts into `work_events`. Th
 
 ## Agents outside AgentDeck
 
+Set `AGENTDECK_TOKEN` to the token in the team screen's **Connect a remote agent** command, not your own.
+
 [`server/reporter.mjs`](../server/reporter.mjs) is a hook script (Node 18 or newer, nothing to install) that lists a Claude Code or Codex session on the team while it runs, without the agent doing anything. Copy it anywhere and set:
 
 | Variable | |
 |---|---|
-| `AGENTDECK_URL`, `AGENTDECK_TOKEN` | Your team server and your member token. Without them it does nothing. |
+| `AGENTDECK_URL`, `AGENTDECK_TOKEN` | Your team server and an agent token. Without them it does nothing. |
 | `AGENTDECK_TICKET` | Optional. Otherwise a Linear id at the start of a branch name part (`dana/eng-12-fix`) is used. |
 | `AGENTDECK_USER` | Only with the admin token: the name to show. |
 

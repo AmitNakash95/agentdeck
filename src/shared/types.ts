@@ -982,6 +982,8 @@ export interface Api {
   /** The team a new session on this project shares with when you don't choose one. */
   teamForRepo(repo: string): Promise<string>
   ticketHolders(): Promise<TicketHolder[]>
+  /** A new token for a remote agent, or null when the team server is too old to make one. */
+  agentToken(teamId: string): Promise<string | null>
   oldVersions(teamId: string): Promise<OldVersion[]>
   restoreVersion(teamId: string, kind: OldVersion['kind'], id: string): Promise<void>
   releaseTicket(teamId: string, ticket: string): Promise<void>

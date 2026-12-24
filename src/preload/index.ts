@@ -31,6 +31,7 @@ const api: Api = {
   teamPresence: () => ipcRenderer.invoke('team:presence'),
   teamForRepo: (repo) => ipcRenderer.invoke('team:forRepo', repo),
   ticketHolders: () => ipcRenderer.invoke('team:ticketHolders'),
+  agentToken: (teamId) => ipcRenderer.invoke('team:agentToken', teamId),
   oldVersions: (teamId) => ipcRenderer.invoke('team:oldVersions', teamId),
   restoreVersion: (teamId, kind, id) => ipcRenderer.invoke('team:restoreVersion', teamId, kind, id),
   releaseTicket: (teamId, ticket) => ipcRenderer.invoke('team:releaseTicket', teamId, ticket),

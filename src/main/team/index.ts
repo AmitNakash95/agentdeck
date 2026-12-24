@@ -162,6 +162,12 @@ export class Team {
     return { url: `${shareableUrl(this.config.url)}/mcp`, token: this.config.token }
   }
 
+  /** A token for a remote agent: your name without your rights. Null when the server is too old to make one. */
+  async agentToken(): Promise<string | null> {
+    if (!(await this.info())?.features?.includes('agent-tokens')) return null
+    return (await this.server()!.agentToken(this.config.user)).token
+  }
+
   async revoke(id: string): Promise<void> {
     await this.server()?.revokeMember(id)
   }

@@ -63,6 +63,22 @@ describe('team screen: old versions and old servers', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('no such old version')
   })
 
+  it("gives a remote agent its own token, and says when an older server cannot", async () => {
+    const mcpEndpoint = vi.fn(() => Promise.resolve({ url: 'http://team.test/mcp', token: 'mine-123' }))
+    open({ info: info('admin'), api: { mcpEndpoint, agentToken: vi.fn(() => Promise.resolve('agent_abc')) } })
+    await userEvent.click(await screen.findByRole('button', { name: 'Show connection commands' }))
+    expect(await screen.findAllByText(/agent_abc/)).toHaveLength(2)
+    expect(screen.queryByText(/mine-123/)).toBeNull()
+    cleanup()
+    open({ info: info('admin'), api: { mcpEndpoint, agentToken: vi.fn(() => Promise.resolve(null)) } })
+    await userEvent.click(await screen.findByRole('button', { name: 'Show connection commands' }))
+    expect(await screen.findByText(/older than the app, so the command contains your own token/)).toBeTruthy()
+    cleanup()
+    open({ info: info('admin'), api: { mcpEndpoint, agentToken: vi.fn(() => Promise.reject(new Error('server is down'))) } })
+    await userEvent.click(await screen.findByRole('button', { name: 'Show connection commands' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('server is down')
+  })
+
   it('says when the server needs updating', async () => {
     open({ info: info('member') })
     expect(await screen.findByText(/older than the app/)).toBeTruthy()

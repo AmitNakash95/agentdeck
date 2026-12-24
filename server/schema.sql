@@ -201,3 +201,13 @@ create table if not exists work_events (
   tickets     text[] not null default '{}'
 );
 create index if not exists work_events_tickets on work_events using gin (tickets);
+
+-- Tokens for remote agents: the owner's name without their rights. member_id is null for the admin's, which carry the hash of
+-- the admin token they were made with so that changing it revokes them.
+create table if not exists agent_tokens (
+  token_hash text primary key,
+  member_id  uuid references members(id) on delete cascade,
+  admin_hash text,
+  name       text not null default '',
+  created_at timestamptz not null default now()
+);

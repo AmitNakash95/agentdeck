@@ -926,6 +926,7 @@ ipcMain.handle('team:revoke', (_e, id: string, memberId: string) => teams.get(id
 ipcMain.handle('team:role', (_e, id: string, memberId: string, role: string) =>
   teams.get(id).setRole(String(memberId), role === 'admin' ? 'admin' : 'member')
 )
+ipcMain.handle('team:agentToken', (_e, id: string) => teams.get(id).agentToken())
 ipcMain.handle('team:mcp', (_e, id: string) => teams.get(id).mcpEndpoint())
 ipcMain.handle('team:shareCode', (_e, id: string) => teams.get(id).shareCode())
 ipcMain.handle('team:prereqs', () => prerequisites())

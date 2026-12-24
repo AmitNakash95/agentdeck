@@ -39,6 +39,10 @@ export class SelfHostedBackend implements TeamBackend {
     await this.call('/v1/whoami')
   }
 
+  agentToken(name: string): Promise<{ token: string }> {
+    return this.call('/v1/agent-token', 'POST', { name })
+  }
+
   whoami(): Promise<TeamInfo> {
     return this.call('/v1/whoami')
   }

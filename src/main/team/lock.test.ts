@@ -160,6 +160,16 @@ describe('a team with a lock', () => {
     expect(await t.ticketHolders()).toEqual([{ ticket: 'ENG-1', user: 'Noa' }])
   })
 
+  it('makes an agent token only on a server that offers them', async () => {
+    const { t } = serverTeam(['github.com/acme/*'])
+    Object.assign(t, { info: async () => ({ features: ['claims'] }) })
+    expect(await t.agentToken()).toBeNull()
+    Object.assign(t, { info: async () => ({ features: ['agent-tokens'] }) })
+    Object.assign(t.backend, { agentToken: async () => ({ token: 'agent_abc' }) })
+    Object.assign(t, { server: () => t.backend })
+    expect(await t.agentToken()).toBe('agent_abc')
+  })
+
   it('never publishes a hidden session', async () => {
     const { t, sent } = serverTeam(['github.com/acme/*'])
     await t.publish([{ ...session('github.com/acme/shop', tmp()), hidden: true }])
