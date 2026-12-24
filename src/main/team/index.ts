@@ -2,7 +2,7 @@ import { chmodSync, existsSync, readFileSync, readdirSync, writeFileSync, mkdirS
 import { hostname, userInfo } from 'node:os'
 import { join } from 'node:path'
 import type { Decision, Learning, Member, Presence, Session, TeamConfig, TeamInfo, TeamStatus, TeamSummary } from '../../shared/types'
-import { AGENTS } from '../../shared/types'
+import { AGENTS, sharedTitle } from '../../shared/types'
 import { approvedOnly, decisionKind, lessonEvent, normText, suggestionVerdict, type Verdict } from '../../shared/review'
 import { PRESENCE_TTL_MS, type TeamBackend } from './backend'
 import { CloudBackend } from './cloud'
@@ -542,7 +542,7 @@ export class Team {
       repo: s.repoKey,
       user: this.config.user,
       machine: this.machine,
-      title: s.title,
+      title: sharedTitle(s),
       branch: s.branch,
       agent: s.agent,
       status: s.status,

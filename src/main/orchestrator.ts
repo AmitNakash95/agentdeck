@@ -135,6 +135,7 @@ export class Orchestrator {
         this.lastScan = Date.now()
         await this.scan()
       }
+      this.keepTitlesPrivate()
       this.takeProposals()
       await this.checks()
       await this.advance()
@@ -162,6 +163,18 @@ export class Orchestrator {
         others: others.map((o) => ({ title: o.title, branch: o.branch, files: files.get(o.id)!, shared: overlaps.find((x) => x.sessionId === o.id)?.files ?? [] })),
         history: this.history.filter((h) => h.repo === s.repoKey && h.sessionId !== s.id).slice(-200)
       })
+    }
+    if (changed) this.host.changed()
+  }
+
+  /** Sessions queued by a version that shared their titles; one you have renamed since keeps your name. */
+  private keepTitlesPrivate(): void {
+    let changed = false
+    for (const t of this.state.tasks) {
+      const s = !t.ticket && this.host.list().find((x) => x.id === t.sessionId)
+      if (!s || s.privateTitle || s.title !== t.title) continue
+      s.privateTitle = true
+      changed = true
     }
     if (changed) this.host.changed()
   }
@@ -269,7 +282,7 @@ export class Orchestrator {
       if (t.status !== 'queued') continue
       try {
         const s = await this.host.create(
-          { repo: t.repo, agent: t.agent, title: t.title, model: t.model, teamId: t.teamId, baseBranch: t.baseBranch, setup: this.settings().repoSetup[t.repo], ...(t.ticket && { ticket: t.ticket, startTicket: t.startTicket, moreTickets: t.moreTickets }) },
+          { repo: t.repo, agent: t.agent, title: t.title, ...(!t.ticket && { privateTitle: true }), model: t.model, teamId: t.teamId, baseBranch: t.baseBranch, setup: this.settings().repoSetup[t.repo], ...(t.ticket && { ticket: t.ticket, startTicket: t.startTicket, moreTickets: t.moreTickets }) },
           // A ticket's first message is written from the ticket as it is when the session starts.
           t.ticket ? undefined : { prompt: t.prompt }
         )

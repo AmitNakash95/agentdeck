@@ -120,6 +120,14 @@ describe('a team with a lock', () => {
     expect(t.lockReason('github.com/me/private')).toMatch(/accepts only/)
   })
 
+  it('never publishes the title of a queued task, which is its prompt', async () => {
+    const { t, sent } = serverTeam(['github.com/acme/*'])
+    const queued = { ...session('github.com/acme/shop', tmp()), title: 'fix the leak for ACME', privateTitle: true }
+    await t.publish([queued])
+    expect(sent.at(-1)![0].title).toBe(`Queued task ${queued.id}`)
+    expect(JSON.stringify(sent)).not.toContain('ACME')
+  })
+
   it('drops a queued lesson the server refuses for good, and keeps one that failed for another reason', async () => {
     const { t, lessons } = serverTeam(['github.com/acme/*'])
     t.backend.addLearning = async () => {

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Queued tasks no longer share their text.** A queued task's title is the first line of its prompt, and teammates saw it. They now see **Queued task** and a short id, and the branch is `agent/task-<id>`; you still see the full title. Tasks from tickets keep the ticket's title. Branches already made keep their names; rename a session to share a name of your own.
+
 ## 0.6.1
 
 - **Tickets**: when Linear is not connected, the screen says so and has a **Connect Linear** button that opens Settings → Connections.

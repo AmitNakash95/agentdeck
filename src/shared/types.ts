@@ -40,6 +40,8 @@ export type SessionStatus = 'running' | 'waiting' | 'exited'
 export interface Session {
   id: string
   title: string
+  /** The title is a queued task's own text: it stays on this computer (see sharedTitle). */
+  privateTitle?: boolean
   agent: AgentId
   repo: string
   branch: string
@@ -465,6 +467,8 @@ export interface NewSessionInput {
   baseBranch?: string
   /** Defaults to the team this repo was last used with. */
   teamId?: string
+  /** The title is the task's own text: keep it out of the branch name and what the team sees. */
+  privateTitle?: boolean
   /** A Linear ticket (ENG-123) or GitHub issue (owner/name#12): the agent starts with it as its first message. */
   ticket?: string
   /** With a ticket: move it to In Progress in Linear. */
@@ -1160,6 +1164,9 @@ export interface RetroState {
   notes: RetroCandidate[]
   error?: string
 }
+
+/** The name teammates and the team server see. */
+export const sharedTitle = (s: Pick<Session, 'id' | 'title' | 'privateTitle'>): string => (s.privateTitle ? `Queued task ${s.id}` : s.title)
 
 /** Every ticket a session works on, in order. */
 export const ticketsOf = (s: Pick<Session, 'ticket' | 'moreTickets'>): NonNullable<Session['ticket']>[] => (s.ticket ? [s.ticket, ...(s.moreTickets ?? [])] : [])

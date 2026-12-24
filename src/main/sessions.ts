@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, realpathSync, statS
 import { basename, delimiter, dirname, join } from 'node:path'
 import { EventEmitter } from 'node:events'
 import * as pty from 'node-pty'
-import { AGENTS, MODEL_NAME, usesClaude, type AgentId, type BranchState, type Insights, type Learning, type NewSessionInput, type ReviewItem, type ReviewView, type Session } from '../shared/types'
+import { AGENTS, MODEL_NAME, sharedTitle, usesClaude, type AgentId, type BranchState, type Insights, type Learning, type NewSessionInput, type ReviewItem, type ReviewView, type Session } from '../shared/types'
 import { approvedOnly, tally } from '../shared/review'
 import { SESSION_FILE, findPr, nextStep, prNumber, sessionContext, upstreamOf } from './branch'
 import * as g from './git'
@@ -322,7 +322,8 @@ export class SessionManager extends EventEmitter {
       title ||= target.title
       existing = true
     }
-    const name = `${slug(title || (existing ? branch! : '')) || 'session'}-${id}`
+    // A private title is the task's prompt: the branch is pushed and published, so it is not built from it.
+    const name = `${input.privateTitle ? 'task' : slug(title || (existing ? branch! : '')) || 'session'}-${id}`
     branch ??= `agent/${name}`
     const worktree = join(WORKTREES, slug(basename(repo)), name)
     if (existing) await g.addExistingWorktree(repo, worktree, branch)
@@ -348,6 +349,7 @@ export class SessionManager extends EventEmitter {
       id,
       // No task given: name it for the agent; rename it any time.
       title: title || `${AGENTS[input.agent].label} session`,
+      ...(input.privateTitle && { privateTitle: true }),
       agent: input.agent,
       repo,
       branch,
@@ -669,6 +671,8 @@ export class SessionManager extends EventEmitter {
     const t = String(title ?? '').replace(/\s+/g, ' ').trim().slice(0, 120)
     if (!t) throw new Error('A session needs a name')
     s.title = t
+    // A name you typed yourself is meant to be seen.
+    delete s.privateTitle
     this.changed()
     return s
   }
@@ -768,7 +772,7 @@ export class SessionManager extends EventEmitter {
     await team.refreshRules()
     const locked = team.lockReason(s.repoKey, s.repo)
     if (locked) throw new Error(`Not shared with ${team.name}: ${locked}`)
-    await team.addLearning({ repo: s.repoKey, text: text.trim(), session: s.title, agent: s.agent })
+    await team.addLearning({ repo: s.repoKey, text: text.trim(), session: sharedTitle(s), agent: s.agent })
     return this.refreshLearnings(team.id, s.repoKey)
   }
 
@@ -784,7 +788,7 @@ export class SessionManager extends EventEmitter {
     for (const s of this.sessions) {
       if (s.agent === 'shell' || !this.live.has(s.id)) continue
       const teamId = this.teamOf(s)
-      const news = this.news.update(s.id, lessons.filter((l) => l.teamId === teamId && l.repo === s.repoKey), { author: this.nameIn(teamId), session: s.title })
+      const news = this.news.update(s.id, lessons.filter((l) => l.teamId === teamId && l.repo === s.repoKey), { author: this.nameIn(teamId), session: sharedTitle(s) })
       const ids = (n: Session['news']) => (n ?? []).map((l) => l.id).join()
       if (ids(news) === ids(s.news)) continue
       if (news.some((n) => !s.news?.some((o) => o.id === n.id))) fresh.set(`${teamId}\n${s.repoKey}`, { teamId, repo: s.repoKey })
