@@ -92,3 +92,7 @@ export interface TeamQueues {
   queues: SharedQueueView[]
   error?: string
 }
+
+/** You were given tasks (or may claim one) and have not answered, or they changed since you approved them. */
+export const isAsked = (q: Pick<SharedQueueView, 'owner' | 'mine' | 'tasks'>, me: string): boolean =>
+  q.owner !== me && (q.mine === 'none' || q.mine === 'changed') && q.tasks.some((t) => t.assignee === me || !t.assignee)

@@ -157,7 +157,7 @@ describe('Settings dialog', () => {
     await flip(/Download and install updates/, { autoUpdate: !DEFAULT_SETTINGS.autoUpdate })
     await userEvent.click(tab('Notifications'))
     await flip(/A session finished/, { notifyDone: !DEFAULT_SETTINGS.notifyDone })
-    await flip(/Someone starts on your project/, { notifyTeam: !DEFAULT_SETTINGS.notifyTeam })
+    await flip(/Team activity and invitations/, { notifyTeam: !DEFAULT_SETTINGS.notifyTeam })
     await flip(/New team lessons/, { notifyLessons: !DEFAULT_SETTINGS.notifyLessons })
     await flip(/Tool ideas/, { notifyTools: !DEFAULT_SETTINGS.notifyTools })
   })

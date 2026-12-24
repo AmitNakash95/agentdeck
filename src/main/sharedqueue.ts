@@ -18,7 +18,7 @@ import { invoke, quoteArg, shellArgs, userShell } from './platform'
 
 export interface QueueApi {
   listQueues(): Promise<{ me: string; people: Person[]; queues: SharedQueue[] }>
-  saveQueue(draft: SharedQueueDraft): Promise<{ id: string }>
+  saveQueue(draft: SharedQueueDraft & { by?: string }): Promise<{ id: string }>
   removeQueue(id: string): Promise<void>
   claimTask(id: string, task: string): Promise<boolean>
   replyQueue(id: string, answer: QueueReply['answer'], hash: string, tasks: QueueReply['tasks'], reports: QueueReply['reports']): Promise<void>
@@ -27,6 +27,8 @@ export interface QueueApi {
 export interface QueueTeam {
   id: string
   name: string
+  /** Your name in this team: sent with a plan, so a team creator (who has no member record) is shown by name. */
+  user?: string
   api: QueueApi
 }
 
@@ -146,7 +148,7 @@ export class SharedQueues {
     const claiming = consent?.claim ?? this.read()[`${teamId}/${draft.id}`]?.claim ?? false
     const own = draft.started && (mineIn({ tasks }, me).length > 0 || (claiming && unassigned({ tasks }).length > 0))
     if (own && (!folder || (await this.deps.repoKey(folder)) !== draft.repo)) throw new Error(`Choose your copy of ${draft.repo}.`)
-    const { id } = await team.api.saveQueue({ ...draft, tasks })
+    const { id } = await team.api.saveQueue({ ...draft, tasks, by: team.user })
     const key = `${teamId}/${id}`
     const previous = this.read()[key]
     const keep = { send: consent?.send ?? previous?.send ?? false, receive: consent?.receive ?? previous?.receive ?? false, claim: consent?.claim ?? previous?.claim ?? false, supervisor: consent ? cleanSupervisor(consent.supervisor) : previous?.supervisor }

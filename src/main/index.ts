@@ -29,7 +29,7 @@ import { AppTray } from './tray'
 import { installMenu } from './menu'
 import { BackupScheduler, readBackupFile, setSkillSource, setToolSource, apply as applyImport, collect, count, incomplete, preview, review, snapshot, stamp, writePrivate } from './backup'
 import { writeBackup, type BackupSkill } from '../shared/lessons'
-import { NOTE_SETTING, TeamWatch, prNote, sessionNote, toolNote, type Note } from './notify'
+import { NOTE_SETTING, TeamWatch, inviteNotes, prNote, sessionNote, toolNote, type Note } from './notify'
 import { ToolFinder } from './tools'
 import { SAVERS } from './savers'
 import { saversView, setTeamSaver, syncTeamSavers } from './savers/teams'
@@ -117,7 +117,7 @@ const sharedQueues = new SharedQueues(join(HOME, 'shared-queues.json'), {
   teams: () =>
     teams.all().flatMap((t) => {
       const api = t.serverBackend()
-      return api ? [{ id: t.id, name: t.name, api }] : []
+      return api ? [{ id: t.id, name: t.name, user: t.config.user, api }] : []
     }),
   tasks: () => orchestrator.queue().tasks,
   add: (tasks) => orchestrator.add(tasks),
@@ -148,6 +148,14 @@ setInterval(() => {
     .catch((e) => logError(LOGS, 'shared queues', e))
     .finally(() => (syncingQueues = false))
 }, 15_000).unref()
+const announced = new Set<string>()
+const watchInvites = () =>
+  void sharedQueues
+    .view()
+    .then((list) => inviteNotes(list, announced).forEach(notify))
+    .catch((e) => logError(LOGS, 'invitations', e))
+setTimeout(watchInvites, 5_000).unref()
+setInterval(watchInvites, 30_000).unref()
 const knownFolder = (path: string): string => {
   if (!projects.saved().includes(path) && !sessionRepos().includes(path)) throw new Error('Choose the project with Browse first.')
   return path
@@ -249,7 +257,7 @@ function popOutOverview(): void {
 ipcMain.on('overview:popout', () => popOutOverview())
 ipcMain.handle('overview:open', () => !!overviewWin)
 ipcMain.on('main:show', (_e, c: AppCommand) => {
-  if (['open-session', 'tools', 'review'].includes(c?.type)) command(c)
+  if (['open-session', 'tools', 'review', 'open-plan'].includes(c?.type)) command(c)
 })
 
 function command(c: AppCommand): void {

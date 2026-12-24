@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Learning, Presence, Session } from '../shared/types'
-import { TeamWatch, sessionNote } from './notify'
+import { TeamWatch, inviteNotes, sessionNote } from './notify'
 
 const session = (over: Partial<Session> = {}): Session =>
   ({ id: 's1', title: 'Speed up search', repoKey: 'github.com/acme/shop', status: 'running', teamId: 't1', ...over }) as Session
@@ -67,5 +67,24 @@ describe('TeamWatch', () => {
     const notes = w.diff([session()], ['a', 'b', 'c', 'd'].map((id) => peer({ id })), [], me, teamOf)
     expect(notes).toHaveLength(1)
     expect(notes[0].title).toBe('4 updates from your team')
+  })
+})
+
+describe('work plan invitations', () => {
+  const plan = (over: object = {}) => ({ id: 'q1', name: 'Docs sprint', repo: 'github.com/acme/shop', owner: 'dana', mine: 'none', tasks: [{ assignee: 'me' }], ...over })
+  const teams = (...queues: object[]) => [{ teamId: 't1', teamName: 'Acme', me: 'me', people: [{ id: 'dana', name: 'Dana' }], queues }] as unknown as Parameters<typeof inviteNotes>[0]
+
+  it('announces an invitation once, by the inviter’s name, and opens that plan', () => {
+    const seen = new Set<string>()
+    expect(inviteNotes(teams(plan()), seen)).toEqual([
+      { kind: 'invite', title: 'Dana invited you to “Docs sprint”', body: 'shop · Acme. Nothing runs until you approve.', command: { type: 'open-plan', key: 't1/q1' } }
+    ])
+    expect(inviteNotes(teams(plan()), seen)).toEqual([])
+    expect(inviteNotes(teams(plan({ mine: 'changed', owner: 'gone' })), seen)[0].title).toBe('A teammate changed “Docs sprint”')
+  })
+
+  it('says nothing about your own, answered, or other people’s tasks', () => {
+    const quiet = [plan({ owner: 'me' }), plan({ mine: 'approved' }), plan({ mine: 'declined' }), plan({ tasks: [{ assignee: 'lee' }] })]
+    expect(inviteNotes(teams(...quiet), new Set())).toEqual([])
   })
 })

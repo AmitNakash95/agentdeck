@@ -8,13 +8,16 @@ import { SharedQueues, waitingForYou } from './SharedQueues'
 const DOT: Record<string, string> = { running: 'working', done: 'done', failed: 'needs-you', proposed: 'needs-you' }
 
 /** Your tasks, each run in its own session, and the queues shared with your team. Agents' proposals wait here for your approval. */
-export function Queue({ sessions, onOpen, compact, prefill, onPrefilled }: {
+export function Queue({ sessions, onOpen, compact, prefill, onPrefilled, openPlan, onPlanOpened }: {
   sessions: Session[]
   onOpen: (id: string) => void
   compact?: boolean
   /** A work plan started elsewhere (New session): opens the dialog with it. */
   prefill?: Prefill | null
   onPrefilled?: () => void
+  /** A work plan to show (a clicked invitation). */
+  openPlan?: string
+  onPlanOpened?: () => void
 }) {
   // In the sidebar it folds to its title and how many tasks are still to do.
   const [shown, setShown] = useState(() => !compact || localStorage.getItem('agentdeck.queue') === 'open')
@@ -45,6 +48,11 @@ export function Queue({ sessions, onOpen, compact, prefill, onPrefilled }: {
     setAdding({ prefill })
     onPrefilled?.()
   }, [prefill])
+  useEffect(() => {
+    if (!openPlan) return
+    setShown(true) // the plan's row lives inside the fold
+    loadShared()
+  }, [openPlan])
   const then = (p: Promise<unknown>) => void p.then(load)
   const open = (next: NonNullable<typeof adding>) => (loadSettings(), loadShared(), setAdding(next))
   const invited = waitingForYou(teams)
@@ -83,7 +91,7 @@ export function Queue({ sessions, onOpen, compact, prefill, onPrefilled }: {
       {!queue.tasks.length && !hasShared && (
         <p className="empty-note">Line up tasks and they run on their own, each on its own branch.</p>
       )}
-      <SharedQueues teams={teams} projects={projects} onProjects={loadProjects} onEdit={(team, q) => open({ editing: { team, queue: q } })} onChanged={() => (loadShared(), load())} />
+      <SharedQueues openPlan={openPlan} onPlanOpened={onPlanOpened} teams={teams} projects={projects} onProjects={loadProjects} onEdit={(team, q) => open({ editing: { team, queue: q } })} onChanged={() => (loadShared(), load())} />
       <ul>
         {queue.tasks.map((t) => (
           <li key={t.id}>

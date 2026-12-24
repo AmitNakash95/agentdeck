@@ -59,12 +59,13 @@ export function queueRoutes({ pool, body, HttpError, acceptRepo, newId }) {
   const gone = () => new HttpError(404, 'no such queue')
   return {
     'GET /v1/queues': async (_req, _url, who) => {
-      const [{ rows }, people] = await Promise.all([
+      const [{ rows }, people, creator] = await Promise.all([
         pool.query(
           'select id, owner, doc from team_queues where owner = $1 or doc->\'members\' ? $1 order by updated_at desc limit 100',
           [me(who)]
         ),
-        pool.query('select id, name from members where revoked_at is null order by name limit 500')
+        pool.query('select id, name from members where revoked_at is null order by name limit 500'),
+        pool.query("select value from team_settings where key = 'creator_name'")
       ])
       const claims = rows.length
         ? (await pool.query('select queue_id, task_id, member from team_queue_claims where queue_id = any($1)', [rows.map((r) => r.id)])).rows
@@ -74,7 +75,7 @@ export function queueRoutes({ pool, body, HttpError, acceptRepo, newId }) {
         : []
       return {
         me: me(who),
-        people: [{ id: 'admin', name: 'Team creator' }, ...people.rows.map((p) => ({ id: p.id, name: p.name }))],
+        people: [{ id: 'admin', name: creator.rows[0]?.value ?? 'Team creator' }, ...people.rows.map((p) => ({ id: p.id, name: p.name }))],
         queues: rows.map((r) => ({
           ...r.doc,
           id: r.id,
@@ -90,6 +91,9 @@ export function queueRoutes({ pool, body, HttpError, acceptRepo, newId }) {
       const doc = cleanQueue(input)
       if (!doc) throw new HttpError(400, 'a queue needs a name, a repository and valid tasks')
       await acceptRepo(doc.repo)
+      // The creator signs in with the server's own token, which carries no name: keep the one their app sends.
+      const by = who.owner && text(input.by, 200)
+      if (by) await pool.query(`insert into team_settings (key, value) values ('creator_name', $1) on conflict (key) do update set value = excluded.value`, [by])
       if (input.id) {
         const row = await find(input.id)
         if (!row || row.owner !== me(who)) throw gone()

@@ -195,6 +195,11 @@ async function main() {
   check((await amit.tasks()).some((t) => t.title === 'Write the SETUP guide'), "the owner's own task starts on Go")
 
   // 8. Dana approves with report sharing; Lee declines.
+  // The notification's click opens the plan, and the creator is shown by name.
+  await dana.run(`const [t]=await window.api.sharedQueues(); window.api.showInMain({type:'open-plan', key:t.teamId+'/'+t.queues.find(q=>q.name==='Docs sprint').id}); await w(1500)`)
+  const opened = await dana.run(`return document.querySelector('.modal.plan')?.textContent ?? ''`)
+  check(opened.includes('Docs sprint') && !opened.includes('Team creator'), 'a clicked invitation opens the plan, with the inviter named')
+  await dana.run(`document.querySelector('.modal.plan').parentElement.click(); await w()`)
   await dana.run(`await plan('Docs sprint'); all('.consent input').forEach(c=>c.click())`)
   await dana.shot('05-dana-approves')
   await dana.run(`btn('Approve my').click()`)
