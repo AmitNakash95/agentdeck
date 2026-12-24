@@ -1,7 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.6.1
 
+- **Tickets**: when Linear is not connected, the screen says so and has a **Connect Linear** button that opens Settings → Connections.
+- The Tickets refresh button is a square button again instead of a squashed pill, and is disabled while tickets load.
 - **No more limit on suggested lessons**: the 5 per session and 20 per day are gone. A suggestion is dropped only when it says nothing a saved, waiting or rejected lesson does not.
 - **Lesson review** shows every project of every team, with or without a session on it, and points at lessons that look similar.
 - A lesson queued while the queue uploads is no longer lost, and the team screen says why lessons are waiting.

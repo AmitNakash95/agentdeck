@@ -20,10 +20,10 @@ const TABS: { id: TabId; label: string; icon: 'gear' | 'bell' | 'link' | 'archiv
 ]
 
 /** Settings: General (login, menu bar / tray), Appearance (theme, text size) and Accessibility, each its own tab. Changes apply at once. */
-export function SettingsDialog({ settings, onClose }: { settings: Settings; onClose: () => void }) {
+export function SettingsDialog({ settings, initialTab, onClose }: { settings: Settings; initialTab?: TabId; onClose: () => void }) {
   const [login, setLogin] = useState<LoginSupport | null>(null)
   const [importing, setImporting] = useState<ImportPreview | null>(null)
-  const [tab, setTab] = useState<TabId>('general')
+  const [tab, setTab] = useState<TabId>(initialTab ?? 'general')
   useEffect(() => void window.api.settings().then((r) => setLogin(r.login)), [])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
