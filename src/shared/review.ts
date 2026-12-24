@@ -13,33 +13,80 @@ export const isApproved = (l: { status?: string }): boolean => !l.status
 
 export const approvedOnly = <T extends { status?: string }>(lessons: T[]): T[] => lessons.filter(isApproved)
 
-/** Per agent session, and per agent a day (a rolling 24 hours): suggestions beyond these wait until the window passes. */
-export const SUGGESTION_LIMITS = { perSession: 5, perDay: 20, windowMs: 24 * 3_600_000 }
-
-/** The same text, ignoring case and spacing: how "suggested again" is recognised. */
+/** The same text, ignoring case and spacing: how an edit is told from a plain approval. */
 export const normText = (s: string): string => s.replace(/\s+/g, ' ').trim().toLowerCase()
 
-export type Verdict = 'ok' | 'rejected' | 'duplicate' | 'limit'
+const wordsOf = (s: string): string[] => (s.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? []).filter((w) => !['a', 'an', 'the'].includes(w))
+/** A word whose presence changes what a lesson says: a text that leaves one out is not the same lesson. */
+const CHANGES_MEANING = /\d|^(not|no|never|without|only|except|dont|don|doesn|isn|cannot|can|t|לא|אל|בלי|רק)$/
 
 /**
- * Whether a lesson an agent wants to suggest is taken. A person already rejected or removed the same text: not again.
- * The same text is already saved or waiting: once is enough. An agent session has used up its suggestions: they wait.
- * existing: the project's lessons, every status. decisions: the history from the last day on, at least.
+ * Whether a new lesson says nothing an existing one does not: the same words in the same order, ignoring case,
+ * punctuation and articles, or all of them but a few that do not change the meaning. Deliberately strict, since what
+ * matches is dropped without a person seeing it. server/review.mjs has the same rule.
  */
-export function suggestionVerdict(
-  candidate: { repo: string; text: string; author: string; agent: string; session: string },
-  existing: Learning[],
-  decisions: Decision[],
-  now = Date.now()
-): Verdict {
-  const text = normText(candidate.text)
-  const same = existing.filter((l) => l.repo === candidate.repo && normText(l.text) === text)
+export function sameLesson(candidate: string, existing: string): boolean {
+  const a = wordsOf(candidate)
+  const b = wordsOf(existing)
+  if (!a.length || !b.length) return normText(candidate) === normText(existing)
+  if (a.length < 8 ? a.length !== b.length : a.length < b.length * 0.9) return false
+  let i = 0
+  const left: string[] = []
+  for (const w of b) {
+    if (w === a[i]) i++
+    else left.push(w)
+  }
+  return i === a.length && !left.some((w) => CHANGES_MEANING.test(w))
+}
+
+const COMMON = new Set('a an the is are was be been to of in on at and or for it its that this with by as so when then than from if can do does not no never only one use before after into'.split(' '))
+const topicOf = (s: string): Set<string> =>
+  new Set((s.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? []).filter((w) => w.length > 1 && !COMMON.has(w)).map((w) => (w.length > 3 && w.endsWith('s') ? w.slice(0, -1) : w)))
+
+/**
+ * For each waiting lesson, the lesson of the same project that looks most like it, if any looks close: shared words,
+ * rare ones counting more. Only a hint for the person reviewing; nothing is dropped or merged on it.
+ */
+export function similarLessons<T extends { id: string; repo: string; text: string }>(waiting: T[], others: T[]): Map<string, T> {
+  const out = new Map<string, T>()
+  const all = [...new Map([...waiting, ...others].map((l) => [l.id, l])).values()]
+  for (const repo of new Set(waiting.map((l) => l.repo))) {
+    const lessons = all.filter((l) => l.repo === repo).map((l) => ({ l, words: topicOf(l.text) }))
+    const seen = new Map<string, number>()
+    for (const x of lessons) for (const w of x.words) seen.set(w, (seen.get(w) ?? 0) + 1)
+    const weight = (w: string) => Math.log(1 + lessons.length / seen.get(w)!) ** 2
+    const size = (words: Iterable<string>) => [...words].reduce((n, w) => n + weight(w), 0)
+    const sized = lessons.map((x) => ({ ...x, size: size(x.words) }))
+    const open = new Set(waiting.map((l) => l.id))
+    for (const x of sized) {
+      if (!open.has(x.l.id)) continue
+      let best = 0.23
+      for (const y of sized) {
+        if (y === x) continue
+        const shared = [...x.words].filter((w) => y.words.has(w))
+        if (shared.length < 5) continue
+        const score = size(shared) / Math.sqrt(x.size * y.size)
+        if (score >= best) {
+          best = score
+          out.set(x.l.id, y.l)
+        }
+      }
+    }
+  }
+  return out
+}
+
+export type Verdict = 'ok' | 'rejected' | 'duplicate'
+
+/**
+ * Whether a lesson an agent wants to suggest is taken. A person already rejected or removed the same lesson: not again.
+ * It is already saved or waiting: once is enough. There is no limit on how many an agent suggests.
+ * existing: the project's lessons, every status.
+ */
+export function suggestionVerdict(candidate: { repo: string; text: string }, existing: Learning[]): Verdict {
+  const same = existing.filter((l) => l.repo === candidate.repo && sameLesson(candidate.text, l.text))
   if (same.some((l) => l.status === 'rejected')) return 'rejected'
-  if (same.length) return 'duplicate'
-  const recent = decisions.filter((d) => d.kind === 'suggested' && d.actor === candidate.author && now - Date.parse(d.at) < SUGGESTION_LIMITS.windowMs)
-  if (recent.filter((d) => d.session === candidate.session).length >= SUGGESTION_LIMITS.perSession) return 'limit'
-  if (recent.filter((d) => d.agent === candidate.agent).length >= SUGGESTION_LIMITS.perDay) return 'limit'
-  return 'ok'
+  return same.length ? 'duplicate' : 'ok'
 }
 
 /** What a person's choice on a lesson is called in the history. */

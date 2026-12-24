@@ -3,7 +3,7 @@ import { hostname, userInfo } from 'node:os'
 import { join } from 'node:path'
 import type { Decision, Learning, Member, Presence, Session, TeamConfig, TeamInfo, TeamStatus, TeamSummary } from '../../shared/types'
 import { AGENTS } from '../../shared/types'
-import { approvedOnly, decisionKind, lessonEvent, normText, SUGGESTION_LIMITS, suggestionVerdict, type Verdict } from '../../shared/review'
+import { approvedOnly, decisionKind, lessonEvent, normText, suggestionVerdict, type Verdict } from '../../shared/review'
 import { PRESENCE_TTL_MS, type TeamBackend } from './backend'
 import { CloudBackend } from './cloud'
 import { LocalBackend } from './local'
@@ -22,6 +22,8 @@ export function makeBackend(config: TeamConfig, home: string): TeamBackend {
   }
   return new SelfHostedBackend(config.url, config.token, config.backend)
 }
+
+const OLD_LIMIT = 'this team server still limits suggestions per day: update the server'
 
 /**
  * The team layer: picks the backend from ~/.agentdeck/config.json, keeps learnings that could not be
@@ -42,6 +44,8 @@ export class Team {
   private decisionOutboxFile: string
   private cacheDir: string
   private lastError: string | undefined
+  /** Why what is queued did not upload the last time it was tried. */
+  private pendingReason?: string
   private published = new Set<string>()
   /** The repositories this team accepts (its admin's list; empty: any). */
   rules: string[] = []
@@ -192,7 +196,8 @@ export class Team {
   }
 
   status(): TeamStatus {
-    return { backend: this.backend.kind, ok: !this.lastError, error: this.lastError, pending: this.outbox().length + this.decisionOutbox().length }
+    const pending = this.outbox().length + this.decisionOutbox().length
+    return { backend: this.backend.kind, ok: !this.lastError, error: this.lastError, pending, ...(pending && this.pendingReason ? { pendingReason: this.pendingReason } : {}) }
   }
 
   private async attempt<T>(fn: () => Promise<T>): Promise<T> {
@@ -276,7 +281,7 @@ export class Team {
     try {
       await this.attempt(() => this.backend.addLearning(learning))
     } catch {
-      this.setOutbox([...this.outbox(), learning])
+      this.queue(learning, this.lastError ?? '')
     }
     if (!this.backend.auditsLessons) await this.record(lessonEvent('saved', learning, { actor: learning.author, by: 'person' }))
     return learning
@@ -294,24 +299,27 @@ export class Team {
 
   /**
    * A lesson an AI agent wrote: kept and visible in Review, but no session reads it until a person approves it. Not kept
-   * when a person rejected the same text, when it is saved already, or (a few) when the agent used up its suggestions.
+   * when a person rejected the same lesson, or when it is saved already.
    */
   async suggestLesson(input: Omit<Learning, 'id' | 'createdAt' | 'author' | 'status'>): Promise<{ learning: Learning } | { skipped: Exclude<Verdict, 'ok'> }> {
     const learning = this.newLearning(input, 'suggested')
-    const existing = await this.learnings(input.repo)
-    // A team server counts suggestions itself; elsewhere the history is what counts them.
-    const since = new Date(Date.now() - SUGGESTION_LIMITS.windowMs).toISOString()
-    const recent = this.backend.auditsLessons ? [] : await this.decisions('all', since).catch(() => [])
-    const verdict = suggestionVerdict(learning, existing, recent)
+    const verdict = suggestionVerdict(learning, await this.learnings(input.repo))
     if (verdict !== 'ok') return { skipped: verdict }
     try {
       const done = await this.attempt(() => this.backend.addLearning(learning))
-      if (done?.skipped) return { skipped: done.skipped }
-    } catch {
-      this.setOutbox([...this.outbox(), learning])
+      // An older team server still limits how many it takes: the lesson waits here rather than being lost.
+      if (done?.skipped === 'limit') this.queue(learning, OLD_LIMIT)
+      else if (done?.skipped) return { skipped: done.skipped }
+    } catch (e) {
+      this.queue(learning, (e as Error).message)
     }
     if (!this.backend.auditsLessons) await this.record(lessonEvent('suggested', learning, { actor: learning.author, by: 'agent' }))
     return { learning }
+  }
+
+  private queue(learning: Learning, why: string): void {
+    this.setOutbox([...this.outbox(), learning])
+    this.pendingReason = why
   }
 
   /** Adds an entry to the history, or keeps it in the outbox until the backend is back. */
@@ -359,29 +367,36 @@ export class Team {
 
   /** Uploads learnings and history saved while offline. Returns how many are still waiting. */
   async flush(): Promise<number> {
-    const queued = this.outbox()
-    const left: Learning[] = []
-    for (const l of queued) {
+    const done = new Set<string>()
+    let why: string | undefined
+    for (const l of this.outbox()) {
       try {
-        const done = await this.attempt(() => this.backend.addLearning(l))
-        // Used up its suggestions for now: try again later.
-        if (done?.skipped === 'limit') left.push(l)
+        const r = await this.attempt(() => this.backend.addLearning(l))
+        if (r?.skipped === 'limit') why = OLD_LIMIT
+        else done.add(l.id)
       } catch (e) {
         // Refused for good (the team does not accept that repository): retrying would never succeed.
-        if (!/accepts only the repositories/.test((e as Error).message)) left.push(l)
+        if (/accepts only the repositories/.test((e as Error).message)) done.add(l.id)
+        else why = (e as Error).message
       }
     }
-    if (queued.length !== left.length) this.setOutbox(left)
-    const entries = this.decisionOutbox()
-    const waiting: Decision[] = []
-    for (const d of entries) {
+    this.pendingReason = why
+    // Read again: lessons may have been queued while the uploads ran, here or by another process.
+    const now = this.outbox()
+    const left = now.filter((l) => !done.has(l.id))
+    if (left.length !== now.length) this.setOutbox(left)
+    const sent = new Set<string>()
+    for (const d of this.decisionOutbox()) {
       try {
         await this.attempt(() => this.backend.addDecision(d))
+        sent.add(d.id)
       } catch (e) {
-        if (!/accepts only the repositories/.test((e as Error).message)) waiting.push(d)
+        if (/accepts only the repositories/.test((e as Error).message)) sent.add(d.id)
       }
     }
-    if (entries.length !== waiting.length) this.setDecisionOutbox(waiting)
+    const queued = this.decisionOutbox()
+    const waiting = queued.filter((d) => !sent.has(d.id))
+    if (waiting.length !== queued.length) this.setDecisionOutbox(waiting)
     return left.length + waiting.length
   }
 
@@ -460,7 +475,12 @@ export class Team {
     for (const l of lessons) await this.attempt(() => this.backend.addLearning(l, replace))
   }
 
-  /** Team learnings for a repo, plus any still waiting in the outbox. Falls back to the last copy fetched. */
+  /** Lessons still in the outbox: the team does not have them yet, so nobody can decide on them. */
+  queuedIds(): Set<string> {
+    return new Set(this.outbox().map((l) => l.id))
+  }
+
+  /** Team learnings for a repo ('all': every project), plus any still waiting in the outbox. Falls back to the last copy fetched. */
   async learnings(repo: string): Promise<Learning[]> {
     const cache = join(this.cacheDir, repo.replace(/[^a-zA-Z0-9]+/g, '-') + '.json')
     let remote: Learning[]
@@ -471,7 +491,7 @@ export class Team {
       remote = existsSync(cache) ? (JSON.parse(readFileSync(cache, 'utf8')) as Learning[]) : []
     }
     const ids = new Set(remote.map((l) => l.id))
-    const pending = this.outbox().filter((l) => l.repo === repo && !ids.has(l.id))
+    const pending = this.outbox().filter((l) => (repo === 'all' || l.repo === repo) && !ids.has(l.id))
     return [...remote, ...pending].sort((a, b) => a.createdAt.localeCompare(b.createdAt))
   }
 

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { agentLabel, approvedOnly, cleanDecision, decisionKind, isApproved, lessonEvent, normText, SUGGESTION_LIMITS, suggestionVerdict, tally } from './review'
+import { agentLabel, approvedOnly, cleanDecision, decisionKind, isApproved, lessonEvent, normText, sameLesson, similarLessons, suggestionVerdict, tally } from './review'
+// @ts-expect-error the server is plain JavaScript
+import { sameLesson as serverSameLesson } from '../../server/review.mjs'
 import type { Decision, Learning } from './types'
 
 const l = (id: string, patch: Partial<Learning> = {}): Learning => ({ id, repo: 'r', text: `lesson ${id}`, author: 'dana', session: 's', agent: 'claude', createdAt: '2026-01-01T00:00:00.000Z', ...patch })
@@ -16,25 +18,38 @@ describe('which lessons sessions read', () => {
 
 describe('suggestionVerdict', () => {
   const cand = { repo: 'r', text: 'Use the staging key', author: 'dana', agent: 'claude', session: 's' }
-  it('takes a new lesson', () => expect(suggestionVerdict(cand, [], [])).toBe('ok'))
+  it('takes a new lesson', () => expect(suggestionVerdict(cand, [])).toBe('ok'))
   it('does not take text a person rejected or removed, in any spacing or case', () => {
-    expect(suggestionVerdict(cand, [l('1', { text: ' use the  STAGING key', status: 'rejected' })], [])).toBe('rejected')
+    expect(suggestionVerdict(cand, [l('1', { text: ' use the  STAGING key', status: 'rejected' })])).toBe('rejected')
   })
   it('does not take text that is saved or waiting already, but only on the same project', () => {
-    expect(suggestionVerdict(cand, [l('1', { text: 'Use the staging key' })], [])).toBe('duplicate')
-    expect(suggestionVerdict(cand, [l('1', { text: 'Use the staging key', status: 'suggested' })], [])).toBe('duplicate')
-    expect(suggestionVerdict(cand, [l('1', { text: 'Use the staging key', repo: 'other' })], [])).toBe('ok')
+    expect(suggestionVerdict(cand, [l('1', { text: 'Use the staging key' })])).toBe('duplicate')
+    expect(suggestionVerdict(cand, [l('1', { text: 'Use the staging key', status: 'suggested' })])).toBe('duplicate')
+    expect(suggestionVerdict(cand, [l('1', { text: 'Use the staging key', repo: 'other' })])).toBe('ok')
   })
-  it('limits an agent session to 5 and an agent to 20 a day, counting only the last 24 hours and the same person', () => {
-    const mk = (n: number, patch: Partial<Decision> = {}) => Array.from({ length: n }, (_, i) => d(`${patch.session ?? 's'}${i}${patch.at ?? ''}`, patch))
-    expect(suggestionVerdict(cand, [], mk(SUGGESTION_LIMITS.perSession - 1))).toBe('ok')
-    expect(suggestionVerdict(cand, [], mk(SUGGESTION_LIMITS.perSession))).toBe('limit')
-    expect(suggestionVerdict(cand, [], [...mk(10, { session: 'a' }), ...mk(10, { session: 'b' })])).toBe('limit')
-    expect(suggestionVerdict(cand, [], [...mk(10, { session: 'a' }), ...mk(9, { session: 'b' })])).toBe('ok')
-    const old = new Date(Date.now() - 25 * 3_600_000).toISOString()
-    expect(suggestionVerdict(cand, [], mk(5, { at: old }))).toBe('ok')
-    expect(suggestionVerdict(cand, [], mk(5, { actor: 'someone else' }))).toBe('ok')
-    expect(suggestionVerdict(cand, [], [...mk(5, { kind: 'approved' }), ...mk(5, { agent: 'codex', session: 'other' })])).toBe('ok')
+})
+
+describe('which two texts are the same lesson', () => {
+  const long = 'Run the database migrations before the tests, or the login test fails'
+  it.each([
+    ['punctuation, case and articles', 'run database migrations before tests or login test fails.', long, true],
+    ['a filler word left out', 'Run the database migrations before the tests, or the login test always fails on a clean checkout', 'Run the database migrations before the tests, or the login test always just fails on a clean checkout', true],
+    ['a negation left out', 'Run the database migrations before the tests on the shared staging machine', 'Do not run the database migrations before the tests on the shared staging machine', false],
+    ['another number', 'The server listens on port 8010 after it starts', 'The server listens on port 8787 after it starts', false],
+    ['the order reversed', 'Copy the config from staging to production', 'Copy the config from production to staging', false],
+    ['more detail than what is saved', `${long} with a timeout after thirty seconds`, long, false]
+  ])('%s', (_name, a, b, same) => {
+    expect(sameLesson(a, b)).toBe(same)
+    expect(serverSameLesson(a, b)).toBe(same)
+  })
+
+  it('points a waiting lesson at a similar one of the same project, without dropping it', () => {
+    const port = l('1', { text: 'A killed Unreal editor can leave a CrashReportClient holding port 8010; check lsof before opening the next editor', status: 'suggested' })
+    const again = l('2', { text: 'After an Unreal crash the CrashReportClient keeps port 8010 busy; stop it before starting the editor again' })
+    const other = l('3', { text: 'Seed data for the login tests lives in db/seed.sql and is loaded by make db-up' })
+    expect(similarLessons([port], [again, other]).get('1')?.id).toBe('2')
+    expect(similarLessons([port], [other]).size).toBe(0)
+    expect(similarLessons([port], [{ ...again, repo: 'elsewhere' }]).size).toBe(0)
   })
 })
 
