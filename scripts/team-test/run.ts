@@ -790,6 +790,28 @@ if (process.env.SKIP_DOCKER) {
         const { Teams, PERSONAL } = await import('../../src/main/team/registry')
         const serverCfg = { backend: 'selfhosted' as const, user: 'Amit', url: server, token: 'test-team-token-0123456789', team: 'Acme' }
         const cloudCfg = { backend: 'cloud' as const, user: 'Amit', url: 'http://127.0.0.1:18789', token: jwt('test-jwt-secret-at-least-32-characters-long'), team: 'Side project' }
+        // Tickets on Supabase: the database records claims and events itself.
+        {
+          const { CloudBackend } = await import('../../src/main/team/cloud')
+          const b = new CloudBackend(cloudCfg.url, cloudCfg.token)
+          const ticket = `ENG-${Date.now() % 100_000}`
+          const row = (id: string, user: string, status: 'running' | 'waiting' = 'running') => ({ id, repo: 'github.com/acme/cloud-tickets', user, machine: 'm', title: 't', branch: 'b', agent: 'claude' as const, status, tickets: [ticket], updatedAt: new Date().toISOString() })
+          const holder = async () => (await b.listClaims()).filter((c) => c.ticket === ticket).map((c) => c.user).join()
+          await b.upsertPresence([row(`${ticket}-d`, 'Dana')])
+          await b.upsertPresence([row(`${ticket}-a`, 'Amit')])
+          check((await holder()) === 'Dana', 'cloud tickets: the first to start on a ticket holds it')
+          await b.upsertPresence([row(`${ticket}-d`, 'Dana')])
+          await b.upsertPresence([row(`${ticket}-d`, 'Dana', 'waiting')])
+          await b.removePresence([`${ticket}-d`, `${ticket}-a`])
+          const events = async () => (await (await fetch(`${cloudCfg.url}/rest/v1/work_events?order=seq&session=eq.${ticket}-d`, { headers: { apikey: cloudCfg.token, authorization: `Bearer ${cloudCfg.token}` } })).json()) as { type: string }[]
+          const seenTypes = (await events()).map((e) => e.type).join()
+          check(seenTypes === 'session.started,ticket.claimed,session.status,session.ended', `cloud tickets: the history says what happened, once each (${seenTypes})`)
+          check((await holder()) === 'Dana', 'cloud tickets: stopping a session keeps the claim')
+          const forged = await fetch(`${cloudCfg.url}/rest/v1/work_events`, { method: 'POST', headers: { apikey: cloudCfg.token, authorization: `Bearer ${cloudCfg.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ type: 'x', repo: 'r', user_name: 'u', session: 's', agent: 'claude' }) })
+          check(forged.status === 401 || forged.status === 403, `cloud tickets: the project key cannot write events (${forged.status})`)
+          await b.releaseClaims({ ticket })
+          check((await holder()) === '' && (await events()).at(-1)!.type === 'ticket.released', 'cloud tickets: a claim can be released, and the history says so')
+        }
 
         // Migration from the single-team layout.
         const home = join(tmp, 'multi-home')

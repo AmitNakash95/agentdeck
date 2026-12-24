@@ -79,3 +79,80 @@ grant select, insert on decisions to anon, authenticated;
 
 -- Clean up presence nobody refreshed for a day (needs the pg_cron extension, optional).
 -- select cron.schedule('agentdeck-presence', '0 * * * *', $$delete from presence where updated_at < now() - interval '1 day'$$);
+
+-- Ticket claims and the work history. Run this whole file again on an existing project.
+-- One person per ticket: claimed by the first session on it, renewed while it is live, free again after 24 hours without.
+create table if not exists ticket_claims (
+  ticket      text primary key,
+  repo        text not null,
+  user_name   text not null,
+  session     text not null,
+  agent       text not null,
+  claimed_at  timestamptz not null default now(),
+  renewed_at  timestamptz not null default now()
+);
+-- What happened, without free text. Read it at /rest/v1/work_events?seq=gt.<last seen>&order=seq.
+create table if not exists work_events (
+  seq         bigserial primary key,
+  at          timestamptz not null default now(),
+  type        text not null,
+  repo        text not null,
+  user_name   text not null,
+  session     text not null,
+  agent       text not null,
+  status      text,
+  tickets     text[] not null default '{}'
+);
+
+-- The database records both from presence, so no app has to. These run as their owner: the project key cannot write
+-- events itself.
+create or replace function agentdeck_presence_work() returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  t text;
+  fresh boolean;
+begin
+  if tg_op = 'DELETE' then
+    insert into work_events (type, repo, user_name, session, agent, tickets) values ('session.ended', old.repo, old.user_name, old.id, old.agent, old.tickets);
+    return old;
+  end if;
+  if tg_op = 'INSERT' then
+    insert into work_events (type, repo, user_name, session, agent, status, tickets) values ('session.started', new.repo, new.user_name, new.id, new.agent, new.status, new.tickets);
+  elsif new.status is distinct from old.status or new.tickets is distinct from old.tickets then
+    insert into work_events (type, repo, user_name, session, agent, status, tickets) values ('session.status', new.repo, new.user_name, new.id, new.agent, new.status, new.tickets);
+  end if;
+  foreach t in array new.tickets loop
+    insert into ticket_claims as c (ticket, repo, user_name, session, agent) values (t, new.repo, new.user_name, new.id, new.agent)
+      on conflict (ticket) do update set repo = excluded.repo, user_name = excluded.user_name, session = excluded.session, agent = excluded.agent, renewed_at = now(),
+        claimed_at = case when c.user_name = excluded.user_name then c.claimed_at else now() end
+      where c.user_name = excluded.user_name or c.renewed_at <= now() - interval '24 hours'
+      returning claimed_at = now() into fresh;
+    if found and fresh then
+      insert into work_events (type, repo, user_name, session, agent, status, tickets) values ('ticket.claimed', new.repo, new.user_name, new.id, new.agent, new.status, array[t]);
+    end if;
+  end loop;
+  return new;
+end
+$$;
+drop trigger if exists presence_work on presence;
+create trigger presence_work after insert or update or delete on presence for each row execute function agentdeck_presence_work();
+
+create or replace function agentdeck_claim_released() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  insert into work_events (type, repo, user_name, session, agent, tickets) values ('ticket.released', old.repo, old.user_name, old.session, old.agent, array[old.ticket]);
+  return old;
+end
+$$;
+drop trigger if exists claim_released on ticket_claims;
+create trigger claim_released after delete on ticket_claims for each row execute function agentdeck_claim_released();
+
+alter table ticket_claims enable row level security;
+alter table work_events enable row level security;
+drop policy if exists "team reads claims" on ticket_claims;
+drop policy if exists "team releases claims" on ticket_claims;
+drop policy if exists "team reads events" on work_events;
+create policy "team reads claims" on ticket_claims for select to anon, authenticated using (true);
+create policy "team releases claims" on ticket_claims for delete to anon, authenticated using (true);
+create policy "team reads events" on work_events for select to anon, authenticated using (true);
+revoke all on ticket_claims, work_events from anon, authenticated;
+grant select, delete on ticket_claims to anon, authenticated;
+grant select on work_events to anon, authenticated;

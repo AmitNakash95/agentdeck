@@ -382,6 +382,16 @@ describe('tickets on team storage', () => {
     await expect(b.upsertPresence([presence('a')])).rejects.toThrow(/500/)
   })
 
+  it('reads and releases claims on Supabase', async () => {
+    const seen = fakeFetch((_u, init) => (init.method === 'DELETE' ? undefined : [{ ticket: 'ENG-1', user_name: 'Noa' }]))
+    const b = new CloudBackend('https://x.supabase.co', 'k'.repeat(20))
+    expect(await b.listClaims()).toEqual([{ ticket: 'ENG-1', user: 'Noa' }])
+    await b.releaseClaims({ ticket: 'acme/app#1' })
+    await b.releaseClaims({ session: 's1' })
+    await b.releaseClaims({})
+    expect(seen.slice(1).map((c) => c.url.search)).toEqual(['?ticket=eq.acme%2Fapp%231', '?session=eq.s1'])
+  })
+
   it('has no ticket holders for Personal, and releasing there does nothing', async () => {
     const teams = new Teams(dir())
     expect(await teams.ticketHolders()).toEqual([])

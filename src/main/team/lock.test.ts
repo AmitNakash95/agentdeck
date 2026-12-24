@@ -134,9 +134,15 @@ describe('a team with a lock', () => {
     await t.publish([{ ...session('github.com/acme/shop', tmp()), ticket: ticket('ENG-1'), moreTickets: [ticket('ENG-2')] }])
     expect(sent.at(-1)![0].tickets).toEqual(['ENG-1', 'ENG-2'])
     const claims = [{ ticket: 'ENG-3', user: 'Noa', mine: false }, { ticket: 'ENG-4', user: 'Dana', mine: true }]
-    Object.assign(t, { server: () => ({ listClaims: async () => claims }) })
+    t.backend.listClaims = async () => claims
+    Object.assign(t, { info: async () => ({ role: 'admin' }) })
     t.backend.listPresence = async () => [{ ...(sent.at(-1)![0]), machine: 'other', user: 'Noa', tickets: ['ENG-3', 'ENG-5'] }]
-    expect(await t.ticketHolders()).toEqual([{ ticket: 'ENG-3', user: 'Noa' }, { ticket: 'ENG-5', user: 'Noa' }])
+    expect(await t.ticketHolders()).toEqual([{ ticket: 'ENG-3', user: 'Noa', releaseIn: 't1' }, { ticket: 'ENG-5', user: 'Noa' }])
+    const released: unknown[] = []
+    t.backend.releaseClaims = async (what) => void released.push(what)
+    await t.releaseTicket('ENG-3')
+    await t.releaseClaims('s1')
+    expect(released).toEqual([{ ticket: 'ENG-3' }, { session: 's1' }])
   })
 
   it('never publishes a hidden session', async () => {

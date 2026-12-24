@@ -942,6 +942,7 @@ ipcMain.handle('team:setupRemote', async (e, target: { host?: unknown; port?: un
 })
 ipcMain.handle('team:presence', () => sessions.teamPresence())
 ipcMain.handle('team:ticketHolders', () => teams.ticketHolders())
+ipcMain.handle('team:releaseTicket', (_e, teamId: string, ticket: string) => teams.get(String(teamId)).releaseTicket(String(ticket)))
 ipcMain.handle('sessions:learnings', (_e, id: string) => sessions.learnings(id))
 ipcMain.handle('sessions:sendNews', (_e, id: string) => sessions.sendNews(id))
 ipcMain.handle('sessions:remoteControl', (_e, id: string, on: boolean) => sessions.setRemoteControl(id, on === true))

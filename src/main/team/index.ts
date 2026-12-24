@@ -559,17 +559,24 @@ export class Team {
     for (const id of liveIds) this.published.add(id)
   }
 
-  /** Who else has which ticket: the server's claims, and what teammates' live sessions work on. */
+  /** Who else has which ticket: the team's claims, and what teammates' live sessions work on. */
   async ticketHolders(): Promise<TicketHolder[]> {
-    const claims = (await this.server()?.listClaims().catch(() => [])) ?? []
-    const live = (await this.presence('all')).flatMap((p) => (p.tickets ?? []).map((ticket) => ({ ticket, user: p.user })))
-    const held = [...claims.filter((c) => !c.mine).map(({ ticket, user }) => ({ ticket, user })), ...live.filter((l) => l.user !== this.config.user)]
+    const claims = ((await this.backend.listClaims?.().catch(() => [])) ?? []).filter((c) => !c.mine && c.user !== this.config.user)
+    const live = (await this.presence('all')).flatMap((p) => (p.tickets ?? []).map((ticket) => ({ ticket, user: p.user }))).filter((l) => l.user !== this.config.user)
+    // Only a claim can be released: by an admin of a team server, or by anyone on Supabase (one shared key).
+    const release = claims.length > 0 && (this.backend.kind === 'cloud' || (await this.info().catch(() => null))?.role === 'admin')
+    const claimed = new Set(claims.map((c) => c.ticket))
+    const held = [...claims, ...live].map(({ ticket, user }) => ({ ticket, user, ...(release && claimed.has(ticket) && { releaseIn: this.id }) }))
     return [...new Map(held.map((h) => [`${h.ticket}\n${h.user}`, h])).values()]
+  }
+
+  async releaseTicket(ticket: string): Promise<void> {
+    await this.backend.releaseClaims?.({ ticket })
   }
 
   /** Gives up the tickets a session held: it was archived or hidden. Best effort; a claim also lapses on its own. */
   async releaseClaims(session: string): Promise<void> {
-    await this.server()?.releaseClaims({ session }).catch(() => undefined)
+    await this.backend.releaseClaims?.({ session }).catch(() => undefined)
   }
 
   /** Teammates' sessions on the given repos, excluding this machine's. */

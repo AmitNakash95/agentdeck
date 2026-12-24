@@ -299,6 +299,8 @@ export interface SearchHit {
 export interface TicketHolder {
   ticket: string
   user: string
+  /** The team whose claim you may release (an admin, or any Supabase member). */
+  releaseIn?: string
 }
 
 /** A Linear ticket or a GitHub issue, as the ticket browser lists it. */
@@ -978,6 +980,7 @@ export interface Api {
   /** Teammates' running sessions (not this machine's), freshest first. */
   /** Tickets teammates already have. */
   ticketHolders(): Promise<TicketHolder[]>
+  releaseTicket(teamId: string, ticket: string): Promise<void>
   teamPresence(): Promise<Presence[]>
   learnings(id: string): Promise<Learning[]>
   /** Tells the agent about its new lessons, now or when it finishes its turn. */

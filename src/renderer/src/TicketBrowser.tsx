@@ -106,6 +106,8 @@ export function TicketBrowser({ sources, sessions, onStart, onOpenSession, onClo
   const current = all.find((i) => i.id === selected) ?? all[0]
   const sessionFor = (i: Ticket) => sessions.find((s) => ticketsOf(s).some((t) => t.identifier === i.identifier))
   const holderOf = (i: Ticket) => held.filter((h) => h.ticket === i.identifier).map((h) => h.user).join(', ')
+  const claimOf = (i: Ticket) => held.find((h) => h.ticket === i.identifier && h.releaseIn)
+  const release = (i: Ticket) => void window.api.releaseTicket(claimOf(i)!.releaseIn!, i.identifier).then(() => setReload((n) => n + 1), () => {})
 
   // A ticket that already has a session, or waits in the queue, is not queued twice.
   const taken = (i: Ticket) => !!sessionFor(i) || queued.includes(i.identifier)
@@ -246,7 +248,14 @@ export function TicketBrowser({ sources, sessions, onStart, onOpenSession, onClo
               <>
                 <div className="muted small"><span className="mono">{current.identifier}</span> · {current.state}{current.updatedAt && ` · updated ${ago(current.updatedAt)}`}</div>
                 <h3>{current.title}</h3>
-                {holderOf(current) && <div className="warn" role="status">{holderOf(current)} is already on this ticket. Check with them before you start.</div>}
+                {holderOf(current) && (
+                  <div className="warn" role="status">
+                    {holderOf(current)} is already on this ticket. Check with them before you start.
+                    {claimOf(current) && (
+                      <button type="button" className="link" title="Frees the ticket. A session of theirs that is still running claims it again." onClick={() => release(current)}>Release claim</button>
+                    )}
+                  </div>
+                )}
                 <div className="muted small">{[current.team, current.project, current.priority ? `${PRIORITY[current.priority]} priority` : '', current.mine ? 'Assigned to you' : current.assignee || 'Unassigned'].filter(Boolean).join(' · ')}</div>
                 <pre>{current.description.trim() || 'No description.'}</pre>
                 <div className="row end">

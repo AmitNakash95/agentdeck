@@ -28,6 +28,9 @@ export interface TeamBackend {
   listDecisions(repo: string | 'all', since?: string): Promise<Decision[]>
   /** Adds one entry to the history. An id that exists is left alone; entries are never changed or removed. */
   addDecision(decision: Decision): Promise<void>
+  /** Who holds which ticket. mine is left out where the backend cannot tell who asks (Supabase: one shared key). */
+  listClaims?(): Promise<Claim[]>
+  releaseClaims?(what: { ticket?: string; session?: string }): Promise<void>
   upsertPresence(rows: Presence[]): Promise<void>
   removePresence(ids: string[]): Promise<void>
   /** repos 'all': every live session in the team, on any project. */
@@ -38,6 +41,12 @@ export interface TeamBackend {
   removeRepoRule?(pattern: string): Promise<string[]>
   /** Releases what the backend holds open (an SSH tunnel). */
   close?(): void
+}
+
+export interface Claim {
+  ticket: string
+  user: string
+  mine?: boolean
 }
 
 export interface AddResult {

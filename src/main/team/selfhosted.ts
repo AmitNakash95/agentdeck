@@ -1,6 +1,6 @@
 import type { ContextEntry, ContextSet, Decision, Learning, Member, Presence, SharedTool, SkillFile, TeamInfo, TeamSkill, ToolDraft } from '../../shared/types'
 import type { Person, QueueReply, SharedQueue, SharedQueueDraft } from '../../shared/sharedqueue'
-import { http, type AddResult, type TeamBackend } from './backend'
+import { http, type AddResult, type Claim, type TeamBackend } from './backend'
 
 /**
  * Talks to the AgentDeck team server (`server/`), wherever it runs: an office machine with Docker Compose,
@@ -199,7 +199,7 @@ export class SelfHostedBackend implements TeamBackend {
   }
 
   /** Teammates' claims; a server from before claims has none. */
-  listClaims(): Promise<{ ticket: string; user: string; mine: boolean }[]> {
+  listClaims(): Promise<Claim[]> {
     return this.call('/v1/claims')
   }
 

@@ -1,5 +1,8 @@
 import type { Decision, Learning, Presence } from '../../shared/types'
-import { http, type TeamBackend } from './backend'
+import { http, type Claim, type TeamBackend } from './backend'
+
+/** A claim nobody has renewed for this long is anyone's (the schema's rule). */
+const CLAIM_MS = 24 * 3_600_000
 
 /**
  * Supabase (hosted Postgres) through its REST API. Create the tables with `supabase/schema.sql`.
@@ -84,6 +87,17 @@ export class CloudBackend implements TeamBackend {
       if (!/tickets/.test(e.message)) throw e
       return send(rows.map(({ tickets: _, ...r }) => toDbPresence(r)))
     })
+  }
+
+  async listClaims(): Promise<Claim[]> {
+    const since = new Date(Date.now() - CLAIM_MS).toISOString()
+    const rows = await this.call<{ ticket: string; user_name: string }[]>(`ticket_claims?renewed_at=gt.${encodeURIComponent(since)}&limit=1000`)
+    return rows.map((r) => ({ ticket: r.ticket, user: r.user_name }))
+  }
+
+  async releaseClaims({ ticket, session }: { ticket?: string; session?: string }): Promise<void> {
+    const [column, value] = ticket ? ['ticket', ticket] : ['session', session]
+    if (value) await this.call(`ticket_claims?${column}=eq.${encodeURIComponent(value)}`, 'DELETE')
   }
 
   async removePresence(ids: string[]): Promise<void> {

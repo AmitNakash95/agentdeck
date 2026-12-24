@@ -30,6 +30,7 @@ const api: Api = {
   projectDir: () => ipcRenderer.invoke('app:projectDir'),
   teamPresence: () => ipcRenderer.invoke('team:presence'),
   ticketHolders: () => ipcRenderer.invoke('team:ticketHolders'),
+  releaseTicket: (teamId, ticket) => ipcRenderer.invoke('team:releaseTicket', teamId, ticket),
   learnings: (id) => ipcRenderer.invoke('sessions:learnings', id),
   sendNews: (id) => ipcRenderer.invoke('sessions:sendNews', id),
   showInMain: (command) => ipcRenderer.send('main:show', command),
