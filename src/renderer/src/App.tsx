@@ -623,7 +623,7 @@ function SessionView({
             {session.ticket?.url && (
               <a className="ticket-link" href={session.ticket.url} target="_blank" rel="noreferrer" title={`${session.ticket.title} (open in the browser)`}>
                 <Icon name="ticket" size={12} />
-                {session.ticket.identifier}
+                {session.ticket.identifier}{session.moreTickets?.length ? ` +${session.moreTickets.length}` : ''}
               </a>
             )}
             <span className="mono branch">{session.branch}</span>
@@ -891,7 +891,7 @@ function NewSession({
             )}
           </>
         ) : (
-          <div className="setting-hint">Connect Linear in Settings, or GitHub with <code>gh auth login</code>, to start from a ticket or issue.</div>
+          <div className="setting-hint">Connect GitHub or Linear in Settings → Connections to start from a ticket or issue.</div>
         )}
         {choosing && (
           <TicketBrowser

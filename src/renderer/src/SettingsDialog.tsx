@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { ImportPreview, LoginSupport, Settings, UpdateStatus } from '../../shared/types'
 import { ImportFlow, LessonsSection } from './Lessons'
 import { Icon } from './Icon'
+import { GithubSection } from './GithubSection'
 import { KnowledgeSection } from './Knowledge'
 import { LinearSection } from './Linear'
 
@@ -122,6 +123,7 @@ export function SettingsDialog({ settings, onClose }: { settings: Settings; onCl
 
                 {tab === 'connections' && (
                   <>
+                    <GithubSection />
                     <LinearSection />
                     <KnowledgeSection settings={settings} set={set} />
                   </>

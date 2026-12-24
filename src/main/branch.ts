@@ -1,7 +1,7 @@
 import { PORTS_EACH, portEnv } from './ports'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import type { BranchState, PrChecks, PrInfo, Session, SessionNext } from '../shared/types'
+import { ticketsOf, type BranchState, PrChecks, PrInfo, Session, SessionNext } from '../shared/types'
 import { git } from './git'
 
 const run = promisify(execFile)
@@ -132,7 +132,7 @@ export function sessionContext(s: Pick<Session, 'branch' | 'baseBranch' | 'title
     lines.push(`- Other sessions run beside you. Use ports ${env.AGENTDECK_PORT} to ${Number(env.AGENTDECK_PORT) + PORTS_EACH - 1} (\$AGENTDECK_PORT) for anything you start, and add \`${env.AGENTDECK_SUFFIX}\` (\$AGENTDECK_SUFFIX) to the name of any database or container you create.`)
   }
   for (const o of s.overlaps ?? []) lines.push(`- Another session, "${o.title}", also changed: ${o.files.slice(0, 10).join(', ')}. Keep your edits there small, and tell the user before reworking them.`)
-  if (s.ticket) lines.push(`- Ticket: ${s.ticket.identifier} ${s.ticket.title} (${s.ticket.url})`)
+  for (const t of ticketsOf(s)) lines.push(`- Ticket: ${t.identifier} ${t.title} (${t.url})`)
   if (st.upstream) lines.push(`- Pushed to origin; ${st.upstream.ahead} local commit(s) not pushed, ${st.upstream.behind} on origin not pulled.`)
   else lines.push('- Not pushed to origin yet.')
   const pr = st.pr

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import type { Ticket, TicketScope, Session } from '../../shared/types'
+import { ticketsOf, type Ticket, type TicketScope, type Session } from '../../shared/types'
 import { Icon } from './Icon'
+import { QueueTickets } from './QueueTickets'
 import { arrange, NO_FILTERS, NO_PROJECT, PRIORITY, STATUSES, type TicketFilters, type TicketGroup, type TicketSort, type TicketSource } from './tickets'
 
 const short = (e: unknown) => (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
@@ -49,6 +50,10 @@ export function TicketBrowser({ sources, sessions, onStart, onOpenSession, onClo
   const [selected, setSelected] = useState('')
   const [error, setError] = useState('')
   const [reload, setReload] = useState(0)
+  const [picked, setPicked] = useState<Ticket[]>([])
+  const [queueing, setQueueing] = useState(false)
+  const [queued, setQueued] = useState<string[]>([])
+  const [done, setDone] = useState('')
   const asked = useRef(0)
   const list = useRef<HTMLDivElement>(null)
   const { scope, filters } = view
@@ -72,6 +77,9 @@ export function TicketBrowser({ sources, sessions, onStart, onOpenSession, onClo
     )
   }, [source, scope, reload])
 
+  const loadQueued = () => void window.api.queue().then((q) => setQueued((q?.tasks ?? []).filter((t) => t.status !== 'done' && t.status !== 'failed').flatMap((t) => (t.ticket ? [t.ticket, ...(t.moreTickets ?? [])] : []))), () => {})
+  useEffect(loadQueued, [])
+
   // The loaded tickets answer as you type. Linear is asked too, for closed, older or other people's tickets.
   const query = filters.query.trim()
   useEffect(() => {
@@ -87,8 +95,16 @@ export function TicketBrowser({ sources, sessions, onStart, onOpenSession, onClo
   const elsewhere = found.filter((f) => !shown.some((i) => i.id === f.id))
   const all = [...shown, ...elsewhere]
   const current = all.find((i) => i.id === selected) ?? all[0]
-  const sessionFor = (i: Ticket) => sessions.find((s) => s.ticket?.identifier === i.identifier)
+  const sessionFor = (i: Ticket) => sessions.find((s) => ticketsOf(s).some((t) => t.identifier === i.identifier))
 
+  // A ticket that already has a session, or waits in the queue, is not queued twice.
+  const taken = (i: Ticket) => !!sessionFor(i) || queued.includes(i.identifier)
+  const isPicked = (i: Ticket) => picked.some((p) => p.id === i.id)
+  const toggle = (i: Ticket) => {
+    if (taken(i)) return
+    setDone('')
+    setPicked((p) => (p.some((x) => x.id === i.id) ? p.filter((x) => x.id !== i.id) : [...p, i]))
+  }
   const move = (by: number) => {
     const next = all[Math.min(all.length - 1, Math.max(0, all.findIndex((i) => i.id === current?.id) + by))]
     if (!next) return
@@ -103,7 +119,8 @@ export function TicketBrowser({ sources, sessions, onStart, onOpenSession, onClo
   const keys = (e: React.KeyboardEvent) => {
     // Kept here: it may be open above the New session dialog.
     if (e.key === 'Escape') return void (e.stopPropagation(), onClose())
-    if (e.target instanceof HTMLSelectElement) return
+    if (e.target instanceof HTMLSelectElement || (e.target as Element).closest('.queue-tickets')) return
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) return void (e.preventDefault(), picked.length && setQueueing(true))
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') return void (e.preventDefault(), move(e.key === 'ArrowDown' ? 1 : -1))
     if (e.key === 'Enter' && e.target instanceof HTMLInputElement) return void (e.preventDefault(), current && start(current))
   }
@@ -121,14 +138,18 @@ export function TicketBrowser({ sources, sessions, onStart, onOpenSession, onClo
     </select>
   )
   const row = (i: Ticket) => (
-    <button key={i.id} data-id={i.id} type="button" role="option" aria-selected={i.id === current?.id} className="ticket-row" onClick={() => setSelected(i.id)} onDoubleClick={() => start(i)}>
+    <div key={i.id} className="ticket-line">
+    <input type="checkbox" aria-label={`Select ${i.identifier}`} checked={isPicked(i)} disabled={taken(i)} onChange={() => toggle(i)} />
+    <button data-id={i.id} type="button" role="option" aria-selected={i.id === current?.id} className="ticket-row" onClick={(e) => (e.metaKey || e.ctrlKey ? toggle(i) : setSelected(i.id))} onDoubleClick={() => start(i)}>
       <span className={`ticket-state ${i.stateType}`} title={i.state} />
       <span className="mono">{shortId(i)}</span>
       <span className="ticket-title">{i.title}</span>
       {sessionFor(i) && <span className="badge">Session</span>}
+      {!sessionFor(i) && queued.includes(i.identifier) && <span className="badge">Queued</span>}
       {i.priority > 0 && <span className={`ticket-priority p${i.priority}`}>{PRIORITY[i.priority]}</span>}
       {scope !== 'mine' && i.assignee && <span className="queue-meta">{i.mine ? 'You' : i.assignee}</span>}
     </button>
+    </div>
   )
 
   return createPortal(
@@ -195,7 +216,15 @@ export function TicketBrowser({ sources, sessions, onStart, onOpenSession, onClo
             )}
           </div>
           <div className="ticket-detail">
-            {current ? (
+            {queueing && picked.length ? (
+              <QueueTickets
+                tickets={picked}
+                onRemove={toggle}
+                onReorder={setPicked}
+                onCancel={() => setQueueing(false)}
+                onQueued={(n) => (setQueueing(false), setPicked([]), setDone(`${n} queued. Follow them in the task queue.`), loadQueued())}
+              />
+            ) : current ? (
               <>
                 <div className="muted small"><span className="mono">{current.identifier}</span> · {current.state}{current.updatedAt && ` · updated ${ago(current.updatedAt)}`}</div>
                 <h3>{current.title}</h3>
@@ -211,8 +240,19 @@ export function TicketBrowser({ sources, sessions, onStart, onOpenSession, onClo
             )}
           </div>
         </div>
+        {(picked.length > 0 || done) && (
+          <div className="row ticket-picked" role="status">
+            {done || `${picked.length} selected`}
+            {picked.length > 0 && !queueing && (
+              <>
+                <button type="button" className="link" onClick={() => setPicked([])}>Clear selection</button>
+                <button type="button" className="primary" onClick={() => setQueueing(true)}>Queue {picked.length} {picked.length === 1 ? 'session' : 'sessions'}</button>
+              </>
+            )}
+          </div>
+        )}
         <div className="muted small">
-          {shown.length} of {issues?.length ?? 0} shown{more && ' · only the most recently updated are loaded; search finds the rest'} · ↑↓ to move, Enter to start
+          {shown.length} of {issues?.length ?? 0} shown{more && ' · only the most recently updated are loaded; search finds the rest'} · ↑↓ to move, Enter to start · tick or ⌘/Ctrl-click to pick several
         </div>
       </div>
     </div>,

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Several tickets at once**: tick tickets in the Tickets browser (or ⌘/Ctrl-click) and queue them. Give each its own session, one after another or in parallel, or one session that works through them in an order you set and closes them all in one pull request.
+- **GitHub** has its own section in Settings → Connections: who you are signed in as, and how to sign in.
+
 ## 0.4.0
 
 - **Tickets**: one browser for your Linear tickets and GitHub issues. Show yours, the unassigned or everyone’s; filter by status, project or repository, team, priority and label; search, sort and group; read a ticket and start a session on it. The chosen project follows the ticket, and a ticket that already has a session opens it. **⇧⌘N** (Ctrl+Shift+N) opens it.
