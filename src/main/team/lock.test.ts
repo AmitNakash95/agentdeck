@@ -120,6 +120,62 @@ describe('a team with a lock', () => {
     expect(t.lockReason('github.com/me/private')).toMatch(/accepts only/)
   })
 
+  it('never publishes the title of a queued task, which is its prompt', async () => {
+    const { t, sent } = serverTeam(['github.com/acme/*'])
+    const queued = { ...session('github.com/acme/shop', tmp()), title: 'fix the leak for ACME', privateTitle: true }
+    await t.publish([queued])
+    expect(sent.at(-1)![0].title).toBe(`Queued task ${queued.id}`)
+    expect(JSON.stringify(sent)).not.toContain('ACME')
+  })
+
+  it('publishes the tickets a session works on, and lists who else has one', async () => {
+    const { t, sent } = serverTeam(['github.com/acme/*'])
+    const ticket = (identifier: string) => ({ identifier, title: 'x', url: 'u' })
+    await t.publish([{ ...session('github.com/acme/shop', tmp()), ticket: ticket('ENG-1'), moreTickets: [ticket('ENG-2')] }])
+    expect(sent.at(-1)![0].tickets).toEqual(['ENG-1', 'ENG-2'])
+    const claims = [{ ticket: 'ENG-3', user: 'Noa', mine: false }, { ticket: 'ENG-4', user: 'Dana', mine: true }]
+    t.backend.listClaims = async () => claims
+    Object.assign(t, { info: async () => ({ role: 'admin' }) })
+    t.backend.listPresence = async () => [{ ...(sent.at(-1)![0]), machine: 'other', user: 'Noa', tickets: ['ENG-3', 'ENG-5'] }]
+    expect(await t.ticketHolders()).toEqual([{ ticket: 'ENG-3', user: 'Noa', releaseIn: 't1' }, { ticket: 'ENG-5', user: 'Noa' }])
+    const released: unknown[] = []
+    t.backend.releaseClaims = async (what) => void released.push(what)
+    await t.releaseTicket('ENG-3')
+    await t.releaseClaims('s1')
+    expect(released).toEqual([{ ticket: 'ENG-3' }, { session: 's1' }])
+  })
+
+  it('carries on when claims cannot be read or released', async () => {
+    const { t } = serverTeam(['github.com/acme/*'])
+    const down = async () => {
+      throw new Error('offline')
+    }
+    t.backend.listPresence = async () => []
+    t.backend.listClaims = down
+    t.backend.releaseClaims = down
+    expect(await t.ticketHolders()).toEqual([])
+    await expect(t.releaseClaims('s1')).resolves.toBeUndefined()
+    t.backend.listClaims = async () => [{ ticket: 'ENG-1', user: 'Noa' }]
+    Object.assign(t, { info: down })
+    expect(await t.ticketHolders()).toEqual([{ ticket: 'ENG-1', user: 'Noa' }])
+  })
+
+  it('makes an agent token only on a server that offers them', async () => {
+    const { t } = serverTeam(['github.com/acme/*'])
+    Object.assign(t, { info: async () => ({ features: ['claims'] }) })
+    expect(await t.agentToken()).toBeNull()
+    Object.assign(t, { info: async () => ({ features: ['agent-tokens'] }) })
+    Object.assign(t.backend, { agentToken: async () => ({ token: 'agent_abc' }) })
+    Object.assign(t, { server: () => t.backend })
+    expect(await t.agentToken()).toBe('agent_abc')
+  })
+
+  it('never publishes a hidden session', async () => {
+    const { t, sent } = serverTeam(['github.com/acme/*'])
+    await t.publish([{ ...session('github.com/acme/shop', tmp()), hidden: true }])
+    expect(sent.at(-1) ?? []).toEqual([])
+  })
+
   it('drops a queued lesson the server refuses for good, and keeps one that failed for another reason', async () => {
     const { t, lessons } = serverTeam(['github.com/acme/*'])
     t.backend.addLearning = async () => {

@@ -40,6 +40,10 @@ export type SessionStatus = 'running' | 'waiting' | 'exited'
 export interface Session {
   id: string
   title: string
+  /** The title is a queued task's own text: it stays on this computer (see sharedTitle). */
+  privateTitle?: boolean
+  /** Teammates don't see this session. Team lessons still reach it. */
+  hidden?: boolean
   agent: AgentId
   repo: string
   branch: string
@@ -175,12 +179,16 @@ export interface SessionTiming {
 }
 
 /** What the agent did, from its own transcript (Claude Code and Codex). */
+export interface TokenCounts { input: number; output: number; cacheRead: number; cacheWrite: number }
+
 export interface SessionMetrics {
   agent: AgentId
   /** Messages you sent it. */
   turns: number
   toolCalls: number
-  tokens: { input: number; output: number; cacheRead: number; cacheWrite: number }
+  tokens: TokenCounts
+  /** The same tokens by the model that used them: a session can change model part way. */
+  byModel?: Record<string, TokenCounts>
   /** Tokens in its context at the last reply. */
   context: number
   contextWindow?: number
@@ -285,6 +293,14 @@ export interface ContextPreview {
 export interface SearchHit {
   id: string
   matches: { who: 'you' | 'agent' | 'terminal'; text: string }[]
+}
+
+/** A teammate who already has a ticket. */
+export interface TicketHolder {
+  ticket: string
+  user: string
+  /** The team whose claim you may release (an admin, or any Supabase member). */
+  releaseIn?: string
 }
 
 /** A Linear ticket or a GitHub issue, as the ticket browser lists it. */
@@ -465,6 +481,10 @@ export interface NewSessionInput {
   baseBranch?: string
   /** Defaults to the team this repo was last used with. */
   teamId?: string
+  /** The title is the task's own text: keep it out of the branch name and what the team sees. */
+  privateTitle?: boolean
+  /** Don't show this session to teammates. */
+  hidden?: boolean
   /** A Linear ticket (ENG-123) or GitHub issue (owner/name#12): the agent starts with it as its first message. */
   ticket?: string
   /** With a ticket: move it to In Progress in Linear. */
@@ -958,6 +978,15 @@ export interface Api {
   /** Absolute path of the project, for showing copyable deploy commands. */
   projectDir(): Promise<string>
   /** Teammates' running sessions (not this machine's), freshest first. */
+  /** Tickets teammates already have. */
+  /** The team a new session on this project shares with when you don't choose one. */
+  teamForRepo(repo: string): Promise<string>
+  ticketHolders(): Promise<TicketHolder[]>
+  /** A new token for a remote agent, or null when the team server is too old to make one. */
+  agentToken(teamId: string): Promise<string | null>
+  oldVersions(teamId: string): Promise<OldVersion[]>
+  restoreVersion(teamId: string, kind: OldVersion['kind'], id: string): Promise<void>
+  releaseTicket(teamId: string, ticket: string): Promise<void>
   teamPresence(): Promise<Presence[]>
   learnings(id: string): Promise<Learning[]>
   /** Tells the agent about its new lessons, now or when it finishes its turn. */
@@ -1014,6 +1043,19 @@ export interface TeamInfo {
   review?: boolean
   /** Who may approve and reject suggested lessons: the admins (default), or every member. */
   reviewBy?: 'admin' | 'members'
+  /** What this server can do beyond the basics; an older server says nothing. */
+  features?: string[]
+}
+
+/** A skill, tool or initial context that a newer approval replaced. */
+export interface OldVersion {
+  kind: 'skill' | 'tool' | 'context'
+  id: string
+  name: string
+  /** The start of its text. */
+  preview: string
+  author: string
+  createdAt: string
 }
 
 export interface Member {
@@ -1113,6 +1155,8 @@ export interface Presence {
   updatedAt: string
   /** Set on this side: which of your teams this teammate is in. */
   teamId?: string
+  /** The Linear tickets or GitHub issues it works on. */
+  tickets?: string[]
 }
 
 export interface TeamStatus {
@@ -1160,6 +1204,9 @@ export interface RetroState {
   notes: RetroCandidate[]
   error?: string
 }
+
+/** The name teammates and the team server see. */
+export const sharedTitle = (s: Pick<Session, 'id' | 'title' | 'privateTitle' | 'hidden'>): string => (s.hidden ? `Hidden session ${s.id}` : s.privateTitle ? `Queued task ${s.id}` : s.title)
 
 /** Every ticket a session works on, in order. */
 export const ticketsOf = (s: Pick<Session, 'ticket' | 'moreTickets'>): NonNullable<Session['ticket']>[] => (s.ticket ? [s.ticket, ...(s.moreTickets ?? [])] : [])

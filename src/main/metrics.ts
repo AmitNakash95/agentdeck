@@ -1,5 +1,5 @@
 import { closeSync, fstatSync, openSync, readFileSync } from 'node:fs'
-import { usesClaude, type Session, type SessionMetrics } from '../shared/types'
+import { usesClaude, type Session, type SessionMetrics, type TokenCounts } from '../shared/types'
 import { claudeFiles, codexFiles } from './tools/reader'
 
 /**
@@ -36,6 +36,18 @@ function cached(file: string, parse: (content: string) => Usage): Usage | null {
 
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0)
 
+const KINDS = ['input', 'output', 'cacheRead', 'cacheWrite'] as const
+
+const plus = (a: TokenCounts | undefined, b: TokenCounts): TokenCounts =>
+  Object.fromEntries(KINDS.map((k) => [k, (a?.[k] ?? 0) + b[k]])) as unknown as TokenCounts
+
+/** Adds tokens to what one model has used so far. */
+function count(u: Usage, model: string | undefined, t: TokenCounts): void {
+  if (!model || model.startsWith('<') || !KINDS.some((k) => t[k])) return
+  u.byModel ??= {}
+  u.byModel[model] = plus(u.byModel[model], t)
+}
+
 export function parseClaudeUsage(content: string): Usage {
   const u = empty()
   const seen = new Set<string>()
@@ -61,10 +73,9 @@ export function parseClaudeUsage(content: string): Usage {
     if (!j.message.usage || (id && seen.has(id))) continue
     if (id) seen.add(id)
     const x = j.message.usage
-    u.tokens.input += num(x.input_tokens)
-    u.tokens.output += num(x.output_tokens)
-    u.tokens.cacheRead += num(x.cache_read_input_tokens)
-    u.tokens.cacheWrite += num(x.cache_creation_input_tokens)
+    const used = { input: num(x.input_tokens), output: num(x.output_tokens), cacheRead: num(x.cache_read_input_tokens), cacheWrite: num(x.cache_creation_input_tokens) }
+    u.tokens = plus(u.tokens, used)
+    count(u, j.message.model, used)
     const at = Date.parse(j.timestamp ?? '') || 0
     if (!j.isSidechain && at >= lastAt) {
       lastAt = at
@@ -94,12 +105,15 @@ export function parseCodexUsage(content: string): Usage {
       const info = p.info as { total_token_usage?: Record<string, unknown>; last_token_usage?: Record<string, unknown>; model_context_window?: unknown }
       const t = info.total_token_usage ?? {}
       // Codex counts cached input inside input_tokens.
+      const before = u.tokens
       u.tokens = {
         input: num(t.input_tokens) - num(t.cached_input_tokens),
         output: num(t.output_tokens),
         cacheRead: num(t.cached_input_tokens),
         cacheWrite: num(t.cache_write_input_tokens)
       }
+      // The counts are running totals: what was added since the last one belongs to the model now in use.
+      count(u, u.model, Object.fromEntries(KINDS.map((k) => [k, Math.max(0, u.tokens[k] - before[k])])) as unknown as TokenCounts)
       u.context = num(info.last_token_usage?.input_tokens)
       if (num(info.model_context_window)) u.contextWindow = num(info.model_context_window)
     }
@@ -108,15 +122,13 @@ export function parseCodexUsage(content: string): Usage {
 }
 
 function add(a: Usage, b: Usage): Usage {
+  const byModel = { ...a.byModel }
+  for (const [model, t] of Object.entries(b.byModel ?? {})) byModel[model] = plus(byModel[model], t)
   return {
+    ...(Object.keys(byModel).length && { byModel }),
     turns: a.turns + b.turns,
     toolCalls: a.toolCalls + b.toolCalls,
-    tokens: {
-      input: a.tokens.input + b.tokens.input,
-      output: a.tokens.output + b.tokens.output,
-      cacheRead: a.tokens.cacheRead + b.tokens.cacheRead,
-      cacheWrite: a.tokens.cacheWrite + b.tokens.cacheWrite
-    },
+    tokens: plus(a.tokens, b.tokens),
     // The latest conversation's context and model.
     context: b.context || a.context,
     contextWindow: b.contextWindow ?? a.contextWindow,

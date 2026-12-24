@@ -164,3 +164,50 @@ create table if not exists team_queue_claims (
   member      text not null,
   primary key (queue_id, task_id)
 );
+
+-- Approving a new version keeps the one it replaces, as 'superseded': kept for the record, never sent to anyone.
+alter table skills drop constraint if exists skills_status_check;
+alter table skills add constraint skills_status_check check (status in ('proposed', 'approved', 'superseded'));
+alter table team_tools drop constraint if exists team_tools_status_check;
+alter table team_tools add constraint team_tools_status_check check (status in ('proposed', 'approved', 'superseded'));
+alter table initial_context drop constraint if exists initial_context_status_check;
+alter table initial_context add constraint initial_context_status_check check (status in ('proposed', 'approved', 'superseded'));
+
+-- The tickets each session works on (Linear ids or GitHub issues).
+alter table presence add column if not exists tickets text[] not null default '{}';
+
+-- One person per ticket. Renewed while their session is live; after 24 hours without that, anyone may take it.
+create table if not exists ticket_claims (
+  ticket      text primary key,
+  repo        text not null,
+  member      text not null,
+  user_name   text not null,
+  session     text not null,
+  agent       text not null,
+  claimed_at  timestamptz not null default now(),
+  renewed_at  timestamptz not null default now()
+);
+
+-- What happened, for the team's history and for other tools. No free text.
+create table if not exists work_events (
+  seq         bigserial primary key,
+  at          timestamptz not null default now(),
+  type        text not null,
+  repo        text not null,
+  user_name   text not null,
+  session     text not null,
+  agent       text not null,
+  status      text,
+  tickets     text[] not null default '{}'
+);
+create index if not exists work_events_tickets on work_events using gin (tickets);
+
+-- Tokens for remote agents: the owner's name without their rights. member_id is null for the admin's, which carry the hash of
+-- the admin token they were made with so that changing it revokes them.
+create table if not exists agent_tokens (
+  token_hash text primary key,
+  member_id  uuid references members(id) on delete cascade,
+  admin_hash text,
+  name       text not null default '',
+  created_at timestamptz not null default now()
+);

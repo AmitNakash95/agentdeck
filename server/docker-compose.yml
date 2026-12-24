@@ -23,6 +23,8 @@ services:
       DATABASE_URL: postgres://agentdeck:${POSTGRES_PASSWORD}@db:5432/agentdeck
       TEAM_TOKEN: ${TEAM_TOKEN:?set TEAM_TOKEN in .env}
       TEAM_NAME: ${TEAM_NAME:-AgentDeck team}
+      WEBHOOK_URL: ${WEBHOOK_URL:-}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}
       PORT: 8787
     ports:
       # BIND=127.0.0.1 (default): this computer only. BIND=0.0.0.0: teammates on the network too, over plain HTTP,

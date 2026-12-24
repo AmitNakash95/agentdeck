@@ -114,6 +114,25 @@ describe('the task queue', () => {
     expect(JSON.parse(readFileSync(files.queue, 'utf8')).tasks).toHaveLength(3)
   })
 
+  it('marks a queued task private, so its prompt is not shared as a title, but not a ticket', async () => {
+    const { o, create } = setup([], { maxParallel: 2 })
+    o.add([task('fix the leak'), { ...task('ENG-1 Login'), ticket: 'ENG-1' }])
+    await o.advance()
+    const inputs = create.mock.calls.map((c) => (c as unknown[])[0])
+    expect(inputs[0]).toMatchObject({ title: 'fix the leak', privateTitle: true })
+    expect(inputs[1]).not.toHaveProperty('privateTitle')
+  })
+
+  it('marks a queued session started by an earlier version private, unless it was renamed', async () => {
+    const sessions: Session[] = []
+    const { o } = setup(sessions, { maxParallel: 2 })
+    // The fake host titles what it starts 'task q1' and 'task q2' and sets no flag, as earlier versions did.
+    o.add([task('task q1'), task('renamed since')])
+    await o.advance()
+    await o.tick()
+    expect(sessions.map((s) => s.privateTitle)).toEqual([true, undefined])
+  })
+
   it('starts nothing while paused', async () => {
     const { o, create } = setup([])
     o.add([task('a')])

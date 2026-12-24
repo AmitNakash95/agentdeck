@@ -1,8 +1,8 @@
 import { chmodSync, existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs'
 import { hostname, userInfo } from 'node:os'
 import { join } from 'node:path'
-import type { Decision, Learning, Member, Presence, Session, TeamConfig, TeamInfo, TeamStatus, TeamSummary } from '../../shared/types'
-import { AGENTS } from '../../shared/types'
+import type { Decision, Learning, Member, Presence, Session, TeamConfig, TeamInfo, TeamStatus, TeamSummary, TicketHolder } from '../../shared/types'
+import { AGENTS, sharedTitle, ticketsOf } from '../../shared/types'
 import { approvedOnly, decisionKind, lessonEvent, normText, suggestionVerdict, type Verdict } from '../../shared/review'
 import { PRESENCE_TTL_MS, type TeamBackend } from './backend'
 import { CloudBackend } from './cloud'
@@ -160,6 +160,12 @@ export class Team {
     // A server behind SSH has no address remote agents could use.
     if (!this.server() || !this.config.url || !this.config.token || this.config.ssh) return null
     return { url: `${shareableUrl(this.config.url)}/mcp`, token: this.config.token }
+  }
+
+  /** A token for a remote agent: your name without your rights. Null when the server is too old to make one. */
+  async agentToken(): Promise<string | null> {
+    if (!(await this.info())?.features?.includes('agent-tokens')) return null
+    return (await this.server()!.agentToken(this.config.user)).token
   }
 
   async revoke(id: string): Promise<void> {
@@ -536,16 +542,17 @@ export class Team {
     const now = new Date().toISOString()
     await this.refreshRules()
     // Never published: sessions on a repository this team does not accept (they stay on this computer).
-    const live = sessions.filter((s) => s.status !== 'exited' && !this.lockReason(s.repoKey, s.repo))
+    const live = sessions.filter((s) => s.status !== 'exited' && !s.hidden && !this.lockReason(s.repoKey, s.repo))
     const rows: Presence[] = live.map((s) => ({
       id: s.id,
       repo: s.repoKey,
       user: this.config.user,
       machine: this.machine,
-      title: s.title,
+      title: sharedTitle(s),
       branch: s.branch,
       agent: s.agent,
       status: s.status,
+      ...(s.ticket && { tickets: ticketsOf(s).map((t) => t.identifier) }),
       updatedAt: now
     }))
     const liveIds = new Set(live.map((s) => s.id))
@@ -556,6 +563,26 @@ export class Team {
     }).catch(() => undefined)
     for (const id of gone) this.published.delete(id)
     for (const id of liveIds) this.published.add(id)
+  }
+
+  /** Who else has which ticket: the team's claims, and what teammates' live sessions work on. */
+  async ticketHolders(): Promise<TicketHolder[]> {
+    const claims = ((await this.backend.listClaims?.().catch(() => [])) ?? []).filter((c) => !c.mine && c.user !== this.config.user)
+    const live = (await this.presence('all')).flatMap((p) => (p.tickets ?? []).map((ticket) => ({ ticket, user: p.user }))).filter((l) => l.user !== this.config.user)
+    // Only a claim can be released: by an admin of a team server, or by anyone on Supabase (one shared key).
+    const release = claims.length > 0 && (this.backend.kind === 'cloud' || (await this.info().catch(() => null))?.role === 'admin')
+    const claimed = new Set(claims.map((c) => c.ticket))
+    const held = [...claims, ...live].map(({ ticket, user }) => ({ ticket, user, ...(release && claimed.has(ticket) && { releaseIn: this.id }) }))
+    return [...new Map(held.map((h) => [`${h.ticket}\n${h.user}`, h])).values()]
+  }
+
+  async releaseTicket(ticket: string): Promise<void> {
+    await this.backend.releaseClaims?.({ ticket })
+  }
+
+  /** Gives up the tickets a session held: it was archived or hidden. Best effort; a claim also lapses on its own. */
+  async releaseClaims(session: string): Promise<void> {
+    await this.backend.releaseClaims?.({ session }).catch(() => undefined)
   }
 
   /** Teammates' sessions on the given repos, excluding this machine's. */

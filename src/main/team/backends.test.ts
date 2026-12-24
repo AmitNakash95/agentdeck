@@ -362,3 +362,53 @@ describe('Teams (several teams on one computer)', () => {
     await expect(t.join('adk1_oops', 'x')).rejects.toThrow(/damaged/)
   })
 })
+
+describe('tickets on team storage', () => {
+  it('reads and releases claims on a team server', async () => {
+    const seen = fakeFetch((u) => (u.pathname === '/v1/claims' ? [{ ticket: 'ENG-1', user: 'Noa', mine: false }] : { released: 1 }))
+    const b = new SelfHostedBackend('http://team.test', 'x'.repeat(20))
+    expect(await b.listClaims()).toEqual([{ ticket: 'ENG-1', user: 'Noa', mine: false }])
+    await b.releaseClaims({ session: 's1' })
+    expect(seen.map((c) => c.url.pathname)).toEqual(['/v1/claims', '/v1/claims/release'])
+    expect(JSON.parse(String(seen[1].init.body))).toEqual({ session: 's1' })
+  })
+
+  it('shares everything else with a Supabase project whose schema predates tickets, and reports other failures', async () => {
+    const seen = fakeFetch((_u, init) => (String(init.body).includes('tickets') ? { status: 400, body: { message: "Could not find the 'tickets' column" } } : undefined))
+    const b = new CloudBackend('https://x.supabase.co', 'k'.repeat(20))
+    await b.upsertPresence([presence('a', { tickets: ['ENG-1'] })])
+    expect(JSON.parse(String(seen[1].init.body))[0]).not.toHaveProperty('tickets')
+    fakeFetch(() => ({ status: 500, raw: 'boom' }))
+    await expect(b.upsertPresence([presence('a')])).rejects.toThrow(/500/)
+  })
+
+  it('reads and releases claims on Supabase', async () => {
+    const seen = fakeFetch((_u, init) => (init.method === 'DELETE' ? undefined : [{ ticket: 'ENG-1', user_name: 'Noa' }]))
+    const b = new CloudBackend('https://x.supabase.co', 'k'.repeat(20))
+    expect(await b.listClaims()).toEqual([{ ticket: 'ENG-1', user: 'Noa' }])
+    await b.releaseClaims({ ticket: 'acme/app#1' })
+    await b.releaseClaims({ session: 's1' })
+    await b.releaseClaims({})
+    expect(seen.slice(1).map((c) => c.url.search)).toEqual(['?ticket=eq.acme%2Fapp%231', '?session=eq.s1'])
+  })
+
+  it('lists and restores replaced versions on a team server', async () => {
+    const seen = fakeFetch((u) => (u.pathname === '/v1/versions' ? [] : { ok: true }))
+    const b = new SelfHostedBackend('http://team.test', 'x'.repeat(20))
+    expect(await b.listVersions()).toEqual([])
+    await b.restoreVersion('tool', 'v1')
+    expect(JSON.parse(String(seen[1].init.body))).toEqual({ kind: 'tool', id: 'v1' })
+  })
+
+  it('asks a team server for an agent token', async () => {
+    const seen = fakeFetch(() => ({ token: 'agent_abc' }))
+    expect(await new SelfHostedBackend('http://team.test', 'x'.repeat(20)).agentToken('Amit')).toEqual({ token: 'agent_abc' })
+    expect(JSON.parse(String(seen[0].init.body))).toEqual({ name: 'Amit' })
+  })
+
+  it('has no ticket holders for Personal, and releasing there does nothing', async () => {
+    const teams = new Teams(dir())
+    expect(await teams.ticketHolders()).toEqual([])
+    await expect(teams.get(PERSONAL).releaseClaims('s')).resolves.toBeUndefined()
+  })
+})

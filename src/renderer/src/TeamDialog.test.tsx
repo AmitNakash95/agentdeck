@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { Member, TeamInfo, TeamSummary, TeamsView } from '../../shared/types'
@@ -36,6 +36,54 @@ function open(opts: { info: TeamInfo; members?: Member[]; api?: Record<string, u
 }
 const row = (name: string) => screen.getByText(name, { selector: 'span' }).closest('.member') as HTMLElement
 const buttonsIn = (el: HTMLElement) => within(el).queryAllByRole('button').map((b) => b.textContent)
+
+describe('team screen: old versions and old servers', () => {
+  const old = [{ kind: 'skill' as const, id: 'v1', name: 'release-notes', preview: 'the old text', author: 'Dana', createdAt: '2026-12-01T00:00:00.000Z' }]
+
+  it('shows the admin what was replaced and restores it', async () => {
+    const restoreVersion = vi.fn(() => Promise.resolve())
+    open({ info: { ...info('admin'), features: ['claims', 'versions'] }, api: { oldVersions: vi.fn(() => Promise.resolve(old)), restoreVersion } })
+    await userEvent.click(await screen.findByText('Previous versions'))
+    await userEvent.click(screen.getByText('release-notes'))
+    expect(screen.getByText('the old text')).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Restore' }))
+    expect(restoreVersion).toHaveBeenCalledWith('t1', 'skill', 'v1')
+    expect(screen.queryByText(/older than the app/)).toBeNull()
+  })
+
+  it('says why old versions could not be read or restored', async () => {
+    const features = ['claims', 'versions']
+    open({ info: { ...info('admin'), features }, api: { oldVersions: vi.fn(() => Promise.reject(new Error('server is down'))) } })
+    await userEvent.click(await screen.findByText('Previous versions'))
+    expect(screen.getByRole('alert').textContent).toContain('server is down')
+    cleanup()
+    open({ info: { ...info('admin'), features }, api: { oldVersions: vi.fn(() => Promise.resolve(old)), restoreVersion: vi.fn(() => Promise.reject(new Error('no such old version'))) } })
+    await userEvent.click(await screen.findByText('Previous versions'))
+    await userEvent.click(screen.getByRole('button', { name: 'Restore' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('no such old version')
+  })
+
+  it("gives a remote agent its own token, and says when an older server cannot", async () => {
+    const mcpEndpoint = vi.fn(() => Promise.resolve({ url: 'http://team.test/mcp', token: 'mine-123' }))
+    open({ info: info('admin'), api: { mcpEndpoint, agentToken: vi.fn(() => Promise.resolve('agent_abc')) } })
+    await userEvent.click(await screen.findByRole('button', { name: 'Show connection commands' }))
+    expect(await screen.findAllByText(/agent_abc/)).toHaveLength(2)
+    expect(screen.queryByText(/mine-123/)).toBeNull()
+    cleanup()
+    open({ info: info('admin'), api: { mcpEndpoint, agentToken: vi.fn(() => Promise.resolve(null)) } })
+    await userEvent.click(await screen.findByRole('button', { name: 'Show connection commands' }))
+    expect(await screen.findByText(/older than the app, so the command contains your own token/)).toBeTruthy()
+    cleanup()
+    open({ info: info('admin'), api: { mcpEndpoint, agentToken: vi.fn(() => Promise.reject(new Error('server is down'))) } })
+    await userEvent.click(await screen.findByRole('button', { name: 'Show connection commands' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('server is down')
+  })
+
+  it('says when the server needs updating', async () => {
+    open({ info: info('member') })
+    expect(await screen.findByText(/older than the app/)).toBeTruthy()
+  })
+})
 
 describe('team screen: who sees what', () => {
   it('the creator sees Make admin and Remove on every member, and Remove admin on admins', async () => {

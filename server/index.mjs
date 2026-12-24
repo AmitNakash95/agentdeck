@@ -7,6 +7,7 @@ import pg from 'pg'
 import { mcp } from './mcp.mjs'
 import { normalizeRule, refusal, RepoRules, ruleSql } from './repos.mjs'
 import { queueRoutes } from './queues.mjs'
+import { TICKET, work } from './work.mjs'
 import { ContextError, TEAM_SCOPE, contextInput, contextRow } from './context.mjs'
 import { decisionRow, norm, record, verdict } from './review.mjs'
 
@@ -87,14 +88,36 @@ export const ownerOf = (who) => who.id ?? 'admin'
 
 /** Admin tokens come from TEAM_TOKEN; members get their own tokens from an admin (stored hashed). */
 async function identify(req) {
-  if (limited(req)) throw new HttpError(429, 'too many failed sign-ins; try again in a minute')
   const raw = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '').trim()
+  // A valid token always works: the limit below is only for wrong ones, so one bad client cannot lock out the others.
+  const who = raw ? await lookup(raw) : null
+  if (who) return who
+  if (limited(req)) throw new HttpError(429, 'too many failed sign-ins; try again in a minute')
+  failed(req)
+  return null
+}
+
+async function lookup(raw) {
   const given = Buffer.from(raw)
   if (tokens.some((t) => t.length === given.length && timingSafeEqual(t, given))) return { role: 'admin', name: 'admin', owner: true }
-  if (!raw) return failed(req), null
+  if (raw.startsWith(AGENT_PREFIX)) return agent(raw)
   const { rows } = await pool.query('select id, name, role from members where token_hash = $1 and revoked_at is null', [sha256(raw)])
-  if (!rows[0]) failed(req)
   return rows[0] ? { role: rows[0].role, name: rows[0].name, id: rows[0].id } : null
+}
+
+/**
+ * An agent's token (see POST /v1/agent-token): its owner's name, never their rights, and only the routes in AGENT_ROUTES.
+ * It stops working when the member is removed, or the admin token it was made with is changed.
+ */
+async function agent(raw) {
+  const { rows } = await pool.query(
+    'select a.member_id, a.admin_hash, a.name as admin_name, m.name from agent_tokens a left join members m on m.id = a.member_id and m.revoked_at is null where a.token_hash = $1',
+    [sha256(raw)]
+  )
+  const a = rows[0]
+  if (!a) return null
+  if (a.member_id) return a.name ? { role: 'member', name: a.name, id: a.member_id, agent: true } : null
+  return tokens.some((t) => sha256(t) === a.admin_hash) ? { role: 'member', name: a.admin_name, agent: true } : null
 }
 
 async function body(req) {
@@ -154,7 +177,8 @@ const presenceRow = (r) => ({
   branch: r.branch,
   agent: r.agent,
   status: r.status,
-  updatedAt: r.updated_at.toISOString()
+  updatedAt: r.updated_at.toISOString(),
+  ...(r.tickets?.length ? { tickets: r.tickets } : {})
 })
 
 const SKILL_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/
@@ -238,7 +262,7 @@ async function approveTool(id, by) {
     await c.query('begin')
     const { rows } = await c.query("update team_tools set status = 'approved', decided_by = $2, decided_at = now() where id = $1 returning repo_key, name", [id, by])
     if (!rows[0]) throw new HttpError(404, 'no such tool')
-    await c.query("delete from team_tools where repo_key = $1 and name = $2 and status = 'approved' and id <> $3", [rows[0].repo_key, rows[0].name, id])
+    await c.query("update team_tools set status = 'superseded' where repo_key = $1 and name = $2 and status = 'approved' and id <> $3", [rows[0].repo_key, rows[0].name, id])
     await c.query('commit')
   } catch (e) {
     await c.query('rollback')
@@ -255,7 +279,7 @@ async function approveContext(id, by) {
     await c.query('begin')
     const { rows } = await c.query("update initial_context set status = 'approved', decided_by = $2, decided_at = now() where id = $1 returning scope", [id, by])
     if (!rows[0]) throw new HttpError(404, 'no such set')
-    await c.query("delete from initial_context where scope = $1 and status = 'approved' and id <> $2", [rows[0].scope, id])
+    await c.query("update initial_context set status = 'superseded' where scope = $1 and status = 'approved' and id <> $2", [rows[0].scope, id])
     await c.query('commit')
   } catch (e) {
     await c.query('rollback')
@@ -272,7 +296,7 @@ async function approveSkill(id, by) {
     await c.query('begin')
     const { rows } = await c.query("update skills set status = 'approved', decided_by = $2, decided_at = now() where id = $1 returning name", [id, by])
     if (!rows[0]) throw new HttpError(404, 'no such skill')
-    await c.query("delete from skills where name = $1 and status = 'approved' and id <> $2", [rows[0].name, id])
+    await c.query("update skills set status = 'superseded' where name = $1 and status = 'approved' and id <> $2", [rows[0].name, id])
     await c.query('commit')
   } catch (e) {
     await c.query('rollback')
@@ -287,7 +311,29 @@ async function listSavers() {
   return rows.map((r) => r.id)
 }
 
+const tickets = (v) => {
+  if (v === undefined) return []
+  if (!Array.isArray(v) || v.length > 20 || v.some((t) => typeof t !== 'string' || !TICKET.test(t))) throw new HttpError(400, 'invalid tickets')
+  return v
+}
+const log = work({ pool, webhookUrl: process.env.WEBHOOK_URL, webhookSecret: process.env.WEBHOOK_SECRET })
+
+const AGENT_PREFIX = 'agent_'
+// Besides /mcp: what the hook reporter calls. Everything else, saving an approved lesson above all, needs a person's token.
+const AGENT_ROUTES = new Set(['PUT /v1/presence', 'DELETE /v1/presence', 'GET /v1/claims'])
+
 const routes = {
+  // A token to give a remote agent, instead of your own.
+  'POST /v1/agent-token': async (req, _url, who) => {
+    const { name } = await body(req)
+    const token = `${AGENT_PREFIX}${randomBytes(24).toString('base64url')}`
+    const adminHash = who.id ? null : sha256((req.headers.authorization ?? '').replace(/^Bearer\s+/i, '').trim())
+    await pool.query('insert into agent_tokens (token_hash, member_id, admin_hash, name) values ($1, $2, $3, $4)', [sha256(token), who.id ?? null, adminHash, who.id ? '' : str(name || 'admin', 'name')])
+    // The newest twenty per person stay.
+    await pool.query('delete from agent_tokens where member_id is not distinct from $1 and token_hash not in (select token_hash from agent_tokens where member_id is not distinct from $1 order by created_at desc limit 20)', [who.id ?? null])
+    return { token }
+  },
+
   ...queueRoutes({ pool, body, HttpError, acceptRepo, newId: randomUUID }),
   // The repositories this team accepts. Everyone may read them (AgentDeck refuses a session before it is shared);
   // only the admin changes them.
@@ -329,8 +375,8 @@ const routes = {
   'GET /v1/context': async (_req, _url, who) => {
     const { rows } =
       who.role === 'admin'
-        ? await pool.query('select * from initial_context order by scope, created_at limit 2000')
-        : await pool.query("select * from initial_context where status = 'approved' or author_id = $1 order by scope, created_at limit 2000", [ownerOf(who)])
+        ? await pool.query("select * from initial_context where status <> 'superseded' order by scope, created_at limit 2000")
+        : await pool.query("select * from initial_context where status = 'approved' or (author_id = $1 and status = 'proposed') order by scope, created_at limit 2000", [ownerOf(who)])
     return (await acceptedOnly(rows, (r) => (r.scope === TEAM_SCOPE ? 'any' : r.scope), (r) => r.scope !== TEAM_SCOPE)).map((r) => contextRow(r, ownerOf(who)))
   },
 
@@ -375,8 +421,8 @@ const routes = {
   'GET /v1/skills': async (_req, _url, who) => {
     const { rows } =
       who.role === 'admin'
-        ? await pool.query('select * from skills order by name, created_at limit 1000')
-        : await pool.query("select * from skills where status = 'approved' or author_id = $1 order by name, created_at limit 1000", [ownerOf(who)])
+        ? await pool.query("select * from skills where status <> 'superseded' order by name, created_at limit 1000")
+        : await pool.query("select * from skills where status = 'approved' or (author_id = $1 and status = 'proposed') order by name, created_at limit 1000", [ownerOf(who)])
     return rows.map((r) => ({ ...skillRow(r), mine: r.author_id === ownerOf(who) }))
   },
 
@@ -414,8 +460,8 @@ const routes = {
   'GET /v1/tools': async (_req, _url, who) => {
     const { rows } =
       who.role === 'admin'
-        ? await pool.query('select * from team_tools order by repo_key, name, created_at limit 2000')
-        : await pool.query("select * from team_tools where status = 'approved' or author_id = $1 order by repo_key, name, created_at limit 2000", [ownerOf(who)])
+        ? await pool.query("select * from team_tools where status <> 'superseded' order by repo_key, name, created_at limit 2000")
+        : await pool.query("select * from team_tools where status = 'approved' or (author_id = $1 and status = 'proposed') order by repo_key, name, created_at limit 2000", [ownerOf(who)])
     return rows.map((r) => toolRow(r, who))
   },
 
@@ -449,7 +495,32 @@ const routes = {
     return { ok: true }
   },
 
-  'GET /v1/whoami': async (_req, _url, who) => ({ ok: true, role: who.role, owner: !!who.owner, name: who.name, team: process.env.TEAM_NAME ?? 'AgentDeck team', review: true, reviewBy: await reviewBy() }),
+  'GET /v1/whoami': async (_req, _url, who) => ({ ok: true, role: who.role, owner: !!who.owner, name: who.name, team: process.env.TEAM_NAME ?? 'AgentDeck team', review: true, reviewBy: await reviewBy(), features: ['claims', 'versions', 'agent-tokens'] }),
+
+  // What newer approvals replaced: skills, team tools and initial context. The admin can read and restore them.
+  'GET /v1/versions': async (_req, _url, who) => {
+    admin(who, 'see old versions')
+    const { rows } = await pool.query(
+      `select 'skill' as kind, id, name, left(coalesce((select f->>'content' from jsonb_array_elements(files) f where f->>'path' = 'SKILL.md' limit 1), ''), 4000) as preview, author, created_at from skills where status = 'superseded'
+       union all select 'tool', id, repo_name || ': ' || name, left(content, 4000), author, created_at from team_tools where status = 'superseded'
+       union all select 'context', id, case when scope = $1 then 'Team initial context' else 'Initial context for ' || scope end, left(prompt, 4000), author, created_at from initial_context where status = 'superseded'
+       order by created_at desc limit 200`,
+      [TEAM_SCOPE]
+    )
+    return rows.map((r) => ({ kind: r.kind, id: r.id, name: r.name, preview: r.preview, author: r.author, createdAt: r.created_at.toISOString() }))
+  },
+
+  // Restoring approves it again, which keeps the one it replaces.
+  'POST /v1/versions/restore': async (req, _url, who) => {
+    admin(who, 'restore old versions')
+    const { kind, id } = await body(req)
+    const [table, approve] = { skill: ['skills', approveSkill], tool: ['team_tools', approveTool], context: ['initial_context', approveContext] }[kind] ?? []
+    if (!table) throw new HttpError(400, 'invalid kind')
+    const vid = uid(id)
+    if (!(await pool.query(`select 1 from ${table} where id = $1 and status = 'superseded'`, [vid])).rowCount) throw new HttpError(404, 'no such old version')
+    await approve(vid, who.name)
+    return { ok: true }
+  },
 
   // Who approves suggested lessons: the admins (default) or every member. Opening it up is the creator's call alone,
   // like making someone an admin.
@@ -652,27 +723,30 @@ const routes = {
     if (!Array.isArray(rows) || rows.length > 500) throw new HttpError(400, 'expected an array of sessions')
     for (const p of rows) await acceptRepo(str(p?.repo, 'repo'))
     for (const p of rows) {
-      await pool.query(
+      const s = {
+        session: str(p.id, 'id', 64),
+        repo: str(p.repo, 'repo'),
+        user: who.role === 'admin' ? str(p.user, 'user', 200) : who.name,
+        agent: oneOf(p.agent, AGENTS, 'agent'),
+        status: oneOf(p.status, STATUSES, 'status'),
+        tickets: tickets(p.tickets),
+        member: ownerOf(who)
+      }
+      // A hook reporter says how long to keep the session listed, as it only speaks when something happens.
+      const ttl = p.ttlMinutes === undefined ? 1 : p.ttlMinutes
+      if (!Number.isInteger(ttl) || ttl < 1 || ttl > 240) throw new HttpError(400, 'invalid ttlMinutes')
+      const before = (await pool.query('select status, tickets from presence where id = $1', [s.session])).rows[0]
+      const { rowCount } = await pool.query(
         // A row belongs to whoever created it; others (except the admin) cannot change it. Members appear under
         // their own name.
-        `insert into presence (id, repo, user_name, machine, title, branch, agent, status, updated_at, owner)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, now(), $9)
+        `insert into presence (id, repo, user_name, machine, title, branch, agent, status, updated_at, owner, tickets)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, now() + make_interval(mins => $12 - 1), $9, $11)
          on conflict (id) do update set repo = $2, user_name = $3, machine = $4, title = $5, branch = $6,
-           agent = $7, status = $8, updated_at = now()
+           agent = $7, status = $8, updated_at = now() + make_interval(mins => $12 - 1), tickets = $11
          where presence.owner = $9 or presence.owner is null or $10`,
-        [
-          str(p.id, 'id', 64),
-          str(p.repo, 'repo'),
-          who.role === 'admin' ? str(p.user, 'user', 200) : who.name,
-          str(p.machine, 'machine', 200),
-          str(p.title, 'title'),
-          str(p.branch, 'branch'),
-          oneOf(p.agent, AGENTS, 'agent'),
-          oneOf(p.status, STATUSES, 'status'),
-          ownerOf(who),
-          who.role === 'admin'
-        ]
+        [s.session, s.repo, s.user, str(p.machine, 'machine', 200), str(p.title, 'title'), str(p.branch, 'branch'), s.agent, s.status, s.member, who.role === 'admin', s.tickets, ttl]
       )
+      if (rowCount) await log.seen(s, before)
     }
     return { ok: true }
   },
@@ -680,8 +754,32 @@ const routes = {
   'DELETE /v1/presence': async (req, _url, who) => {
     const ids = await body(req)
     if (!Array.isArray(ids) || ids.length > 500 || ids.some((i) => typeof i !== 'string')) throw new HttpError(400, 'expected an array of ids')
-    await pool.query('delete from presence where id = any($1) and (owner = $2 or owner is null or $3)', [ids, ownerOf(who), who.role === 'admin'])
+    const { rows } = await pool.query('delete from presence where id = any($1) and (owner = $2 or owner is null or $3) returning *', [ids, ownerOf(who), who.role === 'admin'])
+    await log.ended(rows)
     return { ok: true }
+  },
+
+  'GET /v1/claims': async (_req, _url, who) => acceptedOnly(await log.claims(ownerOf(who)), (c) => c.repo),
+
+  // By ticket, or everything one session holds: your own claims, or anyone's for the admin.
+  'POST /v1/claims/release': async (req, _url, who) => {
+    const { ticket, session } = await body(req)
+    if (ticket === undefined && session === undefined) throw new HttpError(400, 'expected a ticket or a session')
+    const released = await log.release(
+      { ticket: ticket === undefined ? undefined : str(ticket, 'ticket', 220), session: session === undefined ? undefined : str(session, 'session', 64) },
+      ownerOf(who),
+      who.role === 'admin'
+    )
+    return { released }
+  },
+
+  // The team's history, for other tools: pass the last `seq` you saw as `after`.
+  'GET /v1/events': async (_req, url) => {
+    const after = Number(url.searchParams.get('after') ?? 0)
+    const limit = Number(url.searchParams.get('limit') ?? 500)
+    if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 1000) throw new HttpError(400, 'invalid after or limit')
+    const events = await log.events({ after, limit, ticket: url.searchParams.get('ticket') ?? undefined })
+    return { version: 1, events: await acceptedOnly(events, (e) => e.repo), next: events.at(-1)?.seq ?? after }
   },
 
   'GET /v1/presence': async (_req, url) => {
@@ -705,6 +803,7 @@ setInterval(() => void pool.query(`delete from presence where updated_at < now()
 
 const handleMcp = mcp({
   pool,
+  log,
   acceptRepo: (key) => repoRules.accepts(key),
   repoRefusal: refusal,
   teamName: process.env.TEAM_NAME ?? 'AgentDeck team',
@@ -744,6 +843,7 @@ createServer(async (req, res) => {
     if (!route) return send(404, { error: 'not found' })
     const who = await identify(req)
     if (!who) return send(401, { error: 'invalid token' })
+    if (who.agent && !AGENT_ROUTES.has(`${req.method} ${url.pathname}`)) return send(403, { error: 'an agent token cannot do this' })
     send(200, await route(req, url, who))
   } catch (e) {
     if (e instanceof HttpError) return send(e.status, { error: e.message })

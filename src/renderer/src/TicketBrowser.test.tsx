@@ -32,6 +32,19 @@ const open = (over: Record<string, unknown> = {}, sessions: Session[] = [], sour
 describe('ticket browser', () => {
   beforeEach(() => localStorage.clear())
 
+  it('says who already has a ticket', async () => {
+    open({ ticketHolders: vi.fn(() => Promise.resolve([{ ticket: 'ENG-1', user: 'Noa' }])) })
+    expect(await screen.findByText('Noa is on it')).toBeTruthy()
+    expect(screen.getByRole('status').textContent).toContain('Noa is already on this ticket')
+  })
+
+  it('lets whoever may release a claim do so', async () => {
+    const releaseTicket = vi.fn(() => Promise.resolve())
+    open({ releaseTicket, ticketHolders: vi.fn(() => Promise.resolve([{ ticket: 'ENG-1', user: 'Noa', releaseIn: 't1' }])) })
+    await userEvent.click(await screen.findByRole('button', { name: 'Release claim' }))
+    expect(releaseTicket).toHaveBeenCalledWith('t1', 'ENG-1')
+  })
+
   it('says when Linear is not connected and takes you to connect it', async () => {
     const { onConnect } = open({}, [], ['github'])
     await userEvent.click(screen.getByRole('button', { name: 'Connect Linear' }))

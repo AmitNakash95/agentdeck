@@ -1,5 +1,6 @@
 import { Menu, Tray, app, nativeImage, type MenuItemConstructorOptions } from 'electron'
 import { join } from 'node:path'
+import { menuIcon } from './menu-icons'
 import { AGENTS, needsYou, type AppCommand, type Session } from '../shared/types'
 
 /** Where the tray images live: build/ in development, the app's resources when installed. */
@@ -58,18 +59,18 @@ export class AppTray {
     this.tray.setToolTip(`AgentDeck · ${summary}`)
     if (process.platform === 'darwin') this.tray.setTitle(waiting.length ? ` ${waiting.length}` : '', { fontType: 'monospacedDigit' })
 
-    const items: MenuItemConstructorOptions[] = [{ label: summary, enabled: false }]
+    const items: MenuItemConstructorOptions[] = [{ label: summary, icon: menuIcon('bell'), enabled: false }]
     for (const s of waiting.slice(0, 12)) {
-      items.push({ label: `${s.title}  ·  ${AGENTS[s.agent]?.label ?? s.agent}`, click: () => this.command({ type: 'open-session', id: s.id }) })
+      items.push({ label: `${s.title}  ·  ${AGENTS[s.agent]?.label ?? s.agent}`, icon: menuIcon('clock'), click: () => this.command({ type: 'open-session', id: s.id }) })
     }
     items.push(
       { type: 'separator' },
-      { label: 'New session…', click: () => this.command({ type: 'new-session' }) },
-      { label: 'Overview', click: () => this.command({ type: 'overview' }) },
-      { label: 'Show AgentDeck', click: () => this.show() },
+      { label: 'New session…', icon: menuIcon('plus'), click: () => this.command({ type: 'new-session' }) },
+      { label: 'Overview', icon: menuIcon('overview'), click: () => this.command({ type: 'overview' }) },
+      { label: 'Show AgentDeck', icon: menuIcon('popout'), click: () => this.show() },
       { type: 'separator' },
-      { label: 'Settings…', click: () => this.command({ type: 'settings' }) },
-      { label: 'Quit AgentDeck', role: 'quit' }
+      { label: 'Settings…', icon: menuIcon('gear'), click: () => this.command({ type: 'settings' }) },
+      { label: 'Quit AgentDeck', icon: menuIcon('leave'), role: 'quit' }
     )
     this.tray.setContextMenu(Menu.buildFromTemplate(items))
   }

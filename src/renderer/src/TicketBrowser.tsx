@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ticketsOf, type Ticket, type TicketScope, type Session } from '../../shared/types'
+import { ticketsOf, type Ticket, type TicketHolder, type TicketScope, type Session } from '../../shared/types'
 import { Icon } from './Icon'
 import { QueueTickets } from './QueueTickets'
 import { arrange, NO_FILTERS, NO_PROJECT, PRIORITY, STATUSES, type TicketFilters, type TicketGroup, type TicketSort, type TicketSource } from './tickets'
 
 const short = (e: unknown) => (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
-const SCOPES: [TicketScope, string][] = [['mine', 'Assigned to me'], ['unassigned', 'Unassigned'], ['all', 'Everyone']]
+const SCOPES = [['mine', 'Assigned to me', 'person'], ['unassigned', 'Unassigned', 'unassigned'], ['all', 'Everyone', 'users']] as const
 const SORTS: [TicketSort, string][] = [['updated', 'Recently updated'], ['priority', 'Priority'], ['status', 'Status'], ['created', 'Newest'], ['identifier', 'Ticket number']]
 const GROUPS: [TicketGroup, string][] = [['', 'No grouping'], ['status', 'By status'], ['project', 'By project']]
 const VIEW = 'agentdeck.tickets'
@@ -52,6 +52,13 @@ export function TicketBrowser({ sources, sessions, onStart, onOpenSession, onClo
   const [selected, setSelected] = useState('')
   const [error, setError] = useState('')
   const [reload, setReload] = useState(0)
+  // Teammates who already have a ticket: shown, not enforced.
+  const [held, setHeld] = useState<TicketHolder[]>([])
+  useEffect(() => {
+    let stale = false
+    void window.api.ticketHolders?.().then((h) => !stale && setHeld(h ?? []), () => {})
+    return () => void (stale = true)
+  }, [reload])
   const [picked, setPicked] = useState<Ticket[]>([])
   const [queueing, setQueueing] = useState(false)
   const [queued, setQueued] = useState<string[]>([])
@@ -98,6 +105,9 @@ export function TicketBrowser({ sources, sessions, onStart, onOpenSession, onClo
   const all = [...shown, ...elsewhere]
   const current = all.find((i) => i.id === selected) ?? all[0]
   const sessionFor = (i: Ticket) => sessions.find((s) => ticketsOf(s).some((t) => t.identifier === i.identifier))
+  const holderOf = (i: Ticket) => held.filter((h) => h.ticket === i.identifier).map((h) => h.user).join(', ')
+  const claimOf = (i: Ticket) => held.find((h) => h.ticket === i.identifier && h.releaseIn)
+  const release = (i: Ticket) => void window.api.releaseTicket(claimOf(i)!.releaseIn!, i.identifier).then(() => setReload((n) => n + 1), () => {})
 
   // A ticket that already has a session, or waits in the queue, is not queued twice.
   const taken = (i: Ticket) => !!sessionFor(i) || queued.includes(i.identifier)
@@ -147,6 +157,7 @@ export function TicketBrowser({ sources, sessions, onStart, onOpenSession, onClo
       <span className="mono">{shortId(i)}</span>
       <span className="ticket-title">{i.title}</span>
       {sessionFor(i) && <span className="badge">Session</span>}
+      {holderOf(i) && <span className="badge held">{holderOf(i)} is on it</span>}
       {!sessionFor(i) && queued.includes(i.identifier) && <span className="badge">Queued</span>}
       {i.priority > 0 && <span className={`ticket-priority p${i.priority}`}>{PRIORITY[i.priority]}</span>}
       {scope !== 'mine' && i.assignee && <span className="queue-meta">{i.mine ? 'You' : i.assignee}</span>}
@@ -163,13 +174,13 @@ export function TicketBrowser({ sources, sessions, onStart, onOpenSession, onClo
           {sources.length > 1 && (
             <div className="tabs" role="group" aria-label="From">
               {sources.map((id) => (
-                <button key={id} type="button" className={source === id ? 'on' : ''} aria-pressed={source === id} onClick={() => change(id)}>{SOURCE_NAME[id]}</button>
+                <button key={id} type="button" className={source === id ? 'on' : ''} aria-pressed={source === id} onClick={() => change(id)}><Icon name={id === 'linear' ? 'ticket' : 'issue'} size={14} />{SOURCE_NAME[id]}</button>
               ))}
             </div>
           )}
           <div className="tabs" role="group" aria-label="Whose tickets">
-            {SCOPES.map(([id, label]) => (
-              <button key={id} type="button" className={scope === id ? 'on' : ''} aria-pressed={scope === id} onClick={() => setView((v) => ({ ...v, scope: id }))}>{label}</button>
+            {SCOPES.map(([id, label, icon]) => (
+              <button key={id} type="button" className={scope === id ? 'on' : ''} aria-pressed={scope === id} onClick={() => setView((v) => ({ ...v, scope: id }))}><Icon name={icon} size={14} />{label}</button>
             ))}
           </div>
           <button type="button" className="icon-button" aria-label="Refresh" title={`Load again from ${SOURCE_NAME[source]}`} disabled={!issues} onClick={() => setReload((n) => n + 1)}><Icon name="refresh" size={14} /></button>
@@ -237,6 +248,15 @@ export function TicketBrowser({ sources, sessions, onStart, onOpenSession, onClo
               <>
                 <div className="muted small"><span className="mono">{current.identifier}</span> · {current.state}{current.updatedAt && ` · updated ${ago(current.updatedAt)}`}</div>
                 <h3>{current.title}</h3>
+                {holderOf(current) && (
+                  <div className="warn" role="status">
+                    {holderOf(current)} is already on this ticket. Check with them before you start.
+                    {claimOf(current) && ' '}
+                    {claimOf(current) && (
+                      <button type="button" className="link" title="Frees the ticket. A session of theirs that is still running claims it again." onClick={() => release(current)}>Release claim</button>
+                    )}
+                  </div>
+                )}
                 <div className="muted small">{[current.team, current.project, current.priority ? `${PRIORITY[current.priority]} priority` : '', current.mine ? 'Assigned to you' : current.assignee || 'Unassigned'].filter(Boolean).join(' · ')}</div>
                 <pre>{current.description.trim() || 'No description.'}</pre>
                 <div className="row end">

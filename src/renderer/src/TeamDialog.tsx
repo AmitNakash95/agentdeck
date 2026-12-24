@@ -2,7 +2,7 @@ import { Icon, type IconName } from './Icon'
 import { useEffect, useState } from 'react'
 import { teamSetupPrompt } from './prompts'
 import { ConfirmDialog } from './Confirm'
-import type { Member, Prerequisites, TeamConfig, TeamInfo, TeamSummary, TeamsView } from '../../shared/types'
+import type { Member, Prerequisites, TeamConfig, TeamInfo, OldVersion, TeamSummary, TeamsView } from '../../shared/types'
 
 type Where = 'local' | 'remote' | 'gcp' | 'aws' | 'railway' | 'cloud'
 type Screen = { name: 'home' } | { name: 'add' } | { name: 'team'; id: string } | { name: 'join' } | { name: 'create'; where?: Where } | { name: 'manual' }
@@ -339,7 +339,7 @@ function CreateCloud({ where, pre, dir, user, onDone }: { where: 'gcp' | 'aws' |
       <p className="muted">
         Three steps. {where === 'railway' ? 'The deploy takes a few minutes.' : 'The deploy takes about 10 minutes and asks before it creates anything.'}
       </p>
-      <h3>1. Tools</h3>
+      <h3><Icon name="tools" size={15} />1. Tools</h3>
       {where !== 'railway' && <Check ok={pre?.terraform} label="Terraform" fix="brew install terraform" />}
       {where === 'railway' ? (
         <Check ok={pre?.railway} label="Railway CLI" fix="brew install railway, then railway login" />
@@ -556,6 +556,12 @@ function Connected({ team, onLeave }: { team: TeamSummary; onLeave: () => void }
 
       {info && !isSupabase && team.backend !== 'local' && <ReviewPolicy teamId={team.id} owner={!!info.owner} current={info.reviewBy ?? 'admin'} />}
 
+      {info && !isSupabase && team.backend !== 'local' && !info.features?.includes('claims') && (
+        <p className="warn" role="status">This team's server is older than the app: ticket claims, work history and old versions need it updated. Re-run its setup or deploy script.</p>
+      )}
+
+      {info?.role === 'admin' && info.features?.includes('versions') && <OldVersions teamId={team.id} />}
+
       <ConnectAgent teamId={team.id} />
 
       <div className="row danger-zone">
@@ -624,6 +630,30 @@ function Connected({ team, onLeave }: { team: TeamSummary; onLeave: () => void }
  * The repositories a team accepts. Once the admin lists one, the team server refuses sessions, lessons and tools from
  * any other, so a private repository cannot reach this team by a wrong click.
  */
+/** What newer approvals replaced, to read or bring back. */
+function OldVersions({ teamId }: { teamId: string }) {
+  const [versions, setVersions] = useState<OldVersion[]>([])
+  const [error, setError] = useState('')
+  const load = () => void window.api.oldVersions(teamId).then(setVersions, (e) => setError(cleanError(e)))
+  useEffect(load, [teamId])
+  if (!versions.length && !error) return null
+  return (
+    <details className="more-options">
+      <summary>Previous versions <span className="optional">skills, tools and initial context that were replaced</span></summary>
+      <div className="more-body">
+        {error && <div className="warn" role="alert">{error}</div>}
+        {versions.map((v) => (
+          <details key={v.id}>
+            <summary>{v.name} <span className="queue-meta">{v.author} · {new Date(v.createdAt).toLocaleDateString()}</span></summary>
+            <pre className="old-version">{v.preview}</pre>
+            <button type="button" onClick={() => (setError(''), void window.api.restoreVersion(teamId, v.kind, v.id).then(load, (e) => setError(cleanError(e))))}>Restore</button>
+          </details>
+        ))}
+      </div>
+    </details>
+  )
+}
+
 function RepoLock({ teamId, admin }: { teamId: string; admin: boolean }) {
   const [rules, setRules] = useState<string[] | null>(null)
   const [pattern, setPattern] = useState('')
@@ -704,7 +734,7 @@ function ReviewPolicy({ teamId, owner, current }: { teamId: string; owner: boole
   return (
     <>
       <h3>
-        <Icon name="check" size={15} />
+        <Icon name="bulb" size={15} />
         Approving lessons
       </h3>
       <p className="muted">
@@ -725,12 +755,15 @@ function ReviewPolicy({ teamId, owner, current }: { teamId: string; owner: boole
 
 function ConnectAgent({ teamId }: { teamId: string }) {
   const [ep, setEp] = useState<{ url: string; token: string } | null>(null)
-  const [show, setShow] = useState(false)
+  const [shown, setShown] = useState<{ token: string; own: boolean } | null>(null)
+  const [error, setError] = useState('')
   useEffect(() => void window.api.mcpEndpoint(teamId).then(setEp), [teamId])
   if (!ep) return null
-  const auth = `Authorization: Bearer ${ep.token}`
+  // An older server makes no agent tokens: the command then carries your own, and says so.
+  const show = () => (setError(''), void window.api.agentToken(teamId).then((t) => setShown({ token: t ?? ep.token, own: !t }), (e) => setError(cleanError(e))))
+  const auth = `Authorization: Bearer ${shown?.token}`
   const claude = `claude mcp add --transport http agentdeck ${ep.url} --header "${auth}"`
-  const json = JSON.stringify({ mcpServers: { agentdeck: { type: 'http', url: ep.url, headers: { Authorization: `Bearer ${ep.token}` } } } })
+  const json = JSON.stringify({ mcpServers: { agentdeck: { type: 'http', url: ep.url, headers: { Authorization: `Bearer ${shown?.token}` } } } })
   return (
     <>
       <h3>
@@ -739,18 +772,21 @@ function ConnectAgent({ teamId }: { teamId: string }) {
       </h3>
       <p className="muted">
         Agents outside AgentDeck (a cloud session, a CI job, another machine) can read and save team lessons and show what they
-        are working on. The command contains your token: for a shared or CI agent, invite it as its own member instead.
+        are working on. The command carries a token of its own: the agent shows under your name, can only suggest lessons, and
+        has none of your rights.
       </p>
-      {show ? (
+      {shown ? (
         <>
+          {shown.own && <p className="error">This team server is older than the app, so the command contains your own token. Update the server first.</p>}
           <label>Claude Code</label>
           <Copy text={claude} />
           <label>Other MCP clients (JSON config)</label>
           <Copy text={json} />
         </>
       ) : (
-        <button type="button" className="fit" onClick={() => setShow(true)}>Show connection commands</button>
+        <button type="button" className="fit" onClick={show}>Show connection commands</button>
       )}
+      {error && <div className="error" role="alert">{error}</div>}
     </>
   )
 }

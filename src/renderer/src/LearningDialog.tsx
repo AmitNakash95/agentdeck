@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Icon } from './Icon'
 import type { Session } from '../../shared/types'
 
 /** Save learning: one note for every future session on this repository (Electron has no window.prompt). */
@@ -31,7 +32,7 @@ export function LearningDialog({ session, onClose }: { session: Session; onClose
           if (text.trim()) save()
         }}
       >
-        <h2 id="learn-title">Save a learning</h2>
+        <h2 id="learn-title"><Icon name="bulb" size={16} />Save a learning</h2>
         <label htmlFor="learn-text">What should future sessions on this repository know?</label>
         <textarea
           id="learn-text"

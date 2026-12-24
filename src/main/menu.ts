@@ -1,5 +1,6 @@
 import { Menu, app, shell, type MenuItemConstructorOptions } from 'electron'
 import type { AppCommand, Settings } from '../shared/types'
+import { menuIcon } from './menu-icons'
 
 const SIZES: Settings['textSize'][] = ['small', 'default', 'large', 'larger']
 
@@ -11,7 +12,7 @@ const SIZES: Settings['textSize'][] = ['small', 'default', 'large', 'larger']
 export function installMenu(command: (c: AppCommand) => void, textSize: (next: (cur: Settings['textSize']) => Settings['textSize']) => void): void {
   const mac = process.platform === 'darwin'
   const step = (by: number) => textSize((cur) => SIZES[Math.min(SIZES.length - 1, Math.max(0, SIZES.indexOf(cur) + by))])
-  const settingsItem: MenuItemConstructorOptions = { label: 'Settings…', accelerator: 'CmdOrCtrl+,', click: () => command({ type: 'settings' }) }
+  const settingsItem: MenuItemConstructorOptions = { label: 'Settings…', icon: menuIcon('gear'), accelerator: 'CmdOrCtrl+,', click: () => command({ type: 'settings' }) }
   const template: MenuItemConstructorOptions[] = [
     ...(mac
       ? [
@@ -36,8 +37,8 @@ export function installMenu(command: (c: AppCommand) => void, textSize: (next: (
     {
       label: 'File',
       submenu: [
-        { label: 'New Session…', accelerator: 'CmdOrCtrl+N', click: () => command({ type: 'new-session' }) },
-        { label: 'New Session from Ticket…', accelerator: 'CmdOrCtrl+Shift+N', click: () => command({ type: 'tickets' }) },
+        { label: 'New Session…', icon: menuIcon('plus'), accelerator: 'CmdOrCtrl+N', click: () => command({ type: 'new-session' }) },
+        { label: 'New Session from Ticket…', icon: menuIcon('ticket'), accelerator: 'CmdOrCtrl+Shift+N', click: () => command({ type: 'tickets' }) },
         ...(mac ? [] : [settingsItem]),
         { type: 'separator' },
         mac ? { role: 'close' } : { role: 'quit' }
@@ -47,13 +48,13 @@ export function installMenu(command: (c: AppCommand) => void, textSize: (next: (
     {
       label: 'View',
       submenu: [
-        { label: 'Sessions', click: () => command({ type: 'sessions' }) },
-        { label: 'Show or Hide Overview', accelerator: 'CmdOrCtrl+0', click: () => command({ type: 'toggle-overview' }) },
+        { label: 'Sessions', icon: menuIcon('terminal'), click: () => command({ type: 'sessions' }) },
+        { label: 'Show or Hide Overview', icon: menuIcon('overview'), accelerator: 'CmdOrCtrl+0', click: () => command({ type: 'toggle-overview' }) },
         { type: 'separator' },
-        { label: 'Larger Text', accelerator: 'CmdOrCtrl+Plus', click: () => step(1) },
+        { label: 'Larger Text', icon: menuIcon('textLarger'), accelerator: 'CmdOrCtrl+Plus', click: () => step(1) },
         { label: 'Larger Text', accelerator: 'CmdOrCtrl+=', click: () => step(1), visible: false, acceleratorWorksWhenHidden: true },
-        { label: 'Smaller Text', accelerator: 'CmdOrCtrl+-', click: () => step(-1) },
-        { label: 'Default Text Size', click: () => textSize(() => 'default') },
+        { label: 'Smaller Text', icon: menuIcon('textSmaller'), accelerator: 'CmdOrCtrl+-', click: () => step(-1) },
+        { label: 'Default Text Size', icon: menuIcon('textSize'), click: () => textSize(() => 'default') },
         { type: 'separator' },
         { role: 'togglefullscreen' },
         ...(app.isPackaged ? [] : ([{ type: 'separator' }, { role: 'reload' }, { role: 'toggleDevTools' }] as MenuItemConstructorOptions[]))
@@ -62,7 +63,7 @@ export function installMenu(command: (c: AppCommand) => void, textSize: (next: (
     { role: 'windowMenu' },
     {
       role: 'help',
-      submenu: [{ label: 'AgentDeck on GitHub', click: () => void shell.openExternal('https://github.com/AmitNakash95/agentdeck') }]
+      submenu: [{ label: 'AgentDeck on GitHub', icon: menuIcon('popout'), click: () => void shell.openExternal('https://github.com/AmitNakash95/agentdeck') }]
     }
   ]
   Menu.setApplicationMenu(Menu.buildFromTemplate(template))

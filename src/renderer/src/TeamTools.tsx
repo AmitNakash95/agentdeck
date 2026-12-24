@@ -34,7 +34,7 @@ export function TeamTools({ mine, version }: { mine: TeamTool[]; version: number
     <section className="panel" aria-labelledby="tt-h">
       <header>
         <h2 id="tt-h">
-          <Icon name="users" size={15} />
+          <Icon name="tools" size={15} />
           Team tools
         </h2>
         <span className="muted">
@@ -64,7 +64,7 @@ function TeamBlock({ team, mine, busy, act }: { team: TeamToolsView; mine: TeamT
         {team.teamName}
         {team.admin && <span className="pill">admin</span>}
       </h3>
-      {team.error && <p className="muted">Could not reach the team: {team.error}</p>}
+      {team.error && <p className="warn">Could not reach the team: {team.error}</p>}
       {waiting.length > 0 && (
         <div className="skills-group">
           <div className="results-label">{team.admin ? 'Waiting for your approval' : 'Waiting for the admin'}</div>

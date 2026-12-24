@@ -252,6 +252,50 @@ if (process.env.SKIP_DOCKER) {
         check(back.teams[0].lessons.some((l) => l.status === 'rejected') && back.teams[0].lessons.some((l) => l.status === 'suggested') && (back.decisions?.length ?? 0) > 5, 'review: a backup keeps every status and the whole history')
       }
 
+      // Tickets: one person per ticket, and a history of the work that other tools can read.
+      {
+        const req = (token: string, path: string, method = 'GET', body?: unknown) =>
+          fetch(`${server}${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body), headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' } })
+        const owner = 'test-team-token-0123456789'
+        const member = dana.config.token!
+        const ticket = `ENG-${Date.now() % 100_000}`
+        const row = (id: string, status = 'running', tickets = [ticket]) => ({ id, repo: 'github.com/acme/tickets', user: 'Amit', machine: 'm', title: 't', branch: 'b', agent: 'claude', status, tickets })
+        const claimsFor = async (token: string) => ((await (await req(token, '/v1/claims')).json()) as { ticket: string; user: string; mine: boolean }[]).filter((c) => c.ticket === ticket)
+        await req(member, '/v1/presence', 'PUT', [row('d1')])
+        await req(owner, '/v1/presence', 'PUT', [row('a1')])
+        const held = await claimsFor(owner)
+        check(held.length === 1 && held[0].user === 'Dana' && !held[0].mine && (await claimsFor(member))[0].mine, 'tickets: the first to start on a ticket holds it')
+        await req(member, '/v1/presence', 'PUT', [row('d1')])
+        await req(member, '/v1/presence', 'PUT', [row('d1', 'waiting')])
+        await req(member, '/v1/presence', 'DELETE', ['d1'])
+        check((await claimsFor(owner))[0].user === 'Dana', 'tickets: stopping a session keeps the claim')
+        const history = (await (await req(owner, `/v1/events?ticket=${ticket}`)).json()) as { version: number; next: number; events: { seq: number; type: string; session: string }[] }
+        const dana1 = history.events.filter((e) => e.session === 'd1').map((e) => e.type).join()
+        check(history.version === 1 && dana1 === 'session.started,ticket.claimed,session.status,session.ended', `tickets: the history says what happened, once each (${dana1})`)
+        check(((await (await req(owner, `/v1/events?after=${history.next}&ticket=${ticket}`)).json()) as { events: unknown[] }).events.length === 0, 'tickets: a consumer reads only what is new')
+        check(!JSON.stringify(history.events).includes('"title"') && !JSON.stringify(history.events).includes('"branch"'), 'tickets: events carry no free text')
+        check(((await (await req(member, '/v1/claims/release', 'POST', { ticket })).json()) as { released: number }).released === 1, 'tickets: your own claim can be released')
+        await req(owner, '/v1/presence', 'PUT', [row('a1')])
+        check((await claimsFor(member))[0]?.user === 'Amit', 'tickets: once released, the next to work on it holds it')
+        check(((await (await req(member, '/v1/claims/release', 'POST', { ticket })).json()) as { released: number }).released === 0, "tickets: a member cannot release someone else's")
+        compose('exec', '-T', 'db', 'psql', '-U', 'agentdeck', '-d', 'agentdeck', '-c', `update ticket_claims set renewed_at = now() - interval '25 hours' where ticket = '${ticket}'`)
+        await req(member, '/v1/presence', 'PUT', [row('d2')])
+        check((await claimsFor(owner))[0].user === 'Dana', 'tickets: an idle claim is taken over after a day')
+        check((await req(owner, '/v1/presence', 'PUT', [row('a2', 'running', ['not a ticket'])])).status === 400, 'tickets: only ticket ids are accepted')
+        await req(owner, '/v1/claims/release', 'POST', { ticket })
+        await req(owner, '/v1/presence', 'DELETE', ['a1', 'd2'])
+        const { report } = (await import(new URL('../../server/reporter.mjs', import.meta.url).href)) as { report: (input: unknown, env: Record<string, string>, deps: unknown) => Promise<string | undefined> }
+        const hook = { dir: mkdtempSync(join(tmpdir(), 'hook-')), gitOf: (_: string, a: string) => (a === 'remote' ? 'git@github.com:acme/tickets.git' : `dana/${ticket.toLowerCase()}-x`) }
+        const hookEnv = { AGENTDECK_URL: server, AGENTDECK_TOKEN: member }
+        await report({ session_id: 'ext', cwd: '.', hook_event_name: 'Stop' }, hookEnv, hook)
+        const listed = (await (await req(owner, '/v1/presence?repo=github.com/acme/tickets')).json()) as { id: string; updatedAt: string; tickets?: string[] }[]
+        const ext = listed.find((p) => p.id === 'hook-ext')
+        check(ext?.tickets?.[0] === ticket && Date.parse(ext.updatedAt) > Date.now() + 3_600_000 && (await claimsFor(owner))[0]?.user === 'Dana', 'reporter: a session outside AgentDeck is listed, stays listed, and claims its ticket')
+        await report({ session_id: 'ext', hook_event_name: 'SessionEnd' }, hookEnv, hook)
+        check(!((await (await req(owner, '/v1/presence?repo=github.com/acme/tickets')).json()) as { id: string }[]).some((p) => p.id === 'hook-ext'), 'reporter: and leaves when it ends')
+        await req(owner, '/v1/claims/release', 'POST', { ticket })
+      }
+
       // Skills: a member's share waits for the admin; approving replaces the old version; members cannot approve.
       {
         const files = (v: string) => [{ path: 'SKILL.md', content: `---\nname: notes\ndescription: ${v}\n---\n` }]
@@ -268,6 +312,16 @@ if (process.env.SKIP_DOCKER) {
         const v2 = await adminS.shareSkill({ name, description: 'v2', files: files('v2') })
         const now = (await danaS.listSkills()).filter((s) => s.name === name)
         check(v2.status === 'approved' && now.length === 1 && now[0].description === 'v2', "skills: the admin's update replaces the approved version")
+        const kept = String(compose('exec', '-T', 'db', 'psql', '-U', 'agentdeck', '-d', 'agentdeck', '-Atc', "select status || ':' || description from skills where name = '" + name + "' order by created_at"))
+        check(kept.trim() === 'superseded:v1\napproved:v2', `skills: the version it replaced is kept, and not listed (${kept.trim()})`)
+        const older = (await adminS.listVersions()).find((v) => v.id === r.id)
+        check(older?.kind === 'skill' && older.preview.includes('v1'), 'versions: the admin can read what was replaced')
+        check(/403|admin/.test(await danaS.listVersions().then(() => '', (e: Error) => e.message)), 'versions: a member cannot')
+        await adminS.restoreVersion('skill', r.id)
+        const restored = (await adminS.listSkills()).filter((s) => s.name === name)
+        check(restored.length === 1 && restored[0].id === r.id && (await adminS.listVersions()).some((v) => v.id === v2.id), 'versions: restoring brings it back and keeps the one it replaces')
+        check((await admin.info())?.features?.includes('claims'), 'versions: the server says what it can do')
+        await adminS.restoreVersion('skill', v2.id)
         await danaS.removeSkill(v2.id)
         check((await danaS.listSkills()).some((s) => s.id === v2.id), 'skills: a member cannot remove an approved skill')
         const bad = await danaS.shareSkill({ name, description: '', files: [{ path: '../x', content: '' }, ...files('x')] }).then(() => '', (e: Error) => e.message)
@@ -470,6 +524,18 @@ if (process.env.SKIP_DOCKER) {
         })
         check(huge === 413 || huge === 'closed', `api: a huge body is refused (${huge}) and the server carries on`)
         check((await raw(OWNER, 'GET', '/v1/whoami')).status === 200, 'api: the server still answers after a huge body')
+
+        // Agent tokens: the owner's name, none of their rights.
+        const made = await fetch(`${server}/v1/agent-token`, { method: 'POST', headers: { authorization: `Bearer ${eveToken}`, 'content-type': 'application/json' }, body: '{}' })
+        const { token: agentToken } = (await made.json()) as { token: string }
+        const sneak = { id: '0199bbbb-0000-7000-8000-000000000001', repo: 'github.com/acme/shop', text: 'sneaked in', author: 'x', session: 's', agent: 'claude', createdAt: new Date().toISOString() }
+        const posted = await fetch(`${server}/v1/learnings`, { method: 'POST', headers: { authorization: `Bearer ${agentToken}`, 'content-type': 'application/json' }, body: JSON.stringify(sneak) })
+        check(made.status === 200 && posted.status === 403, 'agent token: it cannot save an approved lesson')
+        check((await fetch(`${server}/v1/agent-token`, { method: 'POST', headers: { authorization: `Bearer ${agentToken}` }, body: '{}' })).status === 403, 'agent token: it cannot make more tokens')
+        const info = await fetch(`${server}/mcp`, { method: 'POST', headers: { authorization: `Bearer ${agentToken}`, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'team_info', arguments: {} } }) })
+        check(info.status === 200 && (await info.text()).includes('(member)'), 'agent token: MCP works, as a member')
+        check((await fetch(`${server}/v1/claims`, { headers: { authorization: `Bearer ${agentToken}` } })).status === 200, 'agent token: the hook reporter can read claims')
+
 
         check((await role(OWNER, { id: eveId, role: 'admin' })).status === 200 && (await role(OWNER, { id: eveId, role: 'admin' })).status === 200, 'api: making an admin twice is harmless')
         const who = (await raw(eveToken, 'GET', '/v1/whoami')).json
@@ -744,6 +810,28 @@ if (process.env.SKIP_DOCKER) {
         const { Teams, PERSONAL } = await import('../../src/main/team/registry')
         const serverCfg = { backend: 'selfhosted' as const, user: 'Amit', url: server, token: 'test-team-token-0123456789', team: 'Acme' }
         const cloudCfg = { backend: 'cloud' as const, user: 'Amit', url: 'http://127.0.0.1:18789', token: jwt('test-jwt-secret-at-least-32-characters-long'), team: 'Side project' }
+        // Tickets on Supabase: the database records claims and events itself.
+        {
+          const { CloudBackend } = await import('../../src/main/team/cloud')
+          const b = new CloudBackend(cloudCfg.url, cloudCfg.token)
+          const ticket = `ENG-${Date.now() % 100_000}`
+          const row = (id: string, user: string, status: 'running' | 'waiting' = 'running') => ({ id, repo: 'github.com/acme/cloud-tickets', user, machine: 'm', title: 't', branch: 'b', agent: 'claude' as const, status, tickets: [ticket], updatedAt: new Date().toISOString() })
+          const holder = async () => (await b.listClaims()).filter((c) => c.ticket === ticket).map((c) => c.user).join()
+          await b.upsertPresence([row(`${ticket}-d`, 'Dana')])
+          await b.upsertPresence([row(`${ticket}-a`, 'Amit')])
+          check((await holder()) === 'Dana', 'cloud tickets: the first to start on a ticket holds it')
+          await b.upsertPresence([row(`${ticket}-d`, 'Dana')])
+          await b.upsertPresence([row(`${ticket}-d`, 'Dana', 'waiting')])
+          await b.removePresence([`${ticket}-d`, `${ticket}-a`])
+          const events = async () => (await (await fetch(`${cloudCfg.url}/rest/v1/work_events?order=seq&session=eq.${ticket}-d`, { headers: { apikey: cloudCfg.token, authorization: `Bearer ${cloudCfg.token}` } })).json()) as { type: string }[]
+          const seenTypes = (await events()).map((e) => e.type).join()
+          check(seenTypes === 'session.started,ticket.claimed,session.status,session.ended', `cloud tickets: the history says what happened, once each (${seenTypes})`)
+          check((await holder()) === 'Dana', 'cloud tickets: stopping a session keeps the claim')
+          const forged = await fetch(`${cloudCfg.url}/rest/v1/work_events`, { method: 'POST', headers: { apikey: cloudCfg.token, authorization: `Bearer ${cloudCfg.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ type: 'x', repo: 'r', user_name: 'u', session: 's', agent: 'claude' }) })
+          check(forged.status === 401 || forged.status === 403, `cloud tickets: the project key cannot write events (${forged.status})`)
+          await b.releaseClaims({ ticket })
+          check((await holder()) === '' && (await events()).at(-1)!.type === 'ticket.released', 'cloud tickets: a claim can be released, and the history says so')
+        }
 
         // Migration from the single-team layout.
         const home = join(tmp, 'multi-home')
@@ -791,6 +879,14 @@ if (process.env.SKIP_DOCKER) {
         check(teams.all().length === 2 && teams.teamFor(repo) === PERSONAL && teams.teamFor(repo, true) === acme.id, 'teams: leaving forgets the team; its repos go back to Personal (old sessions to the old team)')
         await teams.publish([])
         await acmeMate.publish([])
+      }
+
+      // Last, because it uses up this address's allowance of wrong tokens for a minute.
+      {
+        const codes: number[] = []
+        for (let i = 0; i < 35; i++) codes.push((await fetch('http://127.0.0.1:18787/v1/whoami', { headers: { authorization: `Bearer wrong-${i}` } })).status)
+        check(codes.includes(429), 'sign-in: repeated wrong tokens are refused')
+        check((await fetch('http://127.0.0.1:18787/v1/whoami', { headers: { authorization: 'Bearer test-team-token-0123456789' } })).status === 200, 'sign-in: a valid token is not locked out')
       }
     } finally {
       proxy.close()

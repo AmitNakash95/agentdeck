@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, w
 import { userInfo } from 'node:os'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
-import type { Presence, Session, TeamConfig, TeamsView } from '../../shared/types'
+import type { Presence, Session, TeamConfig, TeamsView, TicketHolder } from '../../shared/types'
 import { decodeInvite } from './invite'
 import { Team } from './index'
 
@@ -187,6 +187,12 @@ export class Teams {
    * Teammates' live sessions, per team, on every project of that team: people in AgentDeck and remote agents over
    * MCP, including projects you have no session on yet.
    */
+  async ticketHolders(): Promise<TicketHolder[]> {
+    const held = await Promise.all(this.all().map((t) => (t.id === PERSONAL ? Promise.resolve([]) : t.ticketHolders())))
+    return held.flat()
+  }
+
+  /** Teammates' live sessions, per team. */
   async presence(): Promise<Presence[]> {
     const rows = await Promise.all(this.all().map((t) => (t.id === PERSONAL ? Promise.resolve([]) : t.presence('all'))))
     return rows.flat()

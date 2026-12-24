@@ -74,7 +74,7 @@ export function Dashboard({
 
       {ideas > 0 && onTools && (
         <button className="tools-line" onClick={onTools}>
-          <Icon name="wand" size={15} className="accent" />
+          <Icon name="tools" size={15} className="accent" />
           {ideas === 1 ? 'One idea' : `${ideas} ideas`} from work your agents keep repeating
           <span className="chev">›</span>
         </button>
@@ -243,7 +243,7 @@ const FEED_ICON: Record<ActivityEvent['kind'], IconName> = {
   finished: 'check',
   lesson: 'bulb',
   skill: 'book',
-  tool: 'wrench',
+  tool: 'tools',
   pr: 'upload',
   merged: 'commit',
   resolved: 'check'

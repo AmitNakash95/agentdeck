@@ -19,7 +19,7 @@ export function Ticks({ text }: { text: string }) {
 const PATTERN_ICON: Record<ToolSuggestion['pattern'], IconName> = {
   sequence: 'repeat',
   heavy: 'bolt',
-  fixloop: 'wrench',
+  fixloop: 'tools',
   orientation: 'book',
   risky: 'shield'
 }
@@ -108,15 +108,16 @@ export function ToolsPanel({ tab = 'ideas' }: { tab?: ToolsTab }) {
       <div className="tabs tools-tabs" role="tablist" aria-label="Tools">
         {(
           [
-            ['ideas', 'Ideas'],
-            ['team', 'Team tools'],
-            ['savers', 'Token savers'],
-            ['skills', 'Skills'],
-            ['context', 'Initial context'],
-            ['review', 'Lesson review']
+            ['ideas', 'Ideas', 'sparkles'],
+            ['team', 'Team tools', 'tools'],
+            ['savers', 'Token savers', 'bolt'],
+            ['skills', 'Skills', 'book'],
+            ['context', 'Initial context', 'document'],
+            ['review', 'Lesson review', 'bulb']
           ] as const
-        ).map(([id, label]) => (
+        ).map(([id, label, icon]) => (
           <button key={id} role="tab" aria-selected={sub === id} className={sub === id ? 'on' : ''} onClick={() => setSub(id)}>
+            <Icon name={icon} size={14} />
             {label}
             {id === 'review' && <ReviewBadge count={waiting} />}
           </button>
@@ -130,7 +131,7 @@ export function ToolsPanel({ tab = 'ideas' }: { tab?: ToolsTab }) {
       <section className="tools-list" aria-label="Suggestions">
         {view && view.suggestions.length === 0 && (
           <div className="panel tools-empty">
-            <Icon name="wand" size={22} className="accent" />
+            <Icon name="tools" size={22} className="accent" />
             <strong>No ideas right now</strong>
             <p className="muted">
               A suggestion appears when agents do the same steps in at least three sessions on a project, keep reading the same long output,

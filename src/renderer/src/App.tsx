@@ -278,7 +278,7 @@ export function App() {
             <ReviewBadge count={suggested} />
           </button>
           <button aria-current={view === 'tools' ? 'page' : undefined} className={view === 'tools' ? 'on' : ''} onClick={() => openTools('ideas')}>
-            <Icon name="wand" size={14} />
+            <Icon name="tools" size={14} />
             Tools
           </button>
         </div>
@@ -370,7 +370,7 @@ export function App() {
                                 <div
                                   key={m.id}
                                   className="session teammate"
-                                  title={`${m.user} · ${m.machine}${m.branch ? ` · ${m.branch}` : ''}${m.agent in AGENTS ? ` · ${AGENTS[m.agent].label}` : ''}`}
+                                  title={`${m.user} · ${m.machine}${m.tickets?.length ? ` · ${m.tickets.join(', ')}` : ''}${m.branch ? ` · ${m.branch}` : ''}${m.agent in AGENTS ? ` · ${AGENTS[m.agent].label}` : ''}`}
                                 >
                                   <span className={`dot ${m.status}`} />
                                   <span className="session-title">{m.title}</span>
@@ -652,6 +652,7 @@ function SessionView({
             )}
             <span className="mono branch">{session.branch}</span>
             <PrChip session={session} />
+            {session.hidden && <span className="meta-hidden" title="Hidden from teammates">· hidden</span>}
             <span className="meta-rest">
               {' · '}
               {AGENTS[session.agent].label}
@@ -790,6 +791,15 @@ function NewSession({
   const [checks, setChecks] = useState<Settings['repoCheck']>({})
   const [check, setCheck] = useState('')
   const [remote, setRemote] = useState(false)
+  const [hidden, setHidden] = useState(false)
+  // Who this project is shared with when "Share with" is left alone.
+  const [repoTeam, setRepoTeam] = useState('personal')
+  useEffect(() => {
+    let stale = false
+    setRepoTeam('personal')
+    if (repo) void window.api.teamForRepo?.(repo).then((t) => !stale && setRepoTeam(t ?? 'personal'), () => {})
+    return () => void (stale = true)
+  }, [repo])
   const [remoteDefault, setRemoteDefault] = useState(false)
   const [more, setMore] = useState(false)
   const [projects, setProjects] = useState<Project[]>([])
@@ -866,6 +876,7 @@ function NewSession({
         ...(from.trim() && { from: from.trim() }),
         ...(setup.trim() && { setup: setup.trim() }),
         ...(agent === 'claude' && { remoteControl: remote }),
+        ...(hidden && (teamId || repoTeam) !== 'personal' && { hidden }),
         teamId: teamId || undefined,
         ...(ticket && { ticket: ticket.identifier, startTicket })
       })
@@ -903,9 +914,9 @@ function NewSession({
         <h2>New session</h2>
         <p className="modal-sub">One agent, working on its own branch of your project.</p>
         <div className="tabs" role="group" aria-label="What to start">
-          <button type="button" className="on" aria-pressed="true">One session</button>
-          <button type="button" aria-pressed="false" onClick={() => onPlan({ repo, agent, model: model.trim(), text: title, solo: true })}>Several tasks</button>
-          {sources.length > 0 && <button type="button" aria-pressed="false" onClick={() => setChoosing(true)}>From a ticket</button>}
+          <button type="button" className="on" aria-pressed="true"><Icon name="terminal" size={14} />One session</button>
+          <button type="button" aria-pressed="false" onClick={() => onPlan({ repo, agent, model: model.trim(), text: title, solo: true })}><Icon name="list" size={14} />Several tasks</button>
+          {sources.length > 0 && <button type="button" aria-pressed="false" onClick={() => setChoosing(true)}><Icon name="ticket" size={14} />From a ticket</button>}
         </div>
         <section className="form-step" aria-label="Where">
           <h3>Where</h3>
@@ -993,6 +1004,12 @@ function NewSession({
               ))}
             </select>
           </>
+        )}
+        {(teamId || repoTeam) !== 'personal' && (
+          <label className="check-row">
+            <input type="checkbox" checked={hidden} onChange={(e) => setHidden(e.target.checked)} />
+            Hide from teammates <span className="optional">they don't see this session; team lessons still apply</span>
+          </label>
         )}
         {agent === 'claude' && (
           <div className="remote-row">

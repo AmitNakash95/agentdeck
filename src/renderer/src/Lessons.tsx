@@ -44,7 +44,7 @@ export function LessonsSection({
   return (
     <section aria-labelledby="s-lessons">
       <h3 id="s-lessons">
-        <Icon name="archive" size={15} />
+        <Icon name="bulb" size={15} />
         Lessons and tools
       </h3>
       <div className="setting">
@@ -225,7 +225,7 @@ export function ImportFlow({ preview, onDone }: { preview: ImportPreview; onDone
   if (!reviews) {
     return (
       <>
-        <h2>Import lessons</h2>
+        <h2><Icon name="bulb" size={16} />Import lessons</h2>
         <p className="muted">
           {preview.file.split(/[\\/]/).pop()} · exported {when(preview.exportedAt || null)}
         </p>
@@ -456,7 +456,7 @@ function ToolsImport({
   const label = (t: TeamTool) => (t.type === 'command' ? `.agentdeck/bin/${t.name}` : 'Note')
   return (
     <section className="tools-import" aria-labelledby="ti-head">
-      <h3 id="ti-head">Tools</h3>
+      <h3 id="ti-head"><Icon name="tools" size={15} />Tools</h3>
       <p className="muted">
         A command is a script that runs on this computer when an agent uses it. Read any you did not write before adding it.
       </p>
@@ -532,7 +532,7 @@ function SkillsImport({
 }) {
   return (
     <section className="tools-import" aria-labelledby="si-head">
-      <h3 id="si-head">Skills</h3>
+      <h3 id="si-head"><Icon name="book" size={15} />Skills</h3>
       <p className="muted">
         {teams.length
           ? 'Each goes to the team you pick. Read any you did not write: agents follow a skill as instructions.'
