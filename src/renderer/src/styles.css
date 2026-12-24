@@ -804,10 +804,10 @@ button.danger.solid:disabled { opacity: 0.45; }
 .review-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid var(--line); border-radius: var(--r-l); padding: 12px 18px; background: var(--sheen), rgba(var(--ink), 0.05); box-shadow: inset 0 1px 0 var(--glass-rim); }
 /* The count reads like the tiles' numbers below it. */
 .review-banner strong { font-size: 22px; font-weight: 600; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; color: var(--accent); margin-inline-end: 3px; }
-/* The waiting count: a tinted capsule inside its tab, like the app's other badges. In the narrow view switch it
-   takes the icon's place, so the label keeps its room. */
-.view-switch button:has(.tab-badge) > svg { display: none; }
-.view-switch .tab-badge { order: -1; }
+/* The waiting count: a tinted capsule inside its tab, like the app's other badges. */
+/* While a count shows, the switch drops its icons and sizes each button by what it holds, so all three fit. */
+.view-switch:has(.tab-badge) button > svg { display: none; }
+.view-switch:has(.tab-badge) button { flex: 1 0 auto; }
 .tools-tabs .tab-badge { margin-inline-start: 6px; vertical-align: middle; }
 .tab-badge { flex: none; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; display: inline-grid; place-items: center; color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); font-size: 10.5px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; pointer-events: none; }
 
