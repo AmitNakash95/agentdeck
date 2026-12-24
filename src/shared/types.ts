@@ -771,6 +771,12 @@ export interface Api {
   githubRepos(): Promise<GithubRepo[]>
   githubIssues(scope: TicketScope): Promise<TicketList>
   githubSearchIssues(query: string): Promise<Ticket[]>
+  /** Building the vault from past conversations: what it would read, the run, and the notes you keep. */
+  retroPlan(): Promise<RetroPlan>
+  retroRun(model: string): Promise<RetroState>
+  retroState(): Promise<RetroState>
+  retroCancel(): Promise<void>
+  retroSave(ids: string[]): Promise<{ saved: number; skipped: number }>
   /** Asks where to put it, then clones. null: cancelled. */
   githubClone(repo: string): Promise<string | null>
   sharedQueues(): Promise<TeamQueues[]>
@@ -1109,4 +1115,29 @@ export interface GithubRepo {
   name: string
   private: boolean
   description: string
+}
+
+export interface RetroPlan {
+  conversations: number
+  projects: number
+  calls: number
+  /** Conversations that wait for another run. */
+  left: number
+}
+
+export interface RetroCandidate {
+  id: string
+  project: string
+  title: string
+  body: string
+  type: string
+  tags: string[]
+}
+
+export interface RetroState {
+  running: boolean
+  done: number
+  total: number
+  notes: RetroCandidate[]
+  error?: string
 }

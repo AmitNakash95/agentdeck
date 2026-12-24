@@ -10,6 +10,7 @@ import { CLAUDE_MODELS, ollamaModels, ollamaEnv } from './commands'
 import { Projects } from './projects'
 import { SharedQueues, suggest } from './sharedqueue'
 import { Github } from './github'
+import { Retro } from './retro'
 import { askAgent, Supervisor } from './supervisor'
 import type { Consent, Person, SharedQueueDraft, SupervisorConfig } from '../shared/sharedqueue'
 import { releasesUrl, Updates } from './updates'
@@ -36,11 +37,11 @@ import { SAVERS } from './savers'
 import { saversView, setTeamSaver, syncTeamSavers } from './savers/teams'
 import { agentAvailability } from './agents'
 import { listBranches, repoKey, repoRoot, diffSinceBase } from './git'
-import { SessionManager } from './sessions'
+import { SessionManager, slug } from './sessions'
 import { KnowledgeService } from './knowledge/service'
 import type { Reference } from './knowledge/lessons'
 import { LessonsService } from './team/lessons'
-import { HOME } from './store'
+import { HOME, WORKTREES } from './store'
 import { InitialContext } from './initialcontext'
 import { Teams } from './team/registry'
 import { iconPath, kitDir } from './kit'
@@ -721,6 +722,28 @@ async function referenceNotes(): Promise<void> {
   await knowledge.importReferences(refs).catch(() => 0)
 }
 const oneLineText = (s: string) => s.replace(/\s+/g, ' ').trim().slice(0, 1500)
+const retro = new Retro(join(HOME, 'retro.json'), {
+  repos: async () => {
+    const open = sessions.list()
+    return (await projects.list(sessionRepos())).map((p) => ({
+      path: p.path,
+      key: p.key,
+      worktrees: join(WORKTREES, slug(basename(p.path))),
+      live: open.filter((s) => s.repo === p.path).map((s) => s.worktree)
+    }))
+  },
+  vault: () => knowledge.vault(),
+  ask: async (prompt, model) => {
+    const claude = await resolveAgent('claude')
+    if (!claude) throw new Error('Claude Code is not installed.')
+    return askAgent(claude, model, prompt)
+  }
+})
+ipcMain.handle('retro:plan', () => retro.plan())
+ipcMain.handle('retro:run', (_e, model: string) => retro.run(['haiku', 'sonnet', 'opus'].includes(model) ? model : 'sonnet'))
+ipcMain.handle('retro:state', () => retro.view())
+ipcMain.handle('retro:cancel', () => retro.cancel())
+ipcMain.handle('retro:save', (_e, ids: string[]) => retro.save((Array.isArray(ids) ? ids : []).map(String)))
 ipcMain.handle('knowledge:status', () => knowledge.status())
 ipcMain.handle('knowledge:search', (_e, q: string) => knowledge.search(String(q ?? '').slice(0, 500)))
 ipcMain.handle('knowledge:review', () => knowledge.review())

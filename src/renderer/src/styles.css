@@ -1017,3 +1017,9 @@ html[data-platform='darwin'] .popout { padding-top: 10px; }
 .ticket-detail .row.end { align-items: center; }
 .ticket-note { padding: 16px; font-size: 13px; }
 @media (max-width: 760px) { .ticket-panes { grid-template-columns: minmax(0, 1fr); } .ticket-detail { display: none; } }
+
+.retro { min-width: 0; flex: 1; }
+.retro-list { display: flex; flex-direction: column; gap: 4px; max-height: 260px; overflow-y: auto; }
+.retro-note { display: flex; align-items: flex-start; gap: 8px; }
+.retro-note details { min-width: 0; flex: 1; }
+.retro-note pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 12px; }
