@@ -1,11 +1,24 @@
 // Suggested lessons and the decision history, shared by the REST routes (index.mjs) and the MCP tools (mcp.mjs).
 // Same rules as src/shared/review.ts: keep the two in step.
 
-/** Per agent session, and per agent a day (a rolling 24 hours): suggestions beyond these are declined until the window passes. */
-export const LIMITS = { perSession: 5, perDay: 20, windowMs: 24 * 3_600_000 }
-
-/** The same text, ignoring case and spacing: how "suggested again" is recognised. */
+const wordsOf = (s) => (String(s).toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? []).filter((w) => !['a', 'an', 'the'].includes(w))
+const CHANGES_MEANING = /\d|^(not|no|never|without|only|except|dont|don|doesn|isn|cannot|can|t|לא|אל|בלי|רק)$/
 export const norm = (s) => String(s).replace(/\s+/g, ' ').trim().toLowerCase()
+
+/** Whether a new lesson says nothing an existing one does not (src/shared/review.ts has the same rule and explains it). */
+export function sameLesson(candidate, existing) {
+  const a = wordsOf(candidate)
+  const b = wordsOf(existing)
+  if (!a.length || !b.length) return norm(candidate) === norm(existing)
+  if (a.length < 8 ? a.length !== b.length : a.length < b.length * 0.9) return false
+  let i = 0
+  const left = []
+  for (const w of b) {
+    if (w === a[i]) i++
+    else left.push(w)
+  }
+  return i === a.length && !left.some((w) => CHANGES_MEANING.test(w))
+}
 
 /** One entry of the history. id: given for entries from a client (re-sending one is harmless), made here otherwise. */
 export async function record(db, e) {
@@ -18,21 +31,14 @@ export async function record(db, e) {
 }
 
 /**
- * Whether a suggestion is taken: 'ok', or why not. 'rejected': a person rejected or removed the same text. 'duplicate':
- * it is saved or waiting already. 'limit': this agent session (or this agent today) used up its suggestions.
+ * Whether a suggestion is taken: 'ok', or why not. 'rejected': a person rejected or removed the same lesson.
+ * 'duplicate': it is saved or waiting already. There is no limit on how many an agent suggests.
  */
-export async function verdict(db, { id, repo, text, author, agent, session }) {
-  const t = norm(text)
+export async function verdict(db, { id, repo, text }) {
   const { rows } = await db.query('select text, status from learnings where repo = $1 and id <> $2 order by created_at desc limit 5000', [repo, id])
-  const same = rows.filter((r) => norm(r.text) === t)
+  const same = rows.filter((r) => sameLesson(text, r.text))
   if (same.some((r) => r.status === 'rejected')) return 'rejected'
-  if (same.length) return 'duplicate'
-  const { rows: c } = await db.query(
-    `select count(*) filter (where session = $3)::int as in_session, count(*) filter (where agent = $4)::int as in_day
-       from decisions where kind = 'suggested' and actor = $2 and created_at >= $1`,
-    [new Date(Date.now() - LIMITS.windowMs), author, session, agent]
-  )
-  return c[0].in_session >= LIMITS.perSession || c[0].in_day >= LIMITS.perDay ? 'limit' : 'ok'
+  return same.length ? 'duplicate' : 'ok'
 }
 
 export const decisionRow = (r) => ({

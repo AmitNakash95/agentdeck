@@ -57,7 +57,7 @@ function TeamList({ view, onPick }: { view: TeamsView; onPick: (s: Screen) => vo
               <span className="muted">
                 {t.id === 'personal' ? 'Only on this computer' : `${KIND_LABEL[t.backend]} · you are ${t.user}`}
                 {!t.ok && ` · offline: ${t.error}`}
-                {!!t.pending && ` · ${t.pending} waiting to upload`}
+                {!!t.pending && ` · ${t.pending} waiting to upload${t.pendingReason ? ` (${t.pendingReason})` : ''}`}
               </span>
             </span>
             {t.id !== 'personal' && <span className="chev">›</span>}
@@ -480,7 +480,7 @@ function Connected({ team, onLeave }: { team: TeamSummary; onLeave: () => void }
         {KIND_LABEL[team.backend]} · you are <strong>{team.user}</strong>
         {info?.role === 'admin' && (info.owner ? ' (creator and admin)' : ' (admin)')} ·{' '}
         {team.ok ? 'connected' : <span className="warn">offline: {team.error}</span>}
-        {!!team.pending && ` · ${team.pending} lesson(s) waiting to upload`}
+        {!!team.pending && ` · ${team.pending} lesson(s) waiting to upload${team.pendingReason ? ` (${team.pendingReason})` : ''}`}
       </p>
 
       {info?.role === 'admin' && (

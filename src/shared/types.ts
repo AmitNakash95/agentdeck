@@ -1076,8 +1076,10 @@ export interface Decision {
 export interface ReviewItem extends Learning {
   teamId: string
   teamName: string
-  /** false: a member of a team server sees suggestions but only an admin decides. */
+  /** false: a member of a team server sees suggestions but only an admin decides; or the lesson is still queued. */
   canReview: boolean
+  /** Still waiting to upload to the team: nobody can decide on it yet. */
+  queued?: boolean
 }
 
 /** What each agent suggested and what happened to it. */
@@ -1117,8 +1119,10 @@ export interface TeamStatus {
   backend: BackendKind
   ok: boolean
   error?: string
-  /** Learnings saved while the backend was unreachable, waiting to upload. */
+  /** Learnings and history not uploaded yet, waiting in the outbox. */
   pending: number
+  /** Why they did not upload the last time it was tried. */
+  pendingReason?: string
 }
 
 export type GithubStatus =

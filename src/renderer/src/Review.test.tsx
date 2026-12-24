@@ -187,13 +187,13 @@ describe('Review lessons', () => {
 })
 
 describe('the Overview badge', () => {
-  it('shows how many suggestions wait, says so to a screen reader, and caps at 99+', () => {
+  it('shows how many suggestions wait, says so to a screen reader, and caps at 999+', () => {
     const { rerender } = render(<ReviewBadge count={3} />)
     expect(screen.getByRole('status', { name: '3 suggested lessons waiting for review' }).textContent).toBe('3')
     rerender(<ReviewBadge count={1} />)
     expect(screen.getByRole('status', { name: '1 suggested lesson waiting for review' })).toBeTruthy()
-    rerender(<ReviewBadge count={250} />)
-    expect(screen.getByRole('status').textContent).toBe('99+')
+    rerender(<ReviewBadge count={1250} />)
+    expect(screen.getByRole('status').textContent).toBe('999+')
   })
 
   it('shows nothing when nothing waits', () => {

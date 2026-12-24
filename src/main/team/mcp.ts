@@ -1,5 +1,5 @@
 import type { AgentId } from '../../shared/types'
-import { approvedOnly, SUGGESTION_LIMITS } from '../../shared/review'
+import { approvedOnly } from '../../shared/review'
 import type { Team } from './index'
 import { cleanProposals, PROPOSAL_LIMITS, propose, readView, searchHistory } from '../parallel'
 
@@ -34,8 +34,7 @@ export const TOOLS = [
     name: 'save_lesson',
     title: 'Save a lesson',
     description:
-      'Suggest one short, durable lesson about this project for the team. For things that cost time to discover, not progress notes. A person reviews it first (Tools → Lesson review): it reaches future sessions only once approved, so do not rely on it in this session. At most ' +
-      `${SUGGESTION_LIMITS.perSession} per session and ${SUGGESTION_LIMITS.perDay} a day.`,
+      'Suggest one short, durable lesson about this project for the team. For things that cost time to discover, not progress notes. A person reviews it first (Tools → Lesson review): it reaches future sessions only once approved, so do not rely on it in this session.',
     inputSchema: obj(
       {
         text: { type: 'string', maxLength: 4000, description: 'The lesson, one or two sentences.' },
@@ -102,8 +101,7 @@ export async function callTool(team: Team, ctx: Context, name: string, a: Record
       const r = await team.suggestLesson({ repo, text: body.slice(0, 4000), agent: ctx.agent, session: task || ctx.session })
       if ('skipped' in r) {
         if (r.skipped === 'rejected') return text('Not saved: a person already rejected this lesson. Do not suggest it again.')
-        if (r.skipped === 'duplicate') return text('Not saved: this lesson is already saved or waiting for review.')
-        return text(`Not saved: you reached the limit of suggestions (${SUGGESTION_LIMITS.perSession} per session, ${SUGGESTION_LIMITS.perDay} a day). Keep working; suggest it later if it still matters.`)
+        return text('Not saved: this lesson is already saved or waiting for review.')
       }
       return text(`Saved as a suggestion. A person reviews it first (Tools → Lesson review); sessions on ${repo} read it once approved.`)
     }

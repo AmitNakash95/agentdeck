@@ -160,12 +160,12 @@ if (process.env.SKIP_DOCKER) {
         const deniedReject = await danaS.decideLearning(sid, 'reject').then(() => '', (e: Error) => e.message)
         check(/403|admin/.test(deniedReject), 'review: nor reject')
         check((await admin.learnings(proj)).find((l) => l.id === sid)?.status === 'suggested', 'review: a refused decision changes nothing')
-        // Same text again, and the limit.
+        // Same text again; no limit on new ones.
         check((await dana.suggestLesson(input('  use the STAGING key for tests '))).hasOwnProperty('skipped'), 'review: the same text twice is kept once')
         const sess = Array.from({ length: 6 }, (_, i) => input(`Limit lesson ${i}`, 'Limit session'))
         const outcomes = []
         for (const l of sess) outcomes.push(await dana.suggestLesson(l))
-        check(outcomes.slice(0, 5).every((o) => 'learning' in o) && JSON.stringify(outcomes[5]) === '{"skipped":"limit"}', 'review: the sixth suggestion of one agent session is declined')
+        check(outcomes.every((o) => 'learning' in o), 'review: one agent session is not limited in how many it suggests')
         // Approve, edit, reject, remove.
         await admin.decide(proj, sid, 'approve')
         check(!(await admin.learnings(proj)).find((l) => l.id === sid)?.status && ((await (await as(OWNER, `/v1/learnings?repo=${encodeURIComponent(proj)}`)).json()) as { id: string }[]).some((l) => l.id === sid), 'review: approved, it reaches every session and older apps too')
@@ -641,9 +641,9 @@ if (process.env.SKIP_DOCKER) {
       check(((await call('list_projects')).structuredContent.projects.find((p: { repo: string }) => p.repo === key)?.lessons ?? 0) === 0, 'mcp: it is not counted as a lesson of the project yet')
       const again = await call('save_lesson', { repo: repoUrl, text: '  seed DATA lives in db/seed.sql ', task: 'CI fix' })
       check(/already saved/.test(again.content[0].text), 'mcp: the same suggestion twice is kept once')
-      let limited = ''
-      for (let i = 0; i < 6; i++) limited = (await call('save_lesson', { repo: repoUrl, text: `Unique suggestion number ${i}`, task: 'CI fix' })).content[0].text
-      check(/limit of suggestions/.test(limited), 'mcp: an agent session is held to 5 suggestions')
+      let last = ''
+      for (let i = 0; i < 25; i++) last = (await call('save_lesson', { repo: repoUrl, text: `Unique suggestion number ${i}`, task: 'CI fix' })).content[0].text
+      check(/Saved as a suggestion|suggestion/.test(last) && !/limit/.test(last), 'mcp: an agent is not limited in how many it suggests')
       await admin.decide(key, suggestion!.id, 'approve')
       check((await call('team_lessons', { repo: key })).content[0].text.includes('db/seed.sql'), 'mcp: once approved, agents read it')
       await admin.decide(key, suggestion!.id, 'reject')
@@ -728,7 +728,7 @@ if (process.env.SKIP_DOCKER) {
         check(JSON.stringify(await a.suggestLesson(input('Bad advice'))) === '{"skipped":"rejected"}', 'cloud review: rejected text is not suggested again')
         const six = []
         for (let i = 0; i < 6; i++) six.push(await a.suggestLesson(input(`Cloud limit ${i}`, 'Limit session')))
-        check(six.slice(0, 5).every((o) => 'learning' in o) && JSON.stringify(six[5]) === '{"skipped":"limit"}', 'cloud review: the sixth suggestion of an agent session is declined')
+        check(six.every((o) => 'learning' in o), 'cloud review: an agent session is not limited in how many it suggests')
         const log = await a.decisions(proj)
         check(log.filter((d) => d.subject === id).map((d) => d.kind).join() === 'suggested,edited' && log.find((d) => d.kind === 'edited')?.before === 'Use the staging key', 'cloud review: the history keeps who did what, and the text before an edit')
         const hdr = { apikey: cfg.token, authorization: `Bearer ${cfg.token}`, 'content-type': 'application/json', prefer: 'return=representation' }
