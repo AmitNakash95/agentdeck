@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **No more limit on suggested lessons**: the 5 per session and 20 per day are gone. A suggestion is dropped only when it says nothing a saved, waiting or rejected lesson does not.
+- **Lesson review** shows every project of every team, with or without a session on it, and points at lessons that look similar.
+- A lesson queued while the queue uploads is no longer lost, and the team screen says why lessons are waiting.
+- A team server keeps the old limit until it is updated (re-run its setup or deploy script).
+
 ## 0.6.0
 
 - **Notifications bell**: everything that wants you (a waiting agent, an invitation, a pull request, a lesson to review) in one panel, with a button to deal with each, whether or not a desktop notification was shown.
