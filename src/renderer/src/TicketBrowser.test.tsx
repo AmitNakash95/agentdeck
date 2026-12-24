@@ -24,12 +24,19 @@ const open = (over: Record<string, unknown> = {}, sessions: Session[] = [], sour
   const onStart = vi.fn()
   const onOpenSession = vi.fn()
   const onClose = vi.fn()
-  render(<TicketBrowser sources={sources} sessions={sessions} onStart={onStart} onOpenSession={onOpenSession} onClose={onClose} />)
-  return { api, onStart, onOpenSession, onClose }
+  const onConnect = vi.fn()
+  render(<TicketBrowser sources={sources} sessions={sessions} onStart={onStart} onOpenSession={onOpenSession} onClose={onClose} onConnect={onConnect} />)
+  return { api, onStart, onOpenSession, onClose, onConnect }
 }
 
 describe('ticket browser', () => {
   beforeEach(() => localStorage.clear())
+
+  it('says when Linear is not connected and takes you to connect it', async () => {
+    const { onConnect } = open({}, [], ['github'])
+    await userEvent.click(screen.getByRole('button', { name: 'Connect Linear' }))
+    expect(onConnect).toHaveBeenCalled()
+  })
 
   it('reads a ticket and starts on it, by button or keyboard', async () => {
     const { onStart, onClose } = open()

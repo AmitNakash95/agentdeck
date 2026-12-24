@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.1
+
+- **Tickets**: when Linear is not connected, the screen says so and has a **Connect Linear** button that opens Settings → Connections.
+- The Tickets refresh button is a square button again instead of a squashed pill, and is disabled while tickets load.
+
 ## 0.6.0
 
 - **Notifications bell**: everything that wants you (a waiting agent, an invitation, a pull request, a lesson to review) in one panel, with a button to deal with each, whether or not a desktop notification was shown.

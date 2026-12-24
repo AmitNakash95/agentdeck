@@ -31,13 +31,15 @@ const ago = (iso: string) => {
 }
 
 /** Open Linear tickets and GitHub issues: filter, search, sort, read one and start a session on it. */
-export function TicketBrowser({ sources, sessions, onStart, onOpenSession, onClose }: {
+export function TicketBrowser({ sources, sessions, onStart, onOpenSession, onClose, onConnect }: {
   /** The ones you have connected (at least one). */
   sources: TicketSource[]
   sessions: Session[]
   onStart: (i: Ticket) => void
   onOpenSession: (id: string) => void
   onClose: () => void
+  /** Opens Settings where trackers are connected. */
+  onConnect: () => void
 }) {
   const [source, setSource] = useState<TicketSource>(() => {
     const last = localStorage.getItem(SOURCE) as TicketSource
@@ -170,9 +172,16 @@ export function TicketBrowser({ sources, sessions, onStart, onOpenSession, onClo
               <button key={id} type="button" className={scope === id ? 'on' : ''} aria-pressed={scope === id} onClick={() => setView((v) => ({ ...v, scope: id }))}>{label}</button>
             ))}
           </div>
-          <button type="button" className="icon-button" aria-label="Refresh" title={`Load again from ${SOURCE_NAME[source]}`} onClick={() => setReload((n) => n + 1)}><Icon name="refresh" size={14} /></button>
+          <button type="button" className="icon-button" aria-label="Refresh" title={`Load again from ${SOURCE_NAME[source]}`} disabled={!issues} onClick={() => setReload((n) => n + 1)}><Icon name="refresh" size={14} /></button>
           <button type="button" onClick={onClose}>Close</button>
         </div>
+        {!sources.includes('linear') && (
+          <div className="ticket-connect" role="status">
+            <Icon name="link" size={15} />
+            <span>Linear is not connected, so its tickets are not listed here.</span>
+            <button type="button" onClick={onConnect}>Connect Linear</button>
+          </div>
+        )}
         <div className="ticket-filters">
           <input type="search" aria-label="Search tickets" placeholder={source === 'github' ? 'Search issues' : 'Search words or ENG-123'} value={filters.query} autoFocus spellCheck={false} onChange={(e) => set({ query: e.target.value })} />
           <div className="chips" role="group" aria-label="Status">

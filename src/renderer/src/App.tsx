@@ -233,6 +233,9 @@ export function App() {
   const [openPlan, setOpenPlan] = useState('')
   const [linear, setLinear] = useState(false)
   const [browsing, setBrowsing] = useState(false)
+  // Which Settings tab to open on, when something sends you there for a reason.
+  const [settingsTab, setSettingsTab] = useState<'connections'>()
+  const connect = () => (setBrowsing(false), setShowNew(false), setStartOn(null), setSettingsTab('connections'), setShowSettings(true))
   const [startOn, setStartOn] = useState<Ticket | null>(null)
   // Again after Settings closes: that is where Linear is connected.
   useEffect(() => void window.api.linearStatus()?.then((s) => setLinear(!!s?.connected), () => {}), [showSettings])
@@ -491,12 +494,13 @@ export function App() {
           }}
         />
       )}
-      {showSettings && settings && <SettingsDialog settings={settings} onClose={() => setShowSettings(false)} />}
+      {showSettings && settings && <SettingsDialog settings={settings} initialTab={settingsTab} onClose={() => (setShowSettings(false), setSettingsTab(undefined))} />}
       {browsing && ticketSources.length > 0 && (
         <TicketBrowser
           sources={ticketSources}
           sessions={sessions}
           onClose={() => setBrowsing(false)}
+          onConnect={connect}
           onOpenSession={(id) => (setBrowsing(false), openSession(id))}
           onStart={(i) => (setBrowsing(false), setStartOn(i), setShowNew(true))}
         />
@@ -505,6 +509,7 @@ export function App() {
         <NewSession
           sources={ticketSources}
           sessions={sessions}
+          onConnect={connect}
           initialTicket={startOn}
           onOpenSession={(id) => (setShowNew(false), setStartOn(null), openSession(id))}
           onPlan={(p) => (setShowNew(false), setNewTeam(undefined), setView('sessions'), setPlan(p))}
@@ -732,6 +737,7 @@ function NewSession({
   sources,
   sessions,
   initialTicket,
+  onConnect,
   onOpenSession,
   teams,
   initialTeam,
@@ -743,6 +749,7 @@ function NewSession({
   sessions: Session[]
   /** Chosen in the ticket browser. */
   initialTicket: Ticket | null
+  onConnect: () => void
   onOpenSession: (id: string) => void
   teams: TeamsView | null
   initialTeam?: string
@@ -932,6 +939,7 @@ function NewSession({
         {choosing && (
           <TicketBrowser
             sources={sources}
+            onConnect={onConnect}
             sessions={sessions}
             onClose={() => setChoosing(false)}
             onOpenSession={onOpenSession}
