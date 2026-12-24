@@ -10,10 +10,11 @@ import { warningCount, WorkNotices } from './WorkNotices'
 import { SetupCheck } from './Setup'
 import { SubAgents } from './SubAgents'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { AGENTS, STATE_LABEL, needsYou, sessionState, type AgentId, type LinearIssue, type Presence, type GithubStatus, type Project, type Session, type Settings, type TeamsView } from '../../shared/types'
+import { AGENTS, STATE_LABEL, needsYou, sessionState, type AgentId, type Ticket, type Presence, type GithubStatus, type Project, type Session, type Settings, type TeamsView } from '../../shared/types'
 import { disposeTerminal, getTerminal, setTerminalTheme } from './terminals'
 import { Dashboard } from './Dashboard'
-import { TicketPicker } from './Linear'
+import { TicketBrowser } from './TicketBrowser'
+import { isIssue, rememberTicketRepo, repoForTicket, type TicketSource } from './tickets'
 import { SessionStats } from './SessionStats'
 import { SearchBox, SearchResults } from './Search'
 import { Icon, type IconName } from './Icon'
@@ -227,10 +228,17 @@ export function App() {
   const [sideWidth, setSideWidth] = useSidebarWidth()
   const [plan, setPlan] = useState<Prefill | null>(null)
   const [openPlan, setOpenPlan] = useState('')
+  const [linear, setLinear] = useState(false)
+  const [browsing, setBrowsing] = useState(false)
+  const [startOn, setStartOn] = useState<Ticket | null>(null)
+  // Again after Settings closes: that is where Linear is connected.
+  useEffect(() => void window.api.linearStatus()?.then((s) => setLinear(!!s?.connected), () => {}), [showSettings])
   const [github, setGithub] = useState<GithubStatus | null>(null)
   // Again after the New session dialog closes: you may have connected from its Clone panel.
   useEffect(() => void window.api.githubStatus()?.then(setGithub, () => {}), [showNew])
   const split = splitId && splitId !== active?.id ? (sessions.find((s) => s.id === splitId) ?? null) : null
+
+  const ticketSources: TicketSource[] = [...(linear ? ['linear' as const] : []), ...(github?.state === 'ready' ? ['github' as const] : [])]
 
   return (
     <div className={`app ${panel && !popped && view !== 'overview' ? 'with-panel' : ''}`} style={{ '--side': `${sideWidth}px` } as React.CSSProperties}>
@@ -244,6 +252,11 @@ export function App() {
         <button className="primary" onClick={() => setShowNew(true)}>
           <Icon name="plus" size={15} /> New session <kbd>{MOD}N</kbd>
         </button>
+        {ticketSources.length > 0 && (
+          <button type="button" className="tickets-open" onClick={() => setBrowsing(true)}>
+            <Icon name="ticket" size={14} /> Tickets
+          </button>
+        )}
         <div className="tabs view-switch" role="group" aria-label="View">
           <button aria-current={view === 'sessions' ? 'page' : undefined} className={view === 'sessions' ? 'on' : ''} onClick={() => setView('sessions')}>
             <Icon name="terminal" size={14} />
@@ -462,15 +475,29 @@ export function App() {
         />
       )}
       {showSettings && settings && <SettingsDialog settings={settings} onClose={() => setShowSettings(false)} />}
+      {browsing && (
+        <TicketBrowser
+          sources={ticketSources}
+          sessions={sessions}
+          onClose={() => setBrowsing(false)}
+          onOpenSession={(id) => (setBrowsing(false), openSession(id))}
+          onStart={(i) => (setBrowsing(false), setStartOn(i), setShowNew(true))}
+        />
+      )}
       {showNew && (
         <NewSession
+          sources={ticketSources}
+          sessions={sessions}
+          initialTicket={startOn}
+          onOpenSession={(id) => (setShowNew(false), setStartOn(null), openSession(id))}
           onPlan={(p) => (setShowNew(false), setNewTeam(undefined), setView('sessions'), setPlan(p))}
           teams={teams}
           initialTeam={newTeam}
-          onClose={() => (setShowNew(false), setNewTeam(undefined))}
+          onClose={() => (setShowNew(false), setNewTeam(undefined), setStartOn(null))}
           onCreated={(s) => {
             setShowNew(false)
             setNewTeam(undefined)
+            setStartOn(null)
             openSession(s.id)
           }}
         />
@@ -589,7 +616,7 @@ function SessionView({
           )}
           <div className="meta muted" title={`${session.branch} ← ${session.baseBranch}`}>
             {session.ticket?.url && (
-              <a className="ticket-link" href={session.ticket.url} target="_blank" rel="noreferrer" title={`${session.ticket.title} (open in Linear)`}>
+              <a className="ticket-link" href={session.ticket.url} target="_blank" rel="noreferrer" title={`${session.ticket.title} (open in the browser)`}>
                 <Icon name="ticket" size={12} />
                 {session.ticket.identifier}
               </a>
@@ -679,12 +706,21 @@ function TerminalPane({ id, visible }: { id: string; visible: boolean }) {
 }
 
 function NewSession({
+  sources,
+  sessions,
+  initialTicket,
+  onOpenSession,
   teams,
   initialTeam,
   onClose,
   onCreated,
   onPlan
 }: {
+  sources: TicketSource[]
+  sessions: Session[]
+  /** Chosen in the ticket browser. */
+  initialTicket: Ticket | null
+  onOpenSession: (id: string) => void
   teams: TeamsView | null
   initialTeam?: string
   onClose: () => void
@@ -700,8 +736,9 @@ function NewSession({
   const [branches, setBranches] = useState<string[]>([])
   const [base, setBase] = useState('')
   const [agent, setAgent] = useState<AgentId>((localStorage.getItem('agentdeck.agent') as AgentId) ?? 'claude')
-  const [title, setTitle] = useState('')
-  const [ticket, setTicket] = useState<LinearIssue | null>(null)
+  const [title, setTitle] = useState(initialTicket ? `${initialTicket.identifier} ${initialTicket.title}` : '')
+  const [ticket, setTicket] = useState<Ticket | null>(initialTicket)
+  const [choosing, setChoosing] = useState(false)
   const [startTicket, setStartTicket] = useState(localStorage.getItem('agentdeck.startTicket') !== 'false')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -721,6 +758,11 @@ function NewSession({
   const [projects, setProjects] = useState<Project[]>([])
   const loadProjects = () => void window.api.projects().then((p) => setProjects(p ?? []))
   useEffect(loadProjects, [])
+  // A ticket brings its project with it, once the projects are known.
+  useEffect(() => {
+    const path = ticket && repoForTicket(ticket, projects)
+    if (path) setRepo(path)
+  }, [ticket, projects.length])
 
   useEffect(() => {
     void Promise.all([window.api.agents(), window.api.settings()]).then(([a, { settings }]) => {
@@ -790,7 +832,10 @@ function NewSession({
         teamId: teamId || undefined,
         ...(ticket && { ticket: ticket.identifier, startTicket })
       })
-      if (ticket) localStorage.setItem('agentdeck.startTicket', String(startTicket))
+      if (ticket) {
+        localStorage.setItem('agentdeck.startTicket', String(startTicket))
+        rememberTicketRepo(ticket, repo)
+      }
       rememberRepo(repo)
       const extra = queued.split('\n').map((l) => l.trim()).filter(Boolean)
       if (extra.length && agent !== 'shell') {
@@ -819,6 +864,39 @@ function NewSession({
         }}
       >
         <h2>New session</h2>
+        {sources.length > 0 ? (
+          <>
+            <label>Ticket <span className="optional">optional · the agent starts with it</span></label>
+            {ticket ? (
+              <div className="ticket picked">
+                <Icon name="ticket" size={15} className="accent" />
+                <span className="mono">{ticket.identifier}</span>
+                <span className="ticket-title">{ticket.title}</span>
+                <button type="button" className="ghost" onClick={() => setChoosing(true)}>Change</button>
+                <button type="button" className="ghost" onClick={() => (setTicket(null), setTitle(''))}>Remove</button>
+              </div>
+            ) : (
+              <button type="button" onClick={() => setChoosing(true)}><Icon name="ticket" size={14} /> Choose a ticket or issue…</button>
+            )}
+            {ticket && !isIssue(ticket) && ticket.stateType !== 'started' && (
+              <label className="check-row">
+                <input type="checkbox" checked={startTicket} onChange={(e) => setStartTicket(e.target.checked)} />
+                Move it to In Progress in Linear
+              </label>
+            )}
+          </>
+        ) : (
+          <div className="setting-hint">Connect Linear in Settings, or GitHub with <code>gh auth login</code>, to start from a ticket or issue.</div>
+        )}
+        {choosing && (
+          <TicketBrowser
+            sources={sources}
+            sessions={sessions}
+            onClose={() => setChoosing(false)}
+            onOpenSession={onOpenSession}
+            onStart={(i) => (setTicket(i), setTitle(`${i.identifier} ${i.title}`), setChoosing(false))}
+          />
+        )}
         <label htmlFor="ns-task">
           What are you working on? <span className="optional">optional · you can rename it later</span>
         </label>
@@ -872,7 +950,7 @@ function NewSession({
         )}
         <details className="more-options" open={more} onToggle={(e) => setMore(e.currentTarget.open)}>
           <summary>
-            More options <span className="optional">branch or pull request, model, setup and check commands, Linear ticket</span>
+            More options <span className="optional">branch or pull request, model, setup and check commands</span>
           </summary>
           <div className="more-body">
           <label htmlFor="ns-from">
@@ -931,20 +1009,6 @@ function NewSession({
             Done means <span className="optional">optional · a command the work must pass, such as npm test; failures go back to the agent</span>
           </label>
           <input id="ns-check" value={check} onChange={(e) => setCheck(e.target.value)} placeholder="npm run check" spellCheck={false} />
-          <label>Linear ticket</label>
-          <TicketPicker
-            picked={ticket}
-            onPick={(i) => {
-              setTicket(i)
-              setTitle(i ? `${i.identifier} ${i.title}` : '')
-            }}
-          />
-          {ticket && ticket.stateType !== 'started' && (
-            <label className="check-row">
-              <input type="checkbox" checked={startTicket} onChange={(e) => setStartTicket(e.target.checked)} />
-              Move it to In Progress in Linear
-            </label>
-          )}
           </div>
         </details>
         {agent !== 'shell' && (

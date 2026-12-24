@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import type { LinearIssue, LinearStatus } from '../../shared/types'
+import { useEffect, useState } from 'react'
+import type { LinearStatus } from '../../shared/types'
 import { Icon } from './Icon'
 
 const KEY_PAGE = 'https://linear.app/settings/account/security'
@@ -29,8 +29,8 @@ export function LinearSection() {
         Linear
       </h3>
       <p className="setting-hint section-hint">
-        Start a session from a ticket: New session lists your open tickets, and the agent starts with the ticket as its first
-        message.
+        Start work from a ticket: press Tickets to filter, search and sort your team’s open tickets. The agent starts with the
+        ticket as its first message.
       </p>
       {status?.connected ? (
         <div className="setting">
@@ -78,72 +78,5 @@ export function LinearSection() {
         </form>
       )}
     </section>
-  )
-}
-
-const PRIORITY = ['', 'Urgent', 'High', 'Medium', 'Low']
-
-/** New session → From a Linear ticket: your open tickets, or a search. */
-export function TicketPicker({ picked, onPick }: { picked: LinearIssue | null; onPick: (i: LinearIssue | null) => void }) {
-  const [connected, setConnected] = useState<boolean | null>(null)
-  const [query, setQuery] = useState('')
-  const [issues, setIssues] = useState<LinearIssue[] | null>(null)
-  const [error, setError] = useState('')
-  const asked = useRef(0)
-
-  useEffect(() => {
-    void window.api.linearStatus().then((s) => setConnected(s.connected))
-  }, [])
-
-  useEffect(() => {
-    if (!connected || picked) return
-    const n = ++asked.current
-    const t = setTimeout(
-      () =>
-        void window.api
-          .linearSearch(query)
-          .then((r) => n === asked.current && (setIssues(r), setError('')))
-          .catch((e: Error) => n === asked.current && setError(e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))),
-      query ? 300 : 0
-    )
-    return () => clearTimeout(t)
-  }, [connected, query, picked])
-
-  if (connected === null) return null
-  if (!connected) {
-    return <div className="setting-hint">Connect Linear in Settings to start sessions from your tickets.</div>
-  }
-  if (picked) {
-    return (
-      <div className="ticket picked">
-        <Icon name="ticket" size={15} className="accent" />
-        <span className="mono">{picked.identifier}</span>
-        <span className="ticket-title">{picked.title}</span>
-        <button type="button" className="ghost" onClick={() => onPick(null)}>
-          Change
-        </button>
-      </div>
-    )
-  }
-  return (
-    <div className="tickets">
-      <div className="search">
-        <Icon name="search" size={14} />
-        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Your open tickets · search or ENG-123" aria-label="Search Linear" />
-      </div>
-      {error && <div className="error">{error}</div>}
-      <ul role="listbox" aria-label="Linear tickets">
-        {issues?.length === 0 && <li className="muted empty">{query ? 'No tickets match.' : 'No open tickets assigned to you.'}</li>}
-        {issues?.map((i) => (
-          <li key={i.id}>
-            <button type="button" role="option" aria-selected={false} className="ticket" onClick={() => onPick(i)}>
-              <span className="mono">{i.identifier}</span>
-              <span className="ticket-title">{i.title}</span>
-              <span className="muted">{[PRIORITY[i.priority], i.state].filter(Boolean).join(' · ')}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-    </div>
   )
 }

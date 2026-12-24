@@ -31,6 +31,24 @@ function fakeLinear(answers: Record<string, unknown>, statusCode = 200) {
 }
 
 describe('LinearClient', () => {
+  it('lists open tickets by whose they are, a page at a time', async () => {
+    let pages = 0
+    const fn = (async (_url: string, init: RequestInit) => {
+      const { variables } = JSON.parse(String(init.body)) as { variables: { filter: { assignee?: unknown }; after: string | null } }
+      pages++
+      const hasNextPage = variables.filter.assignee ? pages < 2 : true
+      return new Response(JSON.stringify({ data: { issues: { nodes: [raw({ project: { name: 'Web' }, assignee: { displayName: 'dana', isMe: true } })], pageInfo: { hasNextPage, endCursor: 'c' } } } }))
+    }) as unknown as typeof fetch
+    const client = new LinearClient('k', fn)
+    const mine = await client.list('mine')
+    expect(mine).toMatchObject({ more: false, issues: [{ project: 'Web', assignee: 'dana', mine: true }, {}] })
+    pages = 0
+    expect((await client.list('unassigned')).issues).toHaveLength(2)
+    pages = 0
+    const all = await client.list('all')
+    expect([all.more, all.issues.length]).toEqual([true, 3])
+  })
+
   it('lists my open tickets with the key as is', async () => {
     const api = fakeLinear({ assignedIssues: { viewer: { assignedIssues: { nodes: [raw()] } } } })
     const issues = await new LinearClient('lin_api_test', api.fn).mine()

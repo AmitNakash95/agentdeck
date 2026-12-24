@@ -4,7 +4,7 @@ import { AGENTS, MODEL_NAME, type PublishTarget } from '../shared/types'
 import { mkdirSync } from 'node:fs'
 import { basename, isAbsolute, join, sep } from 'node:path'
 import { BrowserWindow, Menu, Notification, app, clipboard, dialog, ipcMain, safeStorage, shell, nativeTheme, screen } from 'electron'
-import type { AgentId, AppCommand, BranchState, TeamToolsView, LoginSupport, NewSessionInput, SkillsView, TeamSkill, TeamSkillsView, Session, Settings, ToolDraft, ToolImportChoice } from '../shared/types'
+import type { AgentId, AppCommand, BranchState, TeamToolsView, LoginSupport, NewSessionInput, SkillsView, TeamSkill, TeamSkillsView, Session, Settings, ToolDraft, ToolImportChoice, Ticket, TicketScope } from '../shared/types'
 import { sessionMetrics } from './metrics'
 import { CLAUDE_MODELS, ollamaModels, ollamaEnv } from './commands'
 import { Projects } from './projects'
@@ -198,6 +198,9 @@ ipcMain.handle('github:clone', async (_e, repo: string) => {
   projects.remember(path)
   return path
 })
+const scopeOf = (s: string): TicketScope => (s === 'all' || s === 'unassigned' ? s : 'mine')
+ipcMain.handle('github:issues', (_e, scope: string) => github.issues(scopeOf(scope)))
+ipcMain.handle('github:search-issues', (_e, query: string) => github.searchIssues(String(query ?? '').slice(0, 200)))
 ipcMain.handle('queue:approve', (_e, id: string) => orchestrator.approve(id))
 ipcMain.handle('queue:remove', (_e, id: string) => orchestrator.remove(id))
 ipcMain.handle('queue:pause', (_e, paused: boolean) => orchestrator.pause(paused === true))
@@ -921,11 +924,13 @@ ipcMain.handle('sessions:create', async (_e, input: NewSessionInput) => {
 
 async function createSession(input: NewSessionInput): Promise<Session> {
   if (!input.ticket) return sessions.create(input)
+  const started = (issue: Ticket) => sessions.create(input, { prompt: ticketPrompt(issue), ticket: { identifier: issue.identifier, title: issue.title, url: issue.url } })
+  if (input.ticket.includes('#')) return started(await github.issue(input.ticket))
   const key = linearKeys.get()
   if (!key) throw new Error('Connect Linear in Settings first.')
   const client = new LinearClient(key)
   const issue = await client.get(input.ticket)
-  const session = await sessions.create(input, { prompt: ticketPrompt(issue), ticket: { identifier: issue.identifier, title: issue.title, url: issue.url } })
+  const session = await started(issue)
   // Moving the ticket is a nicety: the session runs whether or not Linear accepts it.
   if (input.startTicket) void client.start(issue.identifier).catch((e) => console.error('Linear:', (e as Error).message))
   return session
@@ -953,6 +958,11 @@ ipcMain.handle('linear:search', (_e, query: string) => {
   const key = linearKeys.get()
   if (!key) throw new Error('Connect Linear in Settings first.')
   return new LinearClient(key).search(String(query ?? '').slice(0, 200))
+})
+ipcMain.handle('linear:list', (_e, scope: string) => {
+  const key = linearKeys.get()
+  if (!key) throw new Error('Connect Linear in Settings first.')
+  return new LinearClient(key).list(scopeOf(scope))
 })
 ipcMain.handle('sessions:restart', (_e, id: string) => sessions.restart(id))
 ipcMain.handle('sessions:metrics', (_e, id: string) => {
@@ -1034,7 +1044,7 @@ ipcMain.on('sessions:menu', (e, id: string) => {
           })
           .catch(fail)
     },
-    ...(s.ticket?.url ? [{ label: `Open ${s.ticket.identifier} in Linear`, click: () => void shell.openExternal(s.ticket!.url) }] : []),
+    ...(s.ticket?.url ? [{ label: `Open ${s.ticket.identifier} ${s.ticket.url.startsWith('https://github.com/') ? 'on GitHub' : 'in Linear'}`, click: () => void shell.openExternal(s.ticket!.url) }] : []),
     { label: 'Copy branch name', click: () => clipboard.writeText(s.branch) },
     { label: 'Save learning…', click: act('learning') },
     { type: 'separator' },

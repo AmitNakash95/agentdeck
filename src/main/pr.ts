@@ -30,7 +30,7 @@ export function compareUrl(repoUrl: string, base: string, branch: string): strin
 
 export function prBody(s: Session, commits: string[]): string {
   const lines: string[] = []
-  if (s.ticket) lines.push(`Linear: [${s.ticket.identifier}](${s.ticket.url}) ${s.ticket.title}`, '')
+  if (s.ticket) lines.push(s.ticket.url.startsWith('https://github.com/') ? `Closes ${s.ticket.identifier}: ${s.ticket.title}` : `Linear: [${s.ticket.identifier}](${s.ticket.url}) ${s.ticket.title}`, '')
   if (commits.length) lines.push('Commits:', ...commits.slice(0, 30).map((c) => `- ${c}`))
   return lines.join('\n') || s.title
 }

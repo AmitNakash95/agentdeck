@@ -252,7 +252,7 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 - **First run** checks git, the agent CLIs and `gh`, and shows the command that fixes what is missing. A window error offers Reload instead of a blank screen, and errors are logged (**Settings → General → Open log folder**, secrets blanked).
 - **Resume** after a restart (`claude --continue`, `codex resume --last`); **Archive** removes the worktree and, if you want, the branch.
 - The task is optional, and you can **rename** a session any time: double-click its name (its branch keeps its own).
-- **Start from a Linear ticket**: connect Linear in Settings, and New session lists your open tickets (or search, or type `ENG-123`). The agent starts with the ticket as its first message, the ticket shows in the session header, and AgentDeck can move it to In Progress.
+- **Start from a ticket**: **Tickets** in the sidebar (or **Choose a ticket or issue** in New session) lists your open Linear tickets and GitHub issues: yours, unassigned or everyone's. Filter by status, project or repository, team, priority and label, search, sort and group, and read one before you start. The agent gets it as its first message; an issue picks your copy of its repository, and a Linear ticket the folder you last used for its project or team. Connect Linear in Settings; GitHub uses your `gh` sign-in. AgentDeck can move a Linear ticket to In Progress. It lists up to the 300 most recently updated; search reaches further. GitHub Projects boards are not read.
 
 **Team tools**
 - AgentDeck reads the sessions it started (Claude Code and Codex, on your computer only) and spots work agents keep repeating: the same steps in a row, the same long output read again, a command that fails until the same fix, the same files read first, a command you stopped. Each idea comes with the evidence and a ready script or note.
@@ -352,7 +352,7 @@ npm run dist           # unsigned, unpacked app for this OS in dist/
 | Releases (sign, attest, draft) | `.github/workflows/release.yml`, [docs/RELEASING.md](docs/RELEASING.md) |
 | Team tools: transcript reader, detectors, delivery, sharing and trust | `src/main/tools/`, `src/renderer/src/TeamTools.tsx` |
 | Token savers: the scripts, per-project and per-team switches, delivery | `src/main/savers/`, `src/main/tools/index.ts`, `src/renderer/src/Savers.tsx`, `/v1/savers` in `server/index.mjs` |
-| Linear: tickets, encrypted key, the agent's first message | `src/main/linear.ts`, `src/renderer/src/Linear.tsx` |
+| Linear: tickets, encrypted key, the agent's first message | `src/main/linear.ts`, `src/renderer/src/TicketBrowser.tsx`, `src/renderer/src/tickets.ts` |
 | OS differences (shells, links, lookups) | `src/main/platform.ts` |
 | Team server (Node + Postgres) and its MCP endpoint | `server/index.mjs`, `server/mcp.mjs` |
 | Supabase schema | `supabase/schema.sql` |
