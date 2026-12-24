@@ -6,7 +6,7 @@
 //   claude mcp add --transport http agentdeck https://<server>/mcp --header "Authorization: Bearer <token>"
 
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
-import { LIMITS, record, verdict } from './review.mjs'
+import { record, verdict } from './review.mjs'
 
 const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05']
 /** The app lists a session while its updated_at is within this window (src/main/team/backend.ts). */
@@ -112,7 +112,7 @@ const TOOLS = [
     name: 'save_lesson',
     title: 'Save a lesson',
     description:
-      'Suggest one short, durable lesson about a project for the team. For things that cost time to discover, not progress notes. A person reviews it first: it reaches future sessions only once approved, so do not rely on it in this session. At most 5 per session and 20 a day.',
+      'Suggest one short, durable lesson about a project for the team. For things that cost time to discover, not progress notes. A person reviews it first: it reaches future sessions only once approved, so do not rely on it in this session.',
     inputSchema: obj(
       {
         repo,
@@ -277,7 +277,6 @@ export function mcp({ pool, teamName, version, kind = 'selfhosted', publicUrl, a
       const v = await verdict(pool, lesson)
       if (v === 'rejected') return ok('Not saved: a person already rejected this lesson. Do not suggest it again.')
       if (v === 'duplicate') return ok('Not saved: this lesson is already saved or waiting for review.')
-      if (v === 'limit') return ok(`Not saved: you reached the limit of suggestions (${LIMITS.perSession} per session, ${LIMITS.perDay} a day). Keep working; suggest it later if it still matters.`)
       await pool.query(
         `insert into learnings (id, repo, text, author, session, agent, created_at, status) values ($1, $2, $3, $4, $5, 'mcp', now(), 'suggested')`,
         [lesson.id, key, lesson.text, lesson.author, lesson.session]

@@ -403,9 +403,16 @@ export function App() {
         <div className="footer">
         <button className="team-status" onClick={() => setShowTeam(true)} title={offline.map((t) => `${t.name}: ${t.error}`).join('\n') || 'Your teams'}>
           <span className={`dot ${offline.length ? 'waiting' : 'running static'}`} />
-          {multiTeam ? `${teams!.teams.length - 1} team${teams!.teams.length > 2 ? 's' : ''}` : 'Local only · add a team'}
-          {offline.length > 0 && <span className="warn"> · {offline.length} offline</span>}
-          {pending > 0 && <span className="muted"> · {pending} to upload</span>}
+          <span className="team-text">
+            {multiTeam ? `${teams!.teams.length - 1} team${teams!.teams.length > 2 ? 's' : ''}` : 'Local only · add a team'}
+            {(offline.length > 0 || pending > 0) && (
+              <small>
+                {offline.length > 0 && <span className="warn">{offline.length} offline</span>}
+                {offline.length > 0 && pending > 0 && ' · '}
+                {pending > 0 && <span className="muted">{pending} to upload</span>}
+              </small>
+            )}
+          </span>
         </button>
         <Notifications
           onOpen={({ command: c }) => {

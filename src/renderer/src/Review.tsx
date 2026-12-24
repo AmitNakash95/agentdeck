@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { agentLabel } from '../../shared/review'
+import { agentLabel, similarLessons } from '../../shared/review'
 import type { ReviewItem, ReviewView } from '../../shared/types'
 
 type Tab = 'suggested' | 'approved' | 'history'
@@ -98,6 +98,8 @@ export function ReviewDialog({ onClose, onChanged, inline }: { onClose: () => vo
   const history = (view?.history ?? []).filter((h) => !only || h.repo === only)
   const open = (view?.suggested ?? []).filter((l) => l.canReview)
 
+  const similar = useMemo(() => similarLessons(view?.suggested ?? [], [...(view?.suggested ?? []), ...(view?.approved ?? [])]), [view])
+
   const body = (
       <div className={`modal review ${inline ? 'inline' : ''}`} role={inline ? 'region' : 'dialog'} aria-modal={inline ? undefined : true} aria-labelledby="review-title" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => !inline && e.key === 'Escape' && onClose()}>
         <h2 id="review-title">Review lessons</h2>
@@ -152,6 +154,11 @@ export function ReviewDialog({ onClose, onChanged, inline }: { onClose: () => vo
                 ) : (
                   <p className="review-text">{l.text}</p>
                 )}
+                {similar.has(l.id) && (
+                  <p className="review-text muted">
+                    Looks like a lesson {similar.get(l.id)!.status ? 'also waiting' : 'already approved'}: {similar.get(l.id)!.text}
+                  </p>
+                )}
                 {l.canReview ? (
                   <div className="row end">
                     {editing?.id === l.id ? (
@@ -176,7 +183,7 @@ export function ReviewDialog({ onClose, onChanged, inline }: { onClose: () => vo
                     )}
                   </div>
                 ) : (
-                  <p className="muted">Only the admin of {l.teamName} approves or rejects lessons.</p>
+                  <p className="muted">{l.queued ? `Waiting to upload to ${l.teamName}: it can be approved once it arrives.` : `Only the admin of ${l.teamName} approves or rejects lessons.`}</p>
                 )}
               </article>
             ))}
@@ -309,7 +316,7 @@ export function ReviewBadge({ count }: { count: number }) {
   if (count <= 0) return null
   return (
     <span className="tab-badge" role="status" aria-label={`${count} suggested lesson${count === 1 ? '' : 's'} waiting for review`} title="Suggested lessons waiting for review">
-      {count > 99 ? '99+' : count}
+      {count > 999 ? '999+' : count}
     </span>
   )
 }

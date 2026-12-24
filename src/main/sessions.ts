@@ -232,7 +232,6 @@ export class SessionManager extends EventEmitter {
       if (agent.includes(n)) {
         // An agent wrote it: it waits in Review as a suggestion, and no session reads it until a person approves it.
         const r = await team.suggestLesson(input)
-        if ('skipped' in r && r.skipped === 'limit') continue // the agent used up its suggestions: try again later
         k.markShared(n.id, 'learning' in r ? r.learning.id : undefined)
         continue
       }
@@ -897,7 +896,7 @@ export class SessionManager extends EventEmitter {
       })
     )
     const all = await this.projectLessons()
-    return { changes, lessons: approvedOnly(all).slice(0, 30), suggested: all.filter((l) => l.status === 'suggested').length }
+    return { changes, lessons: approvedOnly(all).slice(0, 30), suggested: await this.reviewCount() }
   }
 
   /** The team each session shares with (a session of a team you left falls back to Personal). */
@@ -929,22 +928,19 @@ export class SessionManager extends EventEmitter {
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   }
 
-  /** Review: what waits for a person, what is approved, the history and what each agent suggested, on your projects. */
+  /**
+   * Review: what waits for a person, what is approved, the history and what each agent suggested. Every project of every
+   * team, with or without a session on it here: agents elsewhere suggest lessons too.
+   */
   async review(): Promise<ReviewView> {
-    const pairs = new Map<string, { teamId: string; repo: string }>()
-    for (const s of this.sessions) {
-      const teamId = this.teamOf(s)
-      pairs.set(`${teamId}\n${s.repoKey}`, { teamId, repo: s.repoKey })
-    }
     const items: ReviewItem[] = []
     const history: ReviewView['history'] = []
-    const canReview = new Map<string, boolean>()
-    for (const p of pairs.values()) {
-      const team = this.teams.get(p.teamId)
-      if (!canReview.has(p.teamId)) canReview.set(p.teamId, await team.canReview())
-      const lessons = await team.learnings(p.repo).catch(() => [] as Learning[])
-      for (const l of lessons) items.push({ ...l, teamId: p.teamId, teamName: team.name, canReview: canReview.get(p.teamId)! })
-      for (const d of (await team.decisions(p.repo).catch(() => [])).slice(-300)) history.push({ ...d, teamId: p.teamId, teamName: team.name })
+    for (const team of this.teams.all()) {
+      const canReview = await team.canReview()
+      const lessons = await team.learnings('all').catch(() => [] as Learning[])
+      const queued = team.queuedIds()
+      for (const l of lessons) items.push({ ...l, teamId: team.id, teamName: team.name, canReview: canReview && !queued.has(l.id), ...(queued.has(l.id) ? { queued: true } : {}) })
+      for (const d of (await team.decisions('all').catch(() => [])).slice(-500)) history.push({ ...d, teamId: team.id, teamName: team.name })
     }
     items.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     history.sort((a, b) => b.at.localeCompare(a.at))
@@ -956,9 +952,10 @@ export class SessionManager extends EventEmitter {
     }
   }
 
-  /** Suggested lessons waiting on your projects: the badge. */
+  /** Suggested lessons waiting in your teams: the badge. */
   async reviewCount(): Promise<number> {
-    return (await this.projectLessons()).filter((l) => l.status === 'suggested').length
+    const all = await Promise.all(this.teams.all().map((t) => t.learnings('all').catch(() => [] as Learning[])))
+    return all.flat().filter((l) => l.status === 'suggested').length
   }
 
   /** A person's decision on a lesson. Sessions get the new LEARNINGS.md at once. */

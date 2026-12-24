@@ -2,7 +2,6 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { SUGGESTION_LIMITS } from '../../shared/review'
 import type { Decision, Learning } from '../../shared/types'
 import type { AddResult, TeamBackend } from './backend'
 import { LocalBackend } from './local'
@@ -71,26 +70,13 @@ describe('Team: suggested lessons', () => {
     expect((await team.learnings(repo)).filter((l) => l.status === 'rejected')).toHaveLength(1)
   })
 
-  it('declines suggestions beyond 5 per agent session and 20 per agent a day', async () => {
+  it('takes every new suggestion, however many an agent writes', async () => {
     const { team } = fresh()
-    for (let i = 0; i < SUGGESTION_LIMITS.perSession; i++) expect('learning' in (await team.suggestLesson(input(`one ${i}`)))).toBe(true)
-    expect(await team.suggestLesson(input('one more'))).toEqual({ skipped: 'limit' })
-    // another session of the same agent still has its own five, up to the day's twenty
-    for (let s = 0; s < 3; s++) for (let i = 0; i < 5; i++) await team.suggestLesson(input(`s${s} ${i}`, { session: `Other ${s}` }))
-    expect(await team.suggestLesson(input('too many today', { session: 'Another' }))).toEqual({ skipped: 'limit' })
-    // a different agent is counted on its own
-    expect('learning' in (await team.suggestLesson(input('codex says', { agent: 'codex', session: 'Another' })))).toBe(true)
+    for (let i = 0; i < 30; i++) expect('learning' in (await team.suggestLesson(input(`one ${i}`)))).toBe(true)
+    expect((await team.learnings(repo)).filter((l) => l.status === 'suggested')).toHaveLength(30)
   })
 
-  it('counts only the last 24 hours', async () => {
-    const { team } = fresh()
-    const old = new Date(Date.now() - 25 * 3_600_000).toISOString()
-    for (let i = 0; i < 5; i++)
-      await team.backend.addDecision({ id: `00000000-0000-4000-8000-00000000000${i}`, repo, kind: 'suggested', subject: `x${i}`, text: 't', actor: 'dana', by: 'agent', agent: 'claude', session: 'Fix login', at: old })
-    expect('learning' in (await team.suggestLesson(input('fresh day')))).toBe(true)
-  })
-
-  it('stops after a team server declines a suggestion, and does not write history itself', async () => {
+  it('queues what an older team server holds back for its limit, and does not write history itself', async () => {
     const { team } = fresh()
     const added: Learning[] = []
     const recorded: Decision[] = []
@@ -105,11 +91,17 @@ describe('Team: suggested lessons', () => {
       listDecisions: async () => [],
       addDecision: async (d: Decision) => void recorded.push(d)
     } as unknown as TeamBackend
-    expect(await team.suggestLesson(input('x'))).toEqual({ skipped: 'limit' })
+    expect('learning' in (await team.suggestLesson(input('x')))).toBe(true)
+    expect(team.status()).toMatchObject({ pending: 1, pendingReason: expect.stringMatching(/update the server/) })
+    // A lesson queued while the upload runs is not overwritten.
     delete serverSays.skipped
+    const upload = team.flush()
+    ;(team as unknown as { setOutbox: (l: Learning[]) => void }).setOutbox([...added, { ...added[0], id: 'late' }])
+    await upload
+    expect(team.status().pending).toBe(1)
     expect('learning' in (await team.suggestLesson(input('y')))).toBe(true)
     await team.addLearning(input('z'))
-    expect(added.map((l) => l.status)).toEqual(['suggested', 'suggested', undefined])
+    expect(added.map((l) => l.status)).toEqual(['suggested', 'suggested', 'suggested', undefined])
     expect(recorded).toEqual([]) // the server writes lesson entries from who signed in
   })
 
@@ -129,12 +121,12 @@ describe('Team: suggested lessons', () => {
     expect((await team.decisions(repo)).map((d) => d.kind)).toEqual(['suggested'])
   })
 
-  it('keeps a suggestion waiting when the server says the agent used up its suggestions, and drops one already decided', async () => {
+  it('keeps a suggestion waiting while an older server limits it, and drops one already decided', async () => {
     const { team } = fresh()
     team.backend = { ...team.backend, listLearnings: async () => [], listDecisions: async () => [], addDecision: async () => undefined, addLearning: async () => ({ skipped: 'limit' as const }) } as unknown as TeamBackend
     await team.suggestLesson(input('later'))
-    expect(await team.flush()).toBe(0) // not queued: it was declined at once
-    ;(team as unknown as { setOutbox: (l: Learning[]) => void }).setOutbox([{ id: 'x', repo, text: 'later', author: 'dana', session: 's', agent: 'claude', createdAt: new Date().toISOString(), status: 'suggested' }])
+    expect(team.queuedIds().size).toBe(1)
+    expect((await team.learnings('all')).map((l) => l.text)).toEqual(['later'])
     expect(await team.flush()).toBe(1)
     team.backend = { ...team.backend, addLearning: async () => ({ skipped: 'rejected' as const }) } as unknown as TeamBackend
     expect(await team.flush()).toBe(0)

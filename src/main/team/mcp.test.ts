@@ -79,15 +79,10 @@ describe('save_lesson', () => {
     expect(await team.learnings(REPO)).toHaveLength(1)
   })
 
-  it('stops at the per-session limit without writing a second entry', async () => {
+  it('takes every new lesson, with no limit per session', async () => {
     const team = new Team(home)
-    for (let i = 0; i < 5; i++) {
-      const r = await call(team, 'save_lesson', { text: `Distinct lesson number ${i}.` })
-      expect(r.error).toBe(false)
-    }
-    const sixth = await call(team, 'save_lesson', { text: 'One lesson too many.' })
-    expect(sixth.text).toContain('reached the limit of suggestions')
-    expect(await team.learnings(REPO)).toHaveLength(5)
+    for (let i = 0; i < 6; i++) expect((await call(team, 'save_lesson', { text: `Distinct lesson number ${i}.` })).error).toBe(false)
+    expect(await team.learnings(REPO)).toHaveLength(6)
   })
 
   it('team_lessons only ever returns approved lessons', async () => {
