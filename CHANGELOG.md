@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- A desktop notification tells you when a teammate invites you to a work plan, or changes one you approved; clicking it opens the plan. It follows the **Team activity and invitations** notification setting.
+- The site, README and welcome screen lead with what AgentDeck is for: teams where everyone has their own agents.
+- A plan from the team's creator shows their name instead of "Team creator" (update your team server).
+
 ## 0.2.0
 
 - **Add tasks** is its own dialog with Cancel, a model choice, and a **Run in parallel** tick that reveals how many at once.

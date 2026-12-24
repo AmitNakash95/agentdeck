@@ -1,6 +1,7 @@
+import { isAsked, type TeamQueues } from '../shared/sharedqueue'
 import type { AppCommand, BranchState, Learning, Presence, Session, Settings } from '../shared/types'
 
-export type NoteKind = 'waiting' | 'done' | 'team' | 'lesson' | 'tool' | 'pr' | 'update'
+export type NoteKind = 'waiting' | 'done' | 'invite' | 'team' | 'lesson' | 'tool' | 'pr' | 'update'
 
 export interface Note {
   kind: NoteKind
@@ -14,6 +15,7 @@ export interface Note {
 export const NOTE_SETTING: Record<NoteKind, keyof Settings> = {
   waiting: 'notifyWaiting',
   done: 'notifyDone',
+  invite: 'notifyTeam',
   team: 'notifyTeam',
   lesson: 'notifyLessons',
   tool: 'notifyTools',
@@ -27,6 +29,24 @@ export function toolNote(fresh: { title: string; repoName: string }[]): Note | n
   return fresh.length === 1
     ? { kind: 'tool', title: `Tool idea for ${fresh[0].repoName}`, body: fresh[0].title.replace(/`/g, ''), command: { type: 'tools' } }
     : { kind: 'tool', title: `${fresh.length} tool ideas from your agents' work`, body: 'Open Tools to see them.', command: { type: 'tools' } }
+}
+
+/**
+ * Work plans waiting for your answer that were not announced yet in this run of the app, so one you missed while it
+ * was closed is announced when it opens. A plan you approved and that changed since is announced again.
+ */
+export function inviteNotes(teams: TeamQueues[], seen: Set<string>): Note[] {
+  return teams.flatMap((t) =>
+    t.queues.flatMap((q): Note[] => {
+      const id = `${t.teamId}/${q.id}`
+      const key = `${id}:${q.mine}`
+      if (!isAsked(q, t.me) || seen.has(key)) return []
+      seen.add(key)
+      const from = t.people.find((p) => p.id === q.owner)?.name ?? 'A teammate'
+      const title = q.mine === 'changed' ? `${from} changed “${clip(q.name, 60)}”` : `${from} invited you to “${clip(q.name, 60)}”`
+      return [{ kind: 'invite', title, body: `${project(q.repo)} · ${t.teamName}. Nothing runs until you approve.`, command: { type: 'open-plan', key: id } }]
+    })
+  )
 }
 
 const project = (repoKey: string) => repoKey.split('/').pop() ?? repoKey

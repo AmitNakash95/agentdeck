@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { holderOf, type Consent, type SharedQueueView, type TeamQueues } from '../../shared/sharedqueue'
+import { holderOf, isAsked, type Consent, type SharedQueueView, type TeamQueues } from '../../shared/sharedqueue'
 import { AGENTS, type Project } from '../../shared/types'
 import { Icon } from './Icon'
 import { SupervisorBox } from './SupervisorBox'
@@ -9,9 +9,7 @@ import { ProjectPicker } from './ProjectPicker'
 const short = (s: string) => s.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 const DOT: Record<string, string> = { running: 'working', done: 'done', failed: 'needs-you' }
 
-/** You were given tasks you have not answered, or they changed since you approved them. */
-export const waitingForYou = (teams: TeamQueues[]) =>
-  teams.flatMap((t) => t.queues.filter((q) => q.owner !== t.me && (q.mine === 'none' || q.mine === 'changed') && q.tasks.some((x) => x.assignee === t.me || !x.assignee))).length
+export const waitingForYou = (teams: TeamQueues[]) => teams.flatMap((t) => t.queues.filter((q) => isAsked(q, t.me))).length
 
 export function ConsentBoxes({ value, onChange }: { value: Consent; onChange: (c: Consent) => void }) {
   return (
@@ -29,21 +27,29 @@ export function ConsentBoxes({ value, onChange }: { value: Consent; onChange: (c
 }
 
 /** One row a queue in the menu; its plan opens in a dialog with room to read it. */
-export function SharedQueues({ teams, projects, onProjects, onEdit, onChanged }: {
+export function SharedQueues({ teams, projects, onProjects, onEdit, onChanged, openPlan, onPlanOpened }: {
   teams: TeamQueues[]
   projects: Project[]
   onProjects: () => void
   onEdit: (team: TeamQueues, queue: SharedQueueView) => void
   onChanged: () => void
+  /** A plan to open, from a clicked notification. */
+  openPlan?: string
+  onPlanOpened?: () => void
 }) {
   const [openKey, setOpenKey] = useState('')
+  useEffect(() => {
+    if (!openPlan) return
+    setOpenKey(openPlan)
+    onPlanOpened?.()
+  }, [openPlan])
   const all = teams.flatMap((team) => team.queues.map((queue) => ({ key: `${team.teamId}/${queue.id}`, team, queue })))
   const open = all.find((x) => x.key === openKey)
   return (
     <>
       {all.map(({ key, team, queue: q }) => {
         const done = q.tasks.filter((t) => q.replies.find((r) => r.member === holderOf(q, t))?.tasks[t.id] === 'done').length
-        const asked = q.owner !== team.me && (q.mine === 'none' || q.mine === 'changed') && q.tasks.some((t) => t.assignee === team.me || !t.assignee)
+        const asked = isAsked(q, team.me)
         return (
           <button key={key} type="button" className="session queue-row" onClick={() => setOpenKey(key)}>
             <Icon name="users" size={12} />

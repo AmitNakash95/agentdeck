@@ -669,7 +669,7 @@ export interface LoginSupport {
 /** Things the menu bar / tray (or the app menu) asks the window to do. */
 export type AppCommand =
   | { type: 'session-action'; id: string; action: 'rename' | 'learning' | 'archived' | 'split' }
-  | { type: 'open-session'; id: string } | { type: 'new-session' } | { type: 'overview' } | { type: 'toggle-overview' } | { type: 'tools' } | { type: 'review' } | { type: 'sessions' } | { type: 'settings' }
+  | { type: 'open-session'; id: string } | { type: 'new-session' } | { type: 'overview' } | { type: 'toggle-overview' } | { type: 'tools' } | { type: 'review' } | { type: 'sessions' } | { type: 'settings' } | { type: 'open-plan'; key: string }
 
 /** One team found in a backup file, and the lessons it holds. */
 export interface BackupFileTeam {

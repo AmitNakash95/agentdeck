@@ -1,7 +1,7 @@
 {
   "name": "agentdeck",
   "version": "0.2.0",
-  "description": "Run Claude Code, Codex and Gemini side by side, each in its own git worktree, and share what they learn with your team.",
+  "description": "A new way for teams to collaborate when everyone has their own AI agents: shared work plans and shared lessons, with Claude Code, Codex, Gemini and Ollama.",
   "license": "MIT",
   "main": "out/main/index.js",
   "scripts": {

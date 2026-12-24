@@ -120,6 +120,7 @@ export function App() {
         else if (c.type === 'review') openTools('review')
         else if (c.type === 'sessions') setView('sessions')
         else if (c.type === 'settings') setShowSettings(true)
+        else if (c.type === 'open-plan') (setView('sessions'), setOpenPlan(c.key))
       }),
     []
   )
@@ -225,6 +226,7 @@ export function App() {
   const waiting = sessions.filter(needsYou).length
   const [sideWidth, setSideWidth] = useSidebarWidth()
   const [plan, setPlan] = useState<Prefill | null>(null)
+  const [openPlan, setOpenPlan] = useState('')
   const split = splitId && splitId !== active?.id ? (sessions.find((s) => s.id === splitId) ?? null) : null
 
   return (
@@ -364,7 +366,7 @@ export function App() {
           })}
         </nav>
         )}
-        {view === 'sessions' && <Queue compact sessions={sessions} onOpen={openSession} prefill={plan} onPrefilled={() => setPlan(null)} />}
+        {view === 'sessions' && <Queue compact sessions={sessions} onOpen={openSession} prefill={plan} onPrefilled={() => setPlan(null)} openPlan={openPlan} onPlanOpened={() => setOpenPlan('')} />}
         <div className="spacer" />
         <div className="footer">
         <button className="team-status" onClick={() => setShowTeam(true)} title={offline.map((t) => `${t.name}: ${t.error}`).join('\n') || 'Your teams'}>
@@ -418,8 +420,8 @@ export function App() {
           <div className="empty">
             <img className="hero for-dark" src={mark} alt="" />
             <img className="hero for-light" src={markLight} alt="" />
-            <h1>Deal your agents in.</h1>
-            <p>Claude, Codex and Gemini side by side, each on its own branch, so nobody steps on anybody. Your team's lessons follow every session.</p>
+            <h1>Your agents, one team.</h1>
+            <p>Plan work with teammates who run their own agents, and share what they learn. Claude, Codex and Gemini run side by side, each on its own branch.</p>
             <button className="primary" onClick={() => setShowNew(true)}>Deal a session <kbd>{MOD}N</kbd></button>
             <SetupCheck />
           </div>

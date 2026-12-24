@@ -110,8 +110,8 @@ export function SettingsDialog({ settings, onClose }: { settings: Settings; onCl
                       onChange={(v) => set({ notifyDone: v })}
                     />
                     <Toggle
-                      label="Someone starts on your project"
-                      hint="A teammate or remote agent begins where you have a live session, so you can avoid doing the same work twice."
+                      label="Team activity and invitations"
+                      hint="A teammate invites you to a work plan, or someone begins where you have a live session, so you can avoid doing the same work twice."
                       checked={settings.notifyTeam}
                       onChange={(v) => set({ notifyTeam: v })}
                     />

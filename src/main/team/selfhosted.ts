@@ -202,7 +202,7 @@ export class SelfHostedBackend implements TeamBackend {
     return this.call('/v1/queues')
   }
 
-  saveQueue(draft: SharedQueueDraft): Promise<{ id: string }> {
+  saveQueue(draft: SharedQueueDraft & { by?: string }): Promise<{ id: string }> {
     return this.call('/v1/queues', 'POST', draft)
   }
 
