@@ -191,3 +191,21 @@ describe('reading a session from its transcripts', async () => {
     expect(p).toContain('- and 3 more')
   })
 })
+
+describe('tokens per model', () => {
+  const reply = (id: string, model: string, input: number) =>
+    JSON.stringify({ type: 'assistant', timestamp: '2026-01-01T00:00:00Z', message: { id, model, content: [], usage: { input_tokens: input, output_tokens: 1 } } })
+
+  it('keeps each Claude model apart when a session changes model', () => {
+    const u = parseClaudeUsage([reply('a', 'opus', 10), reply('b', 'sonnet', 5), reply('b', 'sonnet', 5), reply('c', 'opus', 2), reply('d', '<synthetic>', 9)].join('\n'))
+    expect(u.byModel).toEqual({ opus: { input: 12, output: 2, cacheRead: 0, cacheWrite: 0 }, sonnet: { input: 5, output: 1, cacheRead: 0, cacheWrite: 0 } })
+  })
+
+  it('splits Codex running totals by the model in use when they grew', () => {
+    const turn = (model: string) => JSON.stringify({ type: 'turn_context', payload: { model } })
+    const total = (input_tokens: number) => JSON.stringify({ type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { input_tokens } } } })
+    const u = parseCodexUsage([turn('gpt-a'), total(10), turn('gpt-b'), total(25), total(25)].join('\n'))
+    expect(u.byModel).toMatchObject({ 'gpt-a': { input: 10 }, 'gpt-b': { input: 15 } })
+    expect(u.tokens.input).toBe(25)
+  })
+})

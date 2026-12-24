@@ -94,7 +94,9 @@ export function SessionStats({ session, onError }: { session: Session; onError?:
       title:
         `Input ${compact(metrics.tokens.input)} · output ${compact(metrics.tokens.output)} · ` +
         `read from cache ${compact(metrics.tokens.cacheRead)} · written to cache ${compact(metrics.tokens.cacheWrite)}` +
-        (metrics.model ? `\nModel: ${metrics.model}` : '')
+        (Object.keys(metrics.byModel ?? {}).length > 1
+          ? Object.entries(metrics.byModel!).map(([m, t]) => `\n${shortModel(m)}: ${compact(t.input + t.output + t.cacheRead + t.cacheWrite)}`).join('')
+          : metrics.model ? `\nModel: ${metrics.model}` : '')
     })
     if (metrics.context) {
       const pct = metrics.contextWindow ? Math.round((metrics.context / metrics.contextWindow) * 100) : 0

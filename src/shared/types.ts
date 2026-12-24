@@ -177,12 +177,16 @@ export interface SessionTiming {
 }
 
 /** What the agent did, from its own transcript (Claude Code and Codex). */
+export interface TokenCounts { input: number; output: number; cacheRead: number; cacheWrite: number }
+
 export interface SessionMetrics {
   agent: AgentId
   /** Messages you sent it. */
   turns: number
   toolCalls: number
-  tokens: { input: number; output: number; cacheRead: number; cacheWrite: number }
+  tokens: TokenCounts
+  /** The same tokens by the model that used them: a session can change model part way. */
+  byModel?: Record<string, TokenCounts>
   /** Tokens in its context at the last reply. */
   context: number
   contextWindow?: number
