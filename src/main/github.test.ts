@@ -17,6 +17,9 @@ beforeEach(() => {
   writeFileSync(gh, `#!/bin/sh
 echo "$@" >> "${dir}/calls"
 case "$2" in
+  issues*) cat "${dir}/issues.json" ;;
+  -X) cat "${dir}/search.json" ;;
+  repos/*) cat "${dir}/issue.json" ;;
   user) cat "${dir}/user.json" ;;
   user/repos*) cat "${dir}/repos.json" ;;
   clone) mkdir "$4" ;;
@@ -73,6 +76,22 @@ describe.skipIf(process.platform === 'win32')('GitHub through its CLI', () => {
     expect(await github.clone('acme/app', parent)).toBe(join(parent, 'app'))
     expect(readFileSync(join(dir, 'calls'), 'utf8')).toContain(`repo clone acme/app ${join(parent, 'app')}`)
     await expect(github.clone('acme/app', parent)).rejects.toThrow('already exists')
+  })
+
+  it('lists, searches and reads issues, without the pull requests', async () => {
+    json('user.json', { login: 'dana' })
+    const raw = (number: number, over = {}) => ({ number, title: 'Crash', body: null, html_url: `https://github.com/acme/app/issues/${number}`, repository_url: 'https://api.github.com/repos/acme/app', state: 'open', labels: [], assignee: { login: 'dana' }, created_at: 'c', updated_at: 'u', ...over })
+    json('issues.json', [raw(1, { labels: [{ name: 'P1' }, { name: 'in progress' }] }), raw(2, { pull_request: {} }), raw(3, { assignee: null, html_url: 'https://evil.example' })])
+    const github = new Github(async () => gh)
+    const mine = await github.issues('mine')
+    expect(mine.issues[0]).toMatchObject({ identifier: 'acme/app#1', project: 'acme/app', team: 'acme', priority: 2, stateType: 'started', mine: true })
+    expect((await github.issues('unassigned')).issues).toEqual([expect.objectContaining({ identifier: 'acme/app#3', url: '', mine: false })])
+    json('search.json', { items: [raw(4, { state: 'closed' }), raw(5, { pull_request: {} })] })
+    expect(await github.searchIssues('@crash')).toEqual([expect.objectContaining({ state: 'Closed', stateType: 'completed' })])
+    expect(readFileSync(join(dir, 'calls'), 'utf8')).toContain('-f q=@crash is:issue involves:@me')
+    json('issue.json', raw(6))
+    expect((await github.issue('acme/app#6')).identifier).toBe('acme/app#6')
+    for (const bad of ['acme/app', 'acme/..#1', '-x/y#1']) await expect(github.issue(bad)).rejects.toThrow('owner/name#12')
   })
 
   it('refuses anything that is not owner/name', async () => {

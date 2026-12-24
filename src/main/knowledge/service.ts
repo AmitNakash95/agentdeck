@@ -180,7 +180,7 @@ export class KnowledgeService {
   pendingDecisions(): Note[] {
     const v = this.vault()
     if (!v || v.check()) return []
-    return v.notes().filter((n) => n.type === 'decision' && n.project && n.status === 'active' && !this.audited.has(n.id))
+    return v.notes().filter((n) => n.type === 'decision' && n.project && n.status === 'active' && !n.source.startsWith('agentdeck-retro:') && !this.audited.has(n.id))
   }
 
   markAudited(id: string): void {

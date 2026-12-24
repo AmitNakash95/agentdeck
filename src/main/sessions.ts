@@ -42,7 +42,7 @@ function mtimeOf(f: string): number {
   }
 }
 
-function slug(text: string): string {
+export function slug(text: string): string {
   return text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'session'
 }
 

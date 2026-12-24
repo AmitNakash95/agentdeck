@@ -252,7 +252,7 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 - **First run** checks git, the agent CLIs and `gh`, and shows the command that fixes what is missing. A window error offers Reload instead of a blank screen, and errors are logged (**Settings → General → Open log folder**, secrets blanked).
 - **Resume** after a restart (`claude --continue`, `codex resume --last`); **Archive** removes the worktree and, if you want, the branch.
 - The task is optional, and you can **rename** a session any time: double-click its name (its branch keeps its own).
-- **Start from a Linear ticket**: connect Linear in Settings, and New session lists your open tickets (or search, or type `ENG-123`). The agent starts with the ticket as its first message, the ticket shows in the session header, and AgentDeck can move it to In Progress.
+- **Start from a ticket**: **Tickets** in the sidebar (or **Choose a ticket or issue** in New session) lists your open Linear tickets and GitHub issues: yours, unassigned or everyone's. Filter by status, project or repository, team, priority and label, search, sort and group, and read one before you start. The agent gets it as its first message; an issue picks your copy of its repository, and a Linear ticket the folder you last used for its project or team. Connect Linear in Settings; GitHub uses your `gh` sign-in. AgentDeck can move a Linear ticket to In Progress. It lists up to the 300 most recently updated; search reaches further. GitHub Projects boards are not read.
 
 **Team tools**
 - AgentDeck reads the sessions it started (Claude Code and Codex, on your computer only) and spots work agents keep repeating: the same steps in a row, the same long output read again, a command that fails until the same fix, the same files read first, a command you stopped. Each idea comes with the evidence and a ready script or note.
@@ -272,6 +272,7 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 
 **Knowledge vault**
 - Point Settings at an **Obsidian vault** (or any folder) and agents write fixes, gotchas and decisions there as plain Markdown notes, so what they learn outlives the session and you can read it without any agent.
+- Connected it late? **Build from past work** drafts notes from the conversations your agents already had on your projects (Claude Code and Codex, including ones you ran outside AgentDeck in those folders). It tells you how many model calls that takes on your account before anything is sent, leaves out agent chatter and anything holding a secret, and writes only the drafts you keep.
 - Agents get three tools (`knowledge_search`, `knowledge_get`, `knowledge_save`) in Claude Code, Codex and local models. Duplicates are folded, related notes are linked, and index notes make the vault browsable.
 - Search by keyword, or by meaning with an optional local Ollama model (`bge-m3`, multilingual). The vault is off until you choose a folder, and it is an extra copy: every lesson is always saved to your team's store (or this computer) first, and a lesson an agent writes into the vault is saved there too. Nothing else leaves your computer unless you mark a note `share: team`; team lessons, tools and skills come back as reference notes. See [`docs/design/knowledge-vault.md`](docs/design/knowledge-vault.md).
 - Suggesting a lesson for the team never needed this folder: every local session already has `save_lesson`/`team_lessons` for its own team (see Suggested lessons above). `knowledge_save` is a second, independent, still-optional way to suggest one — as a note you can also read in Obsidian.
@@ -293,7 +294,7 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 - **Liquid-glass design** that follows your theme: light, dark or system, terminals and logo included. It falls back to solid surfaces with reduced transparency or increased contrast.
 - **Quiet styles**: prefer calm over glass? Pick Graphite, Slate, Sage or Sand in Settings → Appearance for solid colors with no blur or gradients, each in light and dark.
 - **Accessibility**: text size for the whole window (terminals too), reduced motion, increased contrast, always-visible focus rings, and real switches and radio groups for screen readers.
-- **Shortcuts**: `⌘N` / `Ctrl+N` new session, `⌘1`–`⌘9` / `Ctrl+1`–`9` switch session, `⌘0` / `Ctrl+0` show or hide the Overview, `⌘K` / `Ctrl+K` search, `⌘,` / `Ctrl+,` Settings, `⌘+` / `⌘−` text size.
+- **Shortcuts**: `⌘N` / `Ctrl+N` new session, `⇧⌘N` / `Ctrl+Shift+N` new session from a ticket or issue, `⌘1`–`⌘9` / `Ctrl+1`–`9` switch session, `⌘0` / `Ctrl+0` show or hide the Overview, `⌘K` / `Ctrl+K` search, `⌘,` / `Ctrl+,` Settings, `⌘+` / `⌘−` text size.
 
 ## Trust and security
 
@@ -352,7 +353,7 @@ npm run dist           # unsigned, unpacked app for this OS in dist/
 | Releases (sign, attest, draft) | `.github/workflows/release.yml`, [docs/RELEASING.md](docs/RELEASING.md) |
 | Team tools: transcript reader, detectors, delivery, sharing and trust | `src/main/tools/`, `src/renderer/src/TeamTools.tsx` |
 | Token savers: the scripts, per-project and per-team switches, delivery | `src/main/savers/`, `src/main/tools/index.ts`, `src/renderer/src/Savers.tsx`, `/v1/savers` in `server/index.mjs` |
-| Linear: tickets, encrypted key, the agent's first message | `src/main/linear.ts`, `src/renderer/src/Linear.tsx` |
+| Linear: tickets, encrypted key, the agent's first message | `src/main/linear.ts`, `src/renderer/src/TicketBrowser.tsx`, `src/renderer/src/tickets.ts` |
 | OS differences (shells, links, lookups) | `src/main/platform.ts` |
 | Team server (Node + Postgres) and its MCP endpoint | `server/index.mjs`, `server/mcp.mjs` |
 | Supabase schema | `supabase/schema.sql` |

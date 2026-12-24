@@ -2,13 +2,59 @@ import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import type { GithubRepo, GithubStatus } from '../shared/types'
+import type { GithubRepo, GithubStatus, Ticket, TicketList, TicketScope } from '../shared/types'
 import { which } from './platform'
 
 const run = promisify(execFile)
 
 /** "owner/name" as GitHub allows it: nothing that could read as an option or climb out of the chosen folder. */
 export const GITHUB_REPO = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/(?!\.{1,2}$)[A-Za-z0-9_.][\w.-]{0,99}$/
+
+export const GITHUB_ISSUE = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/(?!\.{1,2}#)[A-Za-z0-9_.][\w.-]{0,99}#\d{1,10}$/
+
+interface RawIssue {
+  number: number
+  title: string
+  body?: string | null
+  html_url: string
+  repository_url: string
+  state: string
+  labels?: { name: string }[]
+  assignee?: { login: string } | null
+  created_at: string
+  updated_at: string
+  pull_request?: unknown
+}
+
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g
+// Repositories mark priority and progress with labels, if at all.
+const PRIORITIES = [/\b(urgent|critical|p0)\b/i, /\b(high|p1)\b/i, /\b(medium|p2)\b/i, /\b(low|p3)\b/i]
+const UNDER_WAY = /\b(in[ -]progress|doing|wip)\b/i
+
+function ticket(r: RawIssue, me = ''): Ticket {
+  const repo = r.repository_url.split('/').slice(-2).join('/')
+  const labels = (r.labels ?? []).map((l) => String(l.name).replace(CONTROL, '').slice(0, 60))
+  const open = r.state === 'open'
+  const started = open && labels.some((l) => UNDER_WAY.test(l))
+  return {
+    id: `${repo}#${r.number}`,
+    identifier: `${repo}#${r.number}`,
+    title: String(r.title ?? '').replace(CONTROL, '').slice(0, 300),
+    url: /^https:\/\/github\.com\//.test(r.html_url) ? r.html_url : '',
+    state: !open ? 'Closed' : started ? 'In progress' : 'Open',
+    stateType: !open ? 'completed' : started ? 'started' : 'unstarted',
+    team: repo.split('/')[0],
+    project: repo,
+    labels,
+    assignee: r.assignee?.login ?? '',
+    mine: !!me && r.assignee?.login === me,
+    createdAt: r.created_at ?? '',
+    updatedAt: r.updated_at ?? '',
+    priority: PRIORITIES.findIndex((p) => labels.some((l) => p.test(l))) + 1,
+    description: String(r.body ?? '').replace(CONTROL, '').slice(0, 8000)
+  }
+}
 
 /**
  * GitHub through the CLI you are already signed in to: AgentDeck holds no GitHub token and talks to GitHub only
@@ -62,6 +108,38 @@ export class Github {
     return (JSON.parse(out) as { full_name: string; private: boolean; description: string | null }[])
       .filter((r) => GITHUB_REPO.test(r.full_name))
       .map((r) => ({ name: r.full_name, private: r.private, description: r.description ?? '' }))
+  }
+
+  /**
+   * Open issues of your own, shared and organization repositories: assigned to you, to nobody, or all of them.
+   * Up to three pages, most recently updated first (GitHub counts pull requests in them; those are dropped).
+   */
+  async issues(scope: TicketScope): Promise<TicketList> {
+    const issues: Ticket[] = []
+    for (let page = 1; page <= 3; page++) {
+      const out = await this.gh(['api', `issues?filter=${scope === 'mine' ? 'assigned' : 'all'}&state=open&sort=updated&per_page=100&page=${page}`])
+      const rows = JSON.parse(out) as RawIssue[]
+      const me = (await this.status()) as { login?: string }
+      for (const r of rows) if (!r.pull_request && (scope !== 'unassigned' || !r.assignee)) issues.push(ticket(r, me.login))
+      if (rows.length < 100) return { issues, more: false }
+    }
+    return { issues, more: true }
+  }
+
+  /** A text search over the issues you are involved in, closed ones too. */
+  async searchIssues(query: string): Promise<Ticket[]> {
+    // -f sends the words as they are (-F would read a file for a leading "@").
+    const out = await this.gh(['api', '-X', 'GET', 'search/issues', '-f', `q=${query} is:issue involves:@me`, '-f', 'per_page=25'])
+    const me = (await this.status()) as { login?: string }
+    return (JSON.parse(out) as { items: RawIssue[] }).items.filter((r) => !r.pull_request).map((r) => ticket(r, me.login))
+  }
+
+  /** One issue, by owner/name#12. */
+  async issue(identifier: string): Promise<Ticket> {
+    const [repo, number] = identifier.split('#')
+    if (!GITHUB_ISSUE.test(identifier)) throw new Error('Name the issue as owner/name#12.')
+    const me = (await this.status()) as { login?: string }
+    return ticket(JSON.parse(await this.gh(['api', `repos/${repo}/issues/${number}`])) as RawIssue, me.login)
   }
 
   /** Clones into a new folder under `parent` and returns it. */

@@ -4,12 +4,13 @@ import { AGENTS, MODEL_NAME, type PublishTarget } from '../shared/types'
 import { mkdirSync } from 'node:fs'
 import { basename, isAbsolute, join, sep } from 'node:path'
 import { BrowserWindow, Menu, Notification, app, clipboard, dialog, ipcMain, safeStorage, shell, nativeTheme, screen } from 'electron'
-import type { AgentId, AppCommand, BranchState, TeamToolsView, LoginSupport, NewSessionInput, SkillsView, TeamSkill, TeamSkillsView, Session, Settings, ToolDraft, ToolImportChoice } from '../shared/types'
+import type { AgentId, AppCommand, BranchState, TeamToolsView, LoginSupport, NewSessionInput, SkillsView, TeamSkill, TeamSkillsView, Session, Settings, ToolDraft, ToolImportChoice, Ticket, TicketScope } from '../shared/types'
 import { sessionMetrics } from './metrics'
 import { CLAUDE_MODELS, ollamaModels, ollamaEnv } from './commands'
 import { Projects } from './projects'
 import { SharedQueues, suggest } from './sharedqueue'
 import { Github } from './github'
+import { Retro } from './retro'
 import { askAgent, Supervisor } from './supervisor'
 import type { Consent, Person, SharedQueueDraft, SupervisorConfig } from '../shared/sharedqueue'
 import { releasesUrl, Updates } from './updates'
@@ -36,11 +37,11 @@ import { SAVERS } from './savers'
 import { saversView, setTeamSaver, syncTeamSavers } from './savers/teams'
 import { agentAvailability } from './agents'
 import { listBranches, repoKey, repoRoot, diffSinceBase } from './git'
-import { SessionManager } from './sessions'
+import { SessionManager, slug } from './sessions'
 import { KnowledgeService } from './knowledge/service'
 import type { Reference } from './knowledge/lessons'
 import { LessonsService } from './team/lessons'
-import { HOME } from './store'
+import { HOME, WORKTREES } from './store'
 import { InitialContext } from './initialcontext'
 import { Teams } from './team/registry'
 import { iconPath, kitDir } from './kit'
@@ -198,6 +199,9 @@ ipcMain.handle('github:clone', async (_e, repo: string) => {
   projects.remember(path)
   return path
 })
+const scopeOf = (s: string): TicketScope => (s === 'all' || s === 'unassigned' ? s : 'mine')
+ipcMain.handle('github:issues', (_e, scope: string) => github.issues(scopeOf(scope)))
+ipcMain.handle('github:search-issues', (_e, query: string) => github.searchIssues(String(query ?? '').slice(0, 200)))
 ipcMain.handle('queue:approve', (_e, id: string) => orchestrator.approve(id))
 ipcMain.handle('queue:remove', (_e, id: string) => orchestrator.remove(id))
 ipcMain.handle('queue:pause', (_e, paused: boolean) => orchestrator.pause(paused === true))
@@ -718,6 +722,28 @@ async function referenceNotes(): Promise<void> {
   await knowledge.importReferences(refs).catch(() => 0)
 }
 const oneLineText = (s: string) => s.replace(/\s+/g, ' ').trim().slice(0, 1500)
+const retro = new Retro(join(HOME, 'retro.json'), {
+  repos: async () => {
+    const open = sessions.list()
+    return (await projects.list(sessionRepos())).map((p) => ({
+      path: p.path,
+      key: p.key,
+      worktrees: join(WORKTREES, slug(basename(p.path))),
+      live: open.filter((s) => s.repo === p.path).map((s) => s.worktree)
+    }))
+  },
+  vault: () => knowledge.vault(),
+  ask: async (prompt, model) => {
+    const claude = await resolveAgent('claude')
+    if (!claude) throw new Error('Claude Code is not installed.')
+    return askAgent(claude, model, prompt)
+  }
+})
+ipcMain.handle('retro:plan', () => retro.plan())
+ipcMain.handle('retro:run', (_e, model: string) => retro.run(['haiku', 'sonnet', 'opus'].includes(model) ? model : 'sonnet'))
+ipcMain.handle('retro:state', () => retro.view())
+ipcMain.handle('retro:cancel', () => retro.cancel())
+ipcMain.handle('retro:save', (_e, ids: string[]) => retro.save((Array.isArray(ids) ? ids : []).map(String)))
 ipcMain.handle('knowledge:status', () => knowledge.status())
 ipcMain.handle('knowledge:search', (_e, q: string) => knowledge.search(String(q ?? '').slice(0, 500)))
 ipcMain.handle('knowledge:review', () => knowledge.review())
@@ -921,11 +947,13 @@ ipcMain.handle('sessions:create', async (_e, input: NewSessionInput) => {
 
 async function createSession(input: NewSessionInput): Promise<Session> {
   if (!input.ticket) return sessions.create(input)
+  const started = (issue: Ticket) => sessions.create(input, { prompt: ticketPrompt(issue), ticket: { identifier: issue.identifier, title: issue.title, url: issue.url } })
+  if (input.ticket.includes('#')) return started(await github.issue(input.ticket))
   const key = linearKeys.get()
   if (!key) throw new Error('Connect Linear in Settings first.')
   const client = new LinearClient(key)
   const issue = await client.get(input.ticket)
-  const session = await sessions.create(input, { prompt: ticketPrompt(issue), ticket: { identifier: issue.identifier, title: issue.title, url: issue.url } })
+  const session = await started(issue)
   // Moving the ticket is a nicety: the session runs whether or not Linear accepts it.
   if (input.startTicket) void client.start(issue.identifier).catch((e) => console.error('Linear:', (e as Error).message))
   return session
@@ -953,6 +981,11 @@ ipcMain.handle('linear:search', (_e, query: string) => {
   const key = linearKeys.get()
   if (!key) throw new Error('Connect Linear in Settings first.')
   return new LinearClient(key).search(String(query ?? '').slice(0, 200))
+})
+ipcMain.handle('linear:list', (_e, scope: string) => {
+  const key = linearKeys.get()
+  if (!key) throw new Error('Connect Linear in Settings first.')
+  return new LinearClient(key).list(scopeOf(scope))
 })
 ipcMain.handle('sessions:restart', (_e, id: string) => sessions.restart(id))
 ipcMain.handle('sessions:metrics', (_e, id: string) => {
@@ -1034,7 +1067,7 @@ ipcMain.on('sessions:menu', (e, id: string) => {
           })
           .catch(fail)
     },
-    ...(s.ticket?.url ? [{ label: `Open ${s.ticket.identifier} in Linear`, click: () => void shell.openExternal(s.ticket!.url) }] : []),
+    ...(s.ticket?.url ? [{ label: `Open ${s.ticket.identifier} ${s.ticket.url.startsWith('https://github.com/') ? 'on GitHub' : 'in Linear'}`, click: () => void shell.openExternal(s.ticket!.url) }] : []),
     { label: 'Copy branch name', click: () => clipboard.writeText(s.branch) },
     { label: 'Save learning…', click: act('learning') },
     { type: 'separator' },

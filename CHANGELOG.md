@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Tickets**: one browser for your Linear tickets and GitHub issues. Show yours, the unassigned or everyone’s; filter by status, project or repository, team, priority and label; search, sort and group; read a ticket and start a session on it. The chosen project follows the ticket, and a ticket that already has a session opens it. **⇧⌘N** (Ctrl+Shift+N) opens it.
+- **Build from past work** (Settings → Knowledge vault): Claude reads the conversations your agents already had on your projects and drafts notes a person can use without AI (decisions, gotchas, fixes, how-tos). You see how much it will read first, and choose which drafts are saved.
+
 ## 0.3.0
 
 - **Clone…** next to Browse and New picks one of your GitHub repositories (or any owner/name) and clones it. It uses your GitHub CLI sign-in; your GitHub name and avatar show in the sidebar, and your name is offered when you join a team.

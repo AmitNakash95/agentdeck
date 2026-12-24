@@ -86,7 +86,7 @@ export interface Session {
   resolved?: boolean
   /** A handoff under way, and its step. */
   handoff?: 'finishing' | 'wrapping-up' | 'exiting' | 'stopping' | 'starting'
-  /** The Linear ticket this session works on. */
+  /** The Linear ticket or GitHub issue this session works on. */
   ticket?: { identifier: string; title: string; url: string }
   /** The model the agent runs (empty: the agent's own default). */
   model?: string
@@ -285,8 +285,8 @@ export interface SearchHit {
   matches: { who: 'you' | 'agent' | 'terminal'; text: string }[]
 }
 
-/** A Linear ticket, as New session lists it. */
-export interface LinearIssue {
+/** A Linear ticket or a GitHub issue, as the ticket browser lists it. */
+export interface Ticket {
   id: string
   identifier: string
   title: string
@@ -295,9 +295,27 @@ export interface LinearIssue {
   state: string
   stateType: string
   team: string
+  /** GitHub only. */
+  labels?: string[]
+  /** The Linear project's name, or the GitHub repository (owner/name); empty when the ticket is in none. */
+  project: string
+  /** Who it is assigned to (empty: nobody), and whether that is you. */
+  assignee: string
+  mine: boolean
+  createdAt: string
+  updatedAt: string
   /** 0 none, 1 urgent, 2 high, 3 medium, 4 low. */
   priority: number
   description: string
+}
+
+/** Whose open tickets the ticket browser shows. */
+export type TicketScope = 'mine' | 'unassigned' | 'all'
+
+export interface TicketList {
+  issues: Ticket[]
+  /** There are more than were loaded. */
+  more: boolean
 }
 
 export interface LinearStatus {
@@ -445,7 +463,7 @@ export interface NewSessionInput {
   baseBranch?: string
   /** Defaults to the team this repo was last used with. */
   teamId?: string
-  /** A Linear ticket (ENG-123): the agent starts with it as its first message. */
+  /** A Linear ticket (ENG-123) or GitHub issue (owner/name#12): the agent starts with it as its first message. */
   ticket?: string
   /** With a ticket: move it to In Progress in Linear. */
   startTicket?: boolean
@@ -669,7 +687,7 @@ export interface LoginSupport {
 /** Things the menu bar / tray (or the app menu) asks the window to do. */
 export type AppCommand =
   | { type: 'session-action'; id: string; action: 'rename' | 'learning' | 'archived' | 'split' }
-  | { type: 'open-session'; id: string } | { type: 'new-session' } | { type: 'overview' } | { type: 'toggle-overview' } | { type: 'tools' } | { type: 'review' } | { type: 'sessions' } | { type: 'settings' } | { type: 'open-plan'; key: string }
+  | { type: 'open-session'; id: string } | { type: 'new-session' } | { type: 'tickets' } | { type: 'overview' } | { type: 'toggle-overview' } | { type: 'tools' } | { type: 'review' } | { type: 'sessions' } | { type: 'settings' } | { type: 'open-plan'; key: string }
 
 /** One team found in a backup file, and the lessons it holds. */
 export interface BackupFileTeam {
@@ -751,6 +769,14 @@ export interface Api {
   /** Who the GitHub CLI is signed in as; `fresh` asks again. */
   githubStatus(fresh?: boolean): Promise<GithubStatus>
   githubRepos(): Promise<GithubRepo[]>
+  githubIssues(scope: TicketScope): Promise<TicketList>
+  githubSearchIssues(query: string): Promise<Ticket[]>
+  /** Building the vault from past conversations: what it would read, the run, and the notes you keep. */
+  retroPlan(): Promise<RetroPlan>
+  retroRun(model: string): Promise<RetroState>
+  retroState(): Promise<RetroState>
+  retroCancel(): Promise<void>
+  retroSave(ids: string[]): Promise<{ saved: number; skipped: number }>
   /** Asks where to put it, then clones. null: cancelled. */
   githubClone(repo: string): Promise<string | null>
   sharedQueues(): Promise<TeamQueues[]>
@@ -881,7 +907,8 @@ export interface Api {
   linearConnect(key: string): Promise<LinearStatus>
   linearDisconnect(): Promise<LinearStatus>
   /** Your open tickets, or a search (text or ENG-123). */
-  linearSearch(query: string): Promise<LinearIssue[]>
+  linearSearch(query: string): Promise<Ticket[]>
+  linearList(scope: TicketScope): Promise<TicketList>
   /** Every team you are in, with each one's connection status. */
   teams(): Promise<TeamsView>
   /** Adds a team from a URL and token (checked first; rejects with the reason when it does not answer). */
@@ -1088,4 +1115,29 @@ export interface GithubRepo {
   name: string
   private: boolean
   description: string
+}
+
+export interface RetroPlan {
+  conversations: number
+  projects: number
+  calls: number
+  /** Conversations that wait for another run. */
+  left: number
+}
+
+export interface RetroCandidate {
+  id: string
+  project: string
+  title: string
+  body: string
+  type: string
+  tags: string[]
+}
+
+export interface RetroState {
+  running: boolean
+  done: number
+  total: number
+  notes: RetroCandidate[]
+  error?: string
 }
