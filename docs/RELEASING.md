@@ -6,6 +6,9 @@
    attests the build provenance with Sigstore. Then it opens a **draft** release with the files and `SHA256SUMS.txt`.
 4. Read the draft, then publish it.
 
+If a platform's build never gets a runner (GitHub cancels it, usually macOS), the draft is made without its files and says so.
+Publishing such a release as the latest one breaks that platform's download links and update check until the next full release.
+
 A release candidate works the same: set `package.json` to `0.1.0-rc.1`, merge, tag `v0.1.0-rc.1`. A tag with a
 suffix makes a draft marked as a pre-release, which the in-app updater offers only to people already on a pre-release (a normal release it offers to everyone).
 For the final release set the version back to `0.1.0` and tag `v0.1.0`.
