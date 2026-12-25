@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { DEFAULT_SETTINGS, type Session, type Settings } from '../shared/types'
-import { checkEnvironment } from './environment'
+import { checkEnvironment, printed } from './environment'
 import { logError } from './log'
 import { Orchestrator, type Host } from './orchestrator'
 import { drainInbox, readView, writeView } from './parallel'
@@ -111,11 +111,27 @@ describe('small edges', () => {
   })
 
   it('reports gh that is installed but signed out, using the default checks too', async () => {
-    const out = await checkEnvironment(async () => '/bin/x', async () => false, async () => '/bin/agent')
+    const out = await checkEnvironment(async () => '/bin/x', async () => false, async () => '/bin/agent', async () => '')
     expect(out.find((c) => c.id === 'gh')).toMatchObject({ ok: false, fix: 'gh auth login' })
     const signedIn = await checkEnvironment(async () => '/bin/x', undefined, async () => null)
     expect(signedIn.find((c) => c.id === 'claude')?.ok).toBe(false)
   })
+
+  it('says when an agent is installed but not signed in, and only when the CLI says so', async () => {
+    const answers: Record<string, string> = { "auth status": '{ "loggedIn": false }', 'login status': 'Not logged in' }
+    const check = (read: (c: string) => Promise<string>) => checkEnvironment(async () => '/bin/x', async () => true, async () => '/bin/agent', read)
+    const out = await check(async (c) => Object.entries(answers).find(([status]) => c.endsWith(status))?.[1] ?? '')
+    expect(out.find((c) => c.id === 'claude')).toMatchObject({ ok: false, label: 'Claude Code (not signed in)', fix: 'claude auth login', command: true })
+    expect(out.find((c) => c.id === 'codex')).toMatchObject({ ok: false, fix: 'codex login' })
+    expect(out.find((c) => c.id === 'gemini')?.ok).toBe(true)
+    const unsure = await check(async () => "error: unknown command 'auth'")
+    expect(unsure.filter((c) => !c.ok)).toEqual([])
+  })
+
+  it('reads what a status command wrote, also when it fails', async () => {
+    expect(await printed('echo signed-out')).toContain('signed-out')
+    expect(await printed('echo not-logged-in; exit 1')).toContain('not-logged-in')
+  }, 30_000)
 
   it('keeps only sound queue settings and commands', () => {
     const s = sanitize({ maxParallel: 99, queueTokenBudget: -1, repoSetup: { '/a': 'npm i', '/b': ' ', '/c': 3 }, repoCheck: { '/a': 'npm test' } })

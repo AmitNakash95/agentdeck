@@ -90,6 +90,20 @@ export function Changes({ session, onError }: { session: Session; onError: (m: s
       ) : !files.length ? (
         <p className="muted pad">No changes since {session.baseBranch}.</p>
       ) : (
+        <>
+        {files.length > 1 && (
+          <div className="file-tools">
+            {pending.length > 1 && (
+              <>
+                <button className="link" disabled={!skipped.size || chosen.length === pending.length} onClick={() => setSkipped(new Set())}>Select all</button>
+                <button className="link" disabled={!chosen.length} onClick={() => setSkipped(new Set(pending.map((f) => f.path)))}>Select none</button>
+              </>
+            )}
+            <span className="spacer" />
+            <button className="link" disabled={files.every((f) => isOpen(f.path))} onClick={() => setOpen(new Set(files.map((f) => f.path)))}>Expand all</button>
+            <button className="link" disabled={!files.some((f) => isOpen(f.path))} onClick={() => setOpen(new Set())}>Collapse all</button>
+          </div>
+        )}
         <ul className="file-list">
           {files.map((f) => {
             const chunk = chunkFor(chunks, f.path)
@@ -118,6 +132,7 @@ export function Changes({ session, onError }: { session: Session; onError: (m: s
             )
           })}
         </ul>
+        </>
       )}
     </div>
   )

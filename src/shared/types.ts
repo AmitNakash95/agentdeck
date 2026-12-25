@@ -598,6 +598,8 @@ export interface EnvironmentCheck {
   required: boolean
   /** When not ok: the command or step that fixes it. */
   fix?: string
+  /** The fix is a command to run as it stands, so it can be copied. */
+  command?: boolean
 }
 
 export interface Settings {

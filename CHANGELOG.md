@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.1
+
+- **The first-run check says when Claude Code or Codex is installed but not signed in**, with the command that signs in
+  ([#63](https://github.com/AmitNakash95/agentdeck/issues/63)). Gemini CLI has no command that tells.
+- **A Copy button** next to each fix command there ([#62](https://github.com/AmitNakash95/agentdeck/issues/62)).
+- **Changes tab:** Select all / none, and Expand all / Collapse all
+  ([#61](https://github.com/AmitNakash95/agentdeck/issues/61)).
+
 ## 0.9.0
 
 ### Profiles
