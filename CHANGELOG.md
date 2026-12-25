@@ -15,6 +15,7 @@
 ### Documentation
 
 - README, security notes, comparison, test figures, website and screenshots match the current app.
+- The README is rewritten for newcomers; the full feature list is in [docs/features.md](docs/features.md).
 - The website now shows the app itself, gives your own agents and team work their own places, has section links and takes
   less scrolling.
 
