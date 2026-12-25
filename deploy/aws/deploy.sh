@@ -26,7 +26,8 @@ REGISTRY="$(terraform output -raw registry)"
 
 echo "Step 2/3: build and push the server image (linux/arm64 for Fargate ARM)"
 aws ecr get-login-password --region "$REGION" | docker login --username AWS --password-stdin "${REGISTRY%%/*}"
-TAG="$(git -C ../.. rev-parse --short HEAD 2>/dev/null || date +%s)"
+# Tags cannot be reused (the registry is immutable), so deploying a commit again needs a new one.
+TAG="$(git -C ../.. rev-parse --short HEAD 2>/dev/null || echo image)-$(date +%s)"
 IMAGE="$REGISTRY:$TAG"
 docker buildx build --platform linux/arm64 --tag "$IMAGE" --push ../../server
 

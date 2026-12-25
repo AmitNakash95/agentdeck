@@ -265,16 +265,19 @@ export function renderNote(n: Note): string {
   return fm.join('\n')
 }
 
+/** Edits the frontmatter only: a line in the body that looks like a field is the writer's text. */
+const inFront = (text: string, edit: (front: string) => string) => text.replace(/^---\r?\n[\s\S]*?\r?\n---/, edit)
+
 /** Adds a "seen again" line to an existing note's text and moves `updated` forward. Everything else is untouched. */
 export function addSeen(text: string, line: string, today: string): string {
-  let out = text.replace(/\r\n?/g, '\n').replace(/^(updated:[ \t]*).*$/m, (_m, p: string) => `${p}${today}`)
+  let out = inFront(text.replace(/\r\n?/g, '\n'), (front) => front.replace(/^(updated:[ \t]*).*$/m, (_m, p: string) => `${p}${today}`))
   if (!out.includes(SEEN_MARK)) out = `${out.replace(/\n*$/, '\n')}\n${SEEN_MARK}\n`
   return out.replace(SEEN_MARK, `${SEEN_MARK}\n- ${oneLine(line)}`).replace(/\n*$/, '\n')
 }
 
 /** Marks a note as replaced (status line only). */
 export function markSuperseded(text: string, today: string): string {
-  return text.replace(/^status:[ \t]*.*$/m, 'status: superseded').replace(/^(updated:[ \t]*).*$/m, (_m, p: string) => `${p}${today}`)
+  return inFront(text, (front) => front.replace(/^status:[ \t]*.*$/m, 'status: superseded').replace(/^(updated:[ \t]*).*$/m, (_m, p: string) => `${p}${today}`))
 }
 
 /** The one line that says when a note applies: its **When:** line, else its first sentence. */

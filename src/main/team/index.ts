@@ -1,4 +1,5 @@
 import { chmodSync, existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs'
+import { readSaved, writeWhole } from '../safe-write'
 import { hostname, userInfo } from 'node:os'
 import { join } from 'node:path'
 import type { Decision, Learning, Member, Presence, Session, TeamConfig, TeamInfo, TeamStatus, TeamSummary, TicketHolder } from '../../shared/types'
@@ -76,11 +77,7 @@ export class Team {
   }
 
   private readConfig(): TeamConfig {
-    try {
-      return JSON.parse(readFileSync(this.configFile, 'utf8')) as TeamConfig
-    } catch {
-      return { backend: 'local', user: userInfo().username }
-    }
+    return readSaved<TeamConfig>(this.configFile, { backend: 'local', user: userInfo().username })
   }
 
   /** Checks the new backend first, so a typo never replaces a working setup. */
@@ -258,27 +255,19 @@ export class Team {
   // Learnings ---------------------------------------------------------------
 
   private outbox(): Learning[] {
-    try {
-      return JSON.parse(readFileSync(this.outboxFile, 'utf8')) as Learning[]
-    } catch {
-      return []
-    }
+    return readSaved<Learning[]>(this.outboxFile, [])
   }
 
   private setOutbox(items: Learning[]): void {
-    writeFileSync(this.outboxFile, JSON.stringify(items, null, 2))
+    writeWhole(this.outboxFile, JSON.stringify(items, null, 2))
   }
 
   private decisionOutbox(): Decision[] {
-    try {
-      return JSON.parse(readFileSync(this.decisionOutboxFile, 'utf8')) as Decision[]
-    } catch {
-      return []
-    }
+    return readSaved<Decision[]>(this.decisionOutboxFile, [])
   }
 
   private setDecisionOutbox(items: Decision[]): void {
-    writeFileSync(this.decisionOutboxFile, JSON.stringify(items, null, 2))
+    writeWhole(this.decisionOutboxFile, JSON.stringify(items, null, 2))
   }
 
   /** A lesson a person saves: approved at once (an AI agent's lesson goes through suggestLesson instead). */

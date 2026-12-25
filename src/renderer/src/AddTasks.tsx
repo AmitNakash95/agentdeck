@@ -7,6 +7,7 @@ import { ModelPicker } from './ModelPicker'
 import { SupervisorBox } from './SupervisorBox'
 import { ProjectPicker } from './ProjectPicker'
 import { ConsentBoxes } from './SharedQueues'
+import { backdrop } from './backdrop'
 
 const AGENT_IDS = (Object.keys(AGENTS) as AgentId[]).filter((a) => a !== 'shell')
 const short = (s: string) => s.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
@@ -102,7 +103,7 @@ export function AddTasks({ projects, teams, settings, editing, prefill, onProjec
   }
 
   return createPortal(
-    <div className="modal-bg" onClick={onClose}>
+    <div className="modal-bg" {...backdrop(onClose, !!text.trim())}>
       <form className="modal wide add-tasks" role="dialog" aria-label={editing ? 'Edit work plan' : 'Add tasks'} onClick={(e) => e.stopPropagation()} onSubmit={(e) => (e.preventDefault(), !blocked && void submit(!team))}>
         <h2>{editing ? 'Edit work plan' : team ? 'Work plan' : 'Add tasks'}</h2>
         <p className="modal-sub">{team ? 'Split tasks between you and your teammates, each with their own agents.' : 'Each line runs as its own session, on its own branch.'}</p>

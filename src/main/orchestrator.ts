@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { writeOwnFile } from './safe-write'
+import { existsSync, writeFileSync } from 'node:fs'
+import { readSaved, writeOwnFile, writeWhole } from './safe-write'
 import { join } from 'node:path'
 import type { NewSessionInput, QueueState, QueueTask, Session, Settings } from '../shared/types'
 import { git } from './git'
@@ -38,13 +38,6 @@ export interface Files {
   history: string
 }
 
-const readJson = <T>(file: string, fallback: T): T => {
-  try {
-    return JSON.parse(readFileSync(file, 'utf8')) as T
-  } catch {
-    return fallback
-  }
-}
 
 export async function changedFiles(worktree: string, base: string): Promise<string[]> {
   const mergeBase = (await git(worktree, ['merge-base', base, 'HEAD'])).trim()
@@ -86,9 +79,9 @@ export class Orchestrator {
     private readonly files: Files,
     private readonly deps = { changedFiles, fingerprint, runCheck }
   ) {
-    const saved = readJson<Partial<QueueState>>(files.queue, {})
+    const saved = readSaved<Partial<QueueState>>(files.queue, {})
     this.state = { tasks: Array.isArray(saved.tasks) ? saved.tasks : [], paused: saved.paused === true, spentTokens: saved.spentTokens ?? 0 }
-    this.history = readJson<HistoryEntry[]>(files.history, [])
+    this.history = readSaved<HistoryEntry[]>(files.history, [])
   }
 
   queue(): QueueState {
@@ -96,7 +89,7 @@ export class Orchestrator {
   }
 
   private save(): void {
-    writeFileSync(this.files.queue, JSON.stringify(this.state), { mode: 0o600 })
+    writeWhole(this.files.queue, JSON.stringify(this.state), 0o600)
   }
 
   add(tasks: Omit<QueueTask, 'id' | 'status' | 'createdAt'>[], status: 'queued' | 'proposed' = 'queued'): void {
@@ -265,7 +258,10 @@ export class Orchestrator {
       // Just started: give the agent time to begin before "quiet" can mean "finished".
       if (s && (Date.now() - (t.startedAt ?? 0) < 30_000 || !this.finished(s))) continue
       const files = s ? await this.deps.changedFiles(s.worktree, s.baseBranch).catch(() => []) : []
-      t.status = s && s.check?.state !== 'gave-up' && !(s.status === 'exited' && s.exitCode) ? 'done' : 'failed'
+      // No exit code means it was stopped, or AgentDeck closed under it: only an agent that said it was done, finished.
+      const cut = s?.status === 'exited' && s.exitCode === undefined && s.attention !== 'done'
+      t.status = s && !cut && s.check?.state !== 'gave-up' && !(s.status === 'exited' && s.exitCode) ? 'done' : 'failed'
+      if (cut) t.error = 'Stopped before it finished.'
       if (s) {
         const usage = sessionMetrics(s)?.tokens
         if (usage) this.state.spentTokens += usage.input + usage.output + usage.cacheWrite

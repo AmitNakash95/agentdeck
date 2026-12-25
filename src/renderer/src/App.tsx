@@ -25,6 +25,7 @@ import { TeamDialog } from './TeamDialog'
 import { ContextNote } from './InitialContext'
 import { SettingsDialog } from './SettingsDialog'
 import { LearningDialog } from './LearningDialog'
+import { backdrop } from './backdrop'
 import mark from '../../../assets/brand/mark.svg'
 import markLight from '../../../assets/brand/mark-light.svg'
 
@@ -92,6 +93,7 @@ export function App() {
     return window.api.onSettings(setSettings)
   }, [])
   useAppearance(settings)
+  const openRef = useRef<(id: string) => void>(() => {})
   // The app menu and the menu bar / tray icon.
   useEffect(
     () =>
@@ -111,11 +113,11 @@ export function App() {
             setSplitIdState((cur) => (cur === c.id ? null : cur))
             setActiveId((cur) => (cur === c.id ? null : cur))
           } else {
-            openSession(c.id)
+            openRef.current(c.id)
             // The session view picks this up once it shows that session.
             setPendingAction({ id: c.id, action: c.action, n: Date.now() })
           }
-        } else if (c.type === 'open-session') openSession(c.id)
+        } else if (c.type === 'open-session') openRef.current(c.id)
         else if (c.type === 'new-session') setShowNew(true)
         else if (c.type === 'tickets') (setShowNew(false), setStartOn(null), setBrowsing(true))
         else if (c.type === 'overview') setPanel(true)
@@ -164,6 +166,7 @@ export function App() {
     else setActiveId(id)
     setView('sessions')
   }
+  openRef.current = openSession
   const [popped, setPopped] = useState(false)
   useEffect(() => {
     void window.api.overviewWindowOpen().then(setPopped)
@@ -700,10 +703,7 @@ function SessionView({
       <SessionStats session={session} onError={setError} />
       {error && <div className="error" onClick={() => setError('')}>{error}</div>}
       <div className="term-wrap" style={{ display: tab === 'terminal' ? 'flex' : 'none' }}>
-        <div className="term-wrap" style={{ display: tab === 'terminal' ? 'flex' : 'none' }}>
         <TerminalPane id={session.id} visible={tab === 'terminal'} />
-        <StoppedNotice session={session} onResume={() => void run(window.api.restart(session.id))} />
-      </div>
         <StoppedNotice session={session} onResume={() => void run(window.api.restart(session.id))} />
       </div>
       {tab === 'changes' && <Changes session={session} onError={setError} />}
@@ -777,6 +777,11 @@ function NewSession({
   const [title, setTitle] = useState(initialTicket ? `${initialTicket.identifier} ${initialTicket.title}` : '')
   const [ticket, setTicket] = useState<Ticket | null>(initialTicket)
   const [choosing, setChoosing] = useState(false)
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && !choosing && onClose()
+    window.addEventListener('keydown', esc)
+    return () => window.removeEventListener('keydown', esc)
+  }, [choosing, onClose])
   const [startTicket, setStartTicket] = useState(localStorage.getItem('agentdeck.startTicket') !== 'false')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -856,9 +861,13 @@ function NewSession({
       .then((b) => {
         setBranches(b)
         setBase((cur) => (b.includes(cur) ? cur : b.includes('main') ? 'main' : b[0] ?? ''))
-        setError('')
+        setError(b.length ? '' : 'This repository has no commits yet. Make a first commit, then start a session.')
       })
-      .catch(() => setError('Not a git repository'))
+      .catch(() => {
+        setBranches([])
+        setBase('')
+        setError('Not a git repository')
+      })
   }, [repo])
 
   useEffect(() => setSetup(setups[repo] ?? ''), [repo, setups])
@@ -902,7 +911,7 @@ function NewSession({
   }
 
   return (
-    <div className="modal-bg" onClick={onClose}>
+    <div className="modal-bg" {...backdrop(onClose, !!(title.trim() || queued.trim() || from.trim()))}>
       <form
         className="modal"
         onClick={(e) => e.stopPropagation()}

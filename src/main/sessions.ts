@@ -188,7 +188,8 @@ export class SessionManager extends EventEmitter {
     if (!k) return
     for (const n of k.pendingDecisions()) {
       const mine = this.sessions.filter((x) => x.repoKey === n.project)
-      const s = mine.find((x) => this.teams.get(x.teamId).id === n.team) ?? mine[0]
+      // A note names its team; one that no open session belongs to waits, rather than going to another team.
+      const s = n.team ? mine.find((x) => [this.teams.get(x.teamId).id, this.teams.get(x.teamId).name].includes(n.team!)) : mine[0]
       if (!s) continue
       const team = this.teams.get(s.teamId)
       await team.refreshRules()
@@ -221,7 +222,8 @@ export class SessionManager extends EventEmitter {
     const agent = k.pendingLessons().filter((n) => !ids.has(n.id))
     for (const n of [...explicit, ...agent]) {
       const mine = this.sessions.filter((x) => x.repoKey === n.project)
-      const s = mine.find((x) => this.teams.get(x.teamId).id === n.team) ?? mine[0]
+      // A note names its team; one that no open session belongs to waits, rather than going to another team.
+      const s = n.team ? mine.find((x) => [this.teams.get(x.teamId).id, this.teams.get(x.teamId).name].includes(n.team!)) : mine[0]
       if (!s) continue
       const team = this.teams.get(s.teamId)
       // Marking a note `share: team` means "a team"; agent lessons also belong in the Personal store.
@@ -299,7 +301,9 @@ export class SessionManager extends EventEmitter {
       model = (await ollamaModels())[0] ?? ''
       if (!model) throw new Error('Ollama has no models, or is not running. Start it and pull one, e.g. `ollama pull qwen3-coder`.')
     }
-    const baseBranch = input.baseBranch || (await g.currentBranch(repo))
+    let baseBranch = input.baseBranch || (await g.currentBranch(repo))
+    // A detached HEAD: compare against the commit itself, as "HEAD" would mean the session's own branch.
+    if (baseBranch === 'HEAD') baseBranch = (await g.git(repo, ['rev-parse', 'HEAD'])).trim()
     // The team, checked before anything is created: a repository its team does not accept (the admin's list, or the
     // repository's .agentdeck.json) is refused when you chose that team, and stays Personal when it was only the default.
     const key = await g.repoKey(repo)
@@ -350,6 +354,7 @@ export class SessionManager extends EventEmitter {
       id,
       // No task given: name it for the agent; rename it any time.
       title: title || `${AGENTS[input.agent].label} session`,
+      ...(existing && { borrowed: true }),
       ...(input.privateTitle && { privateTitle: true }),
       // Personal is shared with nobody, so there is nothing to hide there.
       ...(input.hidden && teamId !== PERSONAL && { hidden: true }),
@@ -1000,7 +1005,8 @@ export class SessionManager extends EventEmitter {
     await this.stop(id)
     // Remove the link to the shared context first, so deleting the worktree can never reach into it.
     unlinkDir(join(s.worktree, '.agentdeck'))
-    await g.removeWorktree(s.repo, s.worktree, s.branch, deleteBranch)
+    // A branch that was here before the session is never deleted with it.
+    await g.removeWorktree(s.repo, s.worktree, s.branch, deleteBranch && !s.borrowed)
     this.sessions = this.sessions.filter((x) => x.id !== id)
     this.changed()
     if (s.ticket) void this.teams.get(s.teamId).releaseClaims(s.id)

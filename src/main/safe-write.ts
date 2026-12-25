@@ -1,4 +1,4 @@
-import { closeSync, constants, lstatSync, openSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs'
+import { closeSync, constants, lstatSync, openSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, sep } from 'node:path'
 
 /**
@@ -39,4 +39,34 @@ export function staysInside(root: string, path: string): boolean {
     }
   }
   return !isLink(path)
+}
+
+/**
+ * A saved JSON file, or `fallback` when there is none. A file that will not parse is set aside as `<file>.unreadable-<time>`
+ * before anything writes over it, so what was in it can still be recovered.
+ */
+export function readSaved<T>(file: string, fallback: T): T {
+  let text: string
+  try {
+    text = readFileSync(file, 'utf8')
+  } catch {
+    return fallback
+  }
+  try {
+    return JSON.parse(text) as T
+  } catch {
+    try {
+      renameSync(file, `${file}.unreadable-${Date.now()}`)
+    } catch {
+      /* gone meanwhile */
+    }
+    return fallback
+  }
+}
+
+/** Writes a whole file or nothing: a crash part-way leaves the old one. */
+export function writeWhole(file: string, text: string, mode?: number): void {
+  const tmp = `${file}.tmp`
+  writeFileSync(tmp, text, mode === undefined ? {} : { mode })
+  renameSync(tmp, file)
 }

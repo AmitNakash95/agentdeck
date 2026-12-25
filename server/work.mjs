@@ -2,6 +2,9 @@
 // other tools can read (GET /v1/events) or be sent (a webhook). Nothing here is free text: ids, names, states and times.
 import { createHmac } from 'node:crypto'
 
+/** Live sessions, and ticket claims, one member can have at once. */
+export const MAX_LISTED = 200
+
 /** A Linear ticket (ENG-12) or a GitHub issue (owner/name#12). */
 export const TICKET = /^([A-Za-z][A-Za-z0-9_]{0,30}-\d{1,9}|[\w.-]{1,100}\/[\w.-]{1,100}#\d{1,9})$/
 
@@ -30,7 +33,7 @@ export function work({ pool, webhookUrl, webhookSecret, send = fetch }) {
     if (!webhookUrl) return
     const body = JSON.stringify({ version: EVENTS_VERSION, events: [event] })
     const signature = webhookSecret ? { 'x-agentdeck-signature': `sha256=${createHmac('sha256', webhookSecret).update(body).digest('hex')}` } : {}
-    void Promise.resolve(send(webhookUrl, { method: 'POST', headers: { 'content-type': 'application/json', ...signature }, body, signal: AbortSignal.timeout(5000) })).catch((e) =>
+    void Promise.resolve(send(webhookUrl, { method: 'POST', headers: { 'content-type': 'application/json', ...signature }, body, signal: AbortSignal.timeout(5000) })).then((r) => r?.body?.cancel()).catch((e) =>
       console.error('webhook:', e.message)
     )
   }
@@ -45,6 +48,9 @@ export function work({ pool, webhookUrl, webhookSecret, send = fetch }) {
 
   /** The first to claim a ticket holds it: someone else's live claim is left as it is. */
   async function claim(ticket, s) {
+    // A limit on what one member can hold, so nobody can take every ticket number there is.
+    const held = await pool.query(`select count(*)::int as n from ticket_claims where member = $1 and ticket <> $2 and ${LIVE}`, [s.member, ticket])
+    if (held.rows[0].n >= MAX_LISTED) return
     const { rows } = await pool.query(
       `insert into ticket_claims (ticket, repo, member, user_name, session, agent) values ($1, $2, $3, $4, $5, $6)
        on conflict (ticket) do update set repo = $2, member = $3, user_name = $4, session = $5, agent = $6, renewed_at = now(),
@@ -79,6 +85,12 @@ export function work({ pool, webhookUrl, webhookSecret, send = fetch }) {
       )
       for (const r of rows) await record('ticket.released', { repo: r.repo, user: r.user_name, session: r.session, agent: r.agent, tickets: [r.ticket] })
       return rows.length
+    },
+
+    /** How many live sessions one member has listed. */
+    async listed(member) {
+      const { rows } = await pool.query(`select count(*)::int as n from presence where owner = $1 and updated_at > now() - interval '2 minutes'`, [member])
+      return rows[0].n
     },
 
     async claims(member) {

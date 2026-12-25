@@ -7,7 +7,7 @@ import pg from 'pg'
 import { mcp } from './mcp.mjs'
 import { normalizeRule, refusal, RepoRules, ruleSql } from './repos.mjs'
 import { queueRoutes } from './queues.mjs'
-import { TICKET, work } from './work.mjs'
+import { MAX_LISTED, TICKET, work } from './work.mjs'
 import { ContextError, TEAM_SCOPE, contextInput, contextRow } from './context.mjs'
 import { decisionRow, norm, record, verdict } from './review.mjs'
 import { badValue, oneLine, pathsClash, requestUrl } from './input.mjs'
@@ -338,6 +338,13 @@ const log = work({ pool, webhookUrl: process.env.WEBHOOK_URL, webhookSecret: pro
 
 const AGENT_PREFIX = 'agent_'
 // Besides /mcp: what the hook reporter calls. Everything else, saving an approved lesson above all, needs a person's token.
+/** A member's proposals wait for an admin, and each can be large: a limit keeps the list readable and the database small. */
+async function roomToPropose(table, who) {
+  if (who.role === 'admin') return
+  const { rows } = await pool.query(`select count(*)::int as n from ${table} where author_id = $1 and status = 'proposed'`, [ownerOf(who)])
+  if (rows[0].n >= 50) throw new HttpError(429, 'you have 50 proposals waiting; an admin needs to review some first')
+}
+
 const AGENT_ROUTES = new Set(['PUT /v1/presence', 'DELETE /v1/presence', 'GET /v1/claims'])
 
 const routes = {
@@ -409,6 +416,7 @@ const routes = {
     if (set.scope !== TEAM_SCOPE) await acceptRepo(set.scope)
     const id = randomUUID()
     await pool.query("delete from initial_context where scope = $1 and author_id = $2 and status = 'proposed'", [set.scope, ownerOf(who)])
+    await roomToPropose('initial_context', who)
     await pool.query(
       "insert into initial_context (id, scope, mode, prompt, files, author, author_id, status) values ($1, $2, $3, $4, $5, $6, $7, 'proposed')",
       [id, set.scope, set.mode, set.prompt, JSON.stringify(set.files), who.name, ownerOf(who)]
@@ -448,6 +456,7 @@ const routes = {
   'POST /v1/skills': async (req, _url, who) => {
     const s = skillInput(await body(req))
     const id = randomUUID()
+    await roomToPropose('skills', who)
     await pool.query(
       "insert into skills (id, name, description, files, author, author_id, status) values ($1, $2, $3, $4, $5, $6, 'proposed')",
       [id, s.name, s.description, JSON.stringify(s.files), who.name, ownerOf(who)]
@@ -487,6 +496,7 @@ const routes = {
     const t = toolInput(await body(req))
     await acceptRepo(t.repoKey)
     const id = randomUUID()
+    await roomToPropose('team_tools', who)
     await pool.query(
       "insert into team_tools (id, repo_key, repo_name, type, name, description, content, sha256, author, author_id, status) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'proposed')",
       [id, t.repoKey, t.repoName, t.type, t.name, t.description, t.content, sha256(t.content), who.name, ownerOf(who)]
@@ -755,6 +765,8 @@ const routes = {
       const ttl = p.ttlMinutes === undefined ? 1 : p.ttlMinutes
       if (!Number.isInteger(ttl) || ttl < 1 || ttl > 240) throw new HttpError(400, 'invalid ttlMinutes')
       const before = (await pool.query('select status, tickets from presence where id = $1', [s.session])).rows[0]
+      // One member cannot fill the list and push everyone else off it.
+      if (!before && who.role !== 'admin' && (await log.listed(s.member)) >= MAX_LISTED) continue
       const { rowCount } = await pool.query(
         // A row belongs to whoever created it; others (except the admin) cannot change it. Members appear under
         // their own name.
@@ -835,8 +847,10 @@ const handleMcp = mcp({
 createServer(async (req, res) => {
   const url = requestUrl(req.url)
   const send = (status, data) => {
+    // Turned into text first: an answer too big to be a string then fails like any error, not after the headers.
+    const text = JSON.stringify(data)
     res.writeHead(status, { 'content-type': 'application/json' })
-    res.end(JSON.stringify(data))
+    res.end(text)
   }
   try {
     if (!url) return send(400, { error: 'bad request' })
@@ -869,6 +883,7 @@ createServer(async (req, res) => {
     if (e instanceof HttpError) return send(e.status, { error: e.message })
     if (badValue(e)) return send(400, { error: 'invalid value' })
     console.error(e)
+    if (res.headersSent) return res.destroy()
     send(500, { error: 'internal error' })
   }
 }).listen(Number(PORT), () => console.log(`AgentDeck team server on :${PORT}`))

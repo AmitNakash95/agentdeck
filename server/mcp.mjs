@@ -5,7 +5,7 @@
 //
 //   claude mcp add --transport http agentdeck https://<server>/mcp --header "Authorization: Bearer <token>"
 
-import { TICKET } from './work.mjs'
+import { MAX_LISTED, TICKET } from './work.mjs'
 import { oneLine } from './input.mjs'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { record, verdict } from './review.mjs'
@@ -233,6 +233,7 @@ export function mcp({ pool, log, teamName, version, kind = 'selfhosted', publicU
       await accepted(key)
       const status = a.status === 'waiting' ? 'waiting' : 'running'
       const id = `mcp-${randomUUID()}`
+      if (who.id && (await log.listed(who.id)) >= MAX_LISTED) throw new ToolError(`You already have ${MAX_LISTED} sessions listed. End some with end_session.`)
       const mins = minutes(a.ttl_minutes)
       const ticket = optional(a.ticket, 'ticket')
       if (ticket && !TICKET.test(ticket)) throw new ToolError('"ticket" should be a Linear id (ENG-12) or a GitHub issue (owner/name#12)')

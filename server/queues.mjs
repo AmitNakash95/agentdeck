@@ -66,7 +66,8 @@ export function queueRoutes({ pool, body, HttpError, acceptRepo, newId }) {
     'GET /v1/queues': async (_req, _url, who) => {
       const [{ rows }, people, creator] = await Promise.all([
         pool.query(
-          'select id, owner, doc from team_queues where owner = $1 or doc->\'members\' ? $1 order by updated_at desc limit 100',
+          // Your own first: queues others invite you to cannot push yours off the list.
+          'select id, owner, doc from team_queues where owner = $1 or doc->\'members\' ? $1 order by (owner = $1) desc, updated_at desc limit 100',
           [me(who)]
         ),
         pool.query('select id, name from members where revoked_at is null order by name limit 500'),
@@ -109,6 +110,8 @@ export function queueRoutes({ pool, body, HttpError, acceptRepo, newId }) {
         return { id: row.id }
       }
       const id = newId()
+      const owned = await pool.query('select count(*)::int as n from team_queues where owner = $1', [me(who)])
+      if (owned.rows[0].n >= 50) throw new HttpError(429, 'you have 50 shared queues; delete one first')
       await pool.query('insert into team_queues (id, owner, doc) values ($1, $2, $3)', [id, me(who), doc])
       return { id }
     },

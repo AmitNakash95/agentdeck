@@ -353,6 +353,15 @@ if (process.env.SKIP_DOCKER) {
         const statuses: number[] = []
         for (let i = 0; i < 40; i++) statuses.push((await as(`wrong-token-${i}`, '/v1/whoami', undefined, 'GET')).status)
         check(statuses.includes(429) && (await as(m, '/v1/whoami', undefined, 'GET')).ok, 'hostile: wrong tokens are slowed down and a valid one still works')
+        const flood = Array.from({ length: 260 }, (_, i) => ({ id: `flood-${i}`, repo: 'github.com/acme/lines', user: 'x', machine: 'm', title: 't', branch: 'b', agent: 'claude', status: 'running', tickets: [`FLOOD-${i}`], ttlMinutes: 240 }))
+        await as(m, '/v1/presence', flood, 'PUT')
+        const listed = (await (await as(owner, '/v1/presence?all=1', undefined, 'GET')).json()) as { id: string }[]
+        const claims = (await (await as(owner, '/v1/claims', undefined, 'GET')).json()) as { ticket: string }[]
+        const n = [listed.filter((p) => p.id.startsWith('flood-')).length, claims.filter((c) => c.ticket.startsWith('FLOOD-')).length]
+        check(n[0] <= 200 && n[1] <= 200 && n[0] > 0, `hostile: one member cannot fill the live list or take every ticket (${n.join()})`)
+        const proposals: number[] = []
+        for (let i = 0; i < 52; i++) proposals.push((await as(m, '/v1/skills', { name: `flood-${i}`, description: 'd', files: [{ path: 'SKILL.md', content: 'x' }] })).status)
+        check(proposals.filter((s) => s === 429).length >= 1 && proposals[0] === 200, 'hostile: proposals waiting for review are limited per member')
         await as(owner, '/v1/members/revoke', { id: invited.id })
         check((await as(agent, '/v1/claims', undefined, 'GET')).status !== 200, "hostile: a removed member's agent token stops working")
         compose('restart', 'db')
@@ -872,6 +881,12 @@ if (process.env.SKIP_DOCKER) {
         const changed = async (res: Response) => (res.ok ? ((await res.json()) as unknown[]).length > 0 : false)
         check(!(await changed(patch)) && !(await changed(del)) && (await a.decisions(proj)).find((d) => d.id === log[0].id)?.text === log[0].text, 'cloud review: Supabase refuses to change or delete a history entry')
         check(!(await changed(await fetch(`${cfg.url}/rest/v1/learnings?id=eq.${id}`, { method: 'DELETE', headers: hdr }))) && (await a.learnings(proj)).some((l) => l.id === id), 'cloud review: and to delete a lesson')
+        const forged = await fetch(`${cfg.url}/rest/v1/learnings?id=eq.${id}`, { method: 'PATCH', headers: hdr, body: JSON.stringify({ author: 'Forged' }) })
+        check(!forged.ok && (await a.learnings(proj)).find((l) => l.id === id)?.author !== 'Forged', 'cloud review: nobody can rewrite who wrote a lesson')
+        const { CloudBackend: Restore } = await import('../../src/main/team/cloud')
+        const saved = (await a.learnings(proj)).find((l) => l.id === id)!
+        await new Restore(cfg.url, cfg.token).addLearning({ ...saved, text: 'Restored text' }, true)
+        check((await a.learnings(proj)).find((l) => l.id === id)?.text === 'Restored text', 'cloud review: a restore that replaces still works')
       }
 
       // Several teams on one machine: a team server and a Supabase project, sharing one repo.

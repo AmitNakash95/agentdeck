@@ -1,4 +1,5 @@
-import { closeSync, constants, fstatSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readdirSync, renameSync, rmSync } from 'node:fs'
+import { writeOwnFile } from '../safe-write'
 import { join } from 'node:path'
 import { cleanTags, oneLine, splitFrontmatter } from './note'
 import type { Context, Vault } from './vault'
@@ -15,6 +16,8 @@ const MAX_BYTES = 60_000
 export async function ingestInbox(vault: Vault, dir: string, project: string): Promise<number> {
   let names: string[]
   try {
+    // An inbox that is a link would file, and delete, somebody else's notes.
+    if (!lstatSync(dir).isDirectory()) return 0
     names = readdirSync(dir).filter((f) => f.endsWith('.md') && f !== '_result.md' && !f.startsWith('.')).sort().slice(0, MAX_FILES)
   } catch {
     return 0
@@ -50,6 +53,6 @@ export async function ingestInbox(vault: Vault, dir: string, project: string): P
       }
     }
   }
-  if (lines.length) writeFileSync(join(dir, '_result.md'), `# Inbox result\n\n${lines.join('\n')}\n`)
+  if (lines.length) writeOwnFile(join(dir, '_result.md'), `# Inbox result\n\n${lines.join('\n')}\n`)
   return names.length
 }

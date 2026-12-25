@@ -52,6 +52,8 @@ alter table learnings add column if not exists status text check (status in ('su
 -- Approving, editing and rejecting change only these two columns, and only the app does.
 drop policy if exists "team reviews learnings" on learnings;
 create policy "team reviews learnings" on learnings for update to anon, authenticated using (true) with check (true);
+-- Supabase grants every right on a new table by default: take them back first, or the line below limits nothing.
+revoke update, delete, truncate on learnings from anon, authenticated;
 grant update (status, text) on learnings to anon, authenticated;
 
 -- The decision history of each project: who suggested, saved, approved, edited, rejected or removed a lesson, and the
@@ -75,6 +77,7 @@ drop policy if exists "team reads decisions" on decisions;
 drop policy if exists "team adds decisions" on decisions;
 create policy "team reads decisions" on decisions for select to anon, authenticated using (true);
 create policy "team adds decisions" on decisions for insert to anon, authenticated with check (true);
+revoke update, delete, truncate on decisions from anon, authenticated;
 grant select, insert on decisions to anon, authenticated;
 
 -- Clean up presence nobody refreshed for a day (needs the pg_cron extension, optional).

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Icon } from './Icon'
+import { backdrop } from './backdrop'
 import type { Session } from '../../shared/types'
 
 /** Save learning: one note for every future session on this repository (Electron has no window.prompt). */
@@ -19,7 +20,7 @@ export function LearningDialog({ session, onClose }: { session: Session; onClose
       })
   }
   return (
-    <div className="modal-bg" onClick={onClose}>
+    <div className="modal-bg" {...backdrop(onClose, !!text.trim())}>
       <form
         className="modal"
         role="dialog"

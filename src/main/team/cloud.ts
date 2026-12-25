@@ -50,7 +50,9 @@ export class CloudBackend implements TeamBackend {
 
   async addLearning(l: Learning, replace = false): Promise<void> {
     // Re-uploading a queued learning is harmless: the id is the primary key.
-    await this.call('learnings?on_conflict=id', 'POST', toDbLearning(l), replace ? 'resolution=merge-duplicates' : 'resolution=ignore-duplicates')
+    await this.call('learnings?on_conflict=id', 'POST', toDbLearning(l), 'resolution=ignore-duplicates')
+    // A restore that replaces changes what the project key may change: the text and the review status, never who wrote it.
+    if (replace) await this.call(`learnings?id=eq.${encodeURIComponent(l.id)}`, 'PATCH', { text: l.text, status: l.status ?? null })
   }
 
   async decideLearning(id: string, action: 'approve' | 'reject', text?: string): Promise<void> {

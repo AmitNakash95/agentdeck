@@ -40,7 +40,7 @@ import { ToolFinder } from './tools'
 import { SAVERS } from './savers'
 import { saversView, setTeamSaver, syncTeamSavers } from './savers/teams'
 import { agentAvailability } from './agents'
-import { listBranches, repoKey, repoRoot, diffSinceBase } from './git'
+import { listBranches, repoKey, repoRoot, diffSinceBase, unsaved } from './git'
 import { SessionManager, slug } from './sessions'
 import { KnowledgeService } from './knowledge/service'
 import type { Reference } from './knowledge/lessons'
@@ -1022,16 +1022,23 @@ ipcMain.handle('sessions:metrics', (_e, id: string) => {
 async function askArchive(id: string): Promise<boolean> {
   const s = sessions.list().find((x) => x.id === id)
   if (!s) return false
+  const lost = await unsaved(s.worktree, s.baseBranch)
+  const n = (count: number, what: string) => `${count} ${what}${count === 1 ? '' : 's'}`
+  const buttons = ['Archive, keep the branch', ...(s.borrowed ? [] : ['Archive and delete the branch']), 'Cancel']
   const r = await dialog.showMessageBox(win!, {
-    type: 'question',
+    type: lost.files ? 'warning' : 'question',
     message: `Archive "${s.title}"?`,
-    detail: `The agent stops and its worktree is removed. Branch ${s.branch} can stay for later.`,
-    buttons: ['Archive, keep the branch', 'Archive and delete the branch', 'Cancel'],
-    defaultId: 0,
-    cancelId: 2
+    detail: [
+      `The agent stops and its worktree is removed. Branch ${s.branch} can stay for later.`,
+      lost.files && `${n(lost.files, 'uncommitted file')} will be lost.`,
+      lost.commits && !s.borrowed && `Deleting the branch also drops ${n(lost.commits, 'commit')} not in ${s.baseBranch}.`
+    ].filter(Boolean).join('\n\n'),
+    buttons,
+    defaultId: lost.files ? buttons.length - 1 : 0,
+    cancelId: buttons.length - 1
   })
-  if (r.response === 2) return false
-  await sessions.archive(id, r.response === 1)
+  if (r.response === buttons.length - 1) return false
+  await sessions.archive(id, !s.borrowed && r.response === 1)
   return true
 }
 ipcMain.handle('sessions:askArchive', (_e, id: string) => askArchive(id))

@@ -47,6 +47,8 @@ export interface Session {
   agent: AgentId
   repo: string
   branch: string
+  /** The branch existed before this session (opened from a branch or pull request). */
+  borrowed?: boolean
   baseBranch: string
   /** Stable id for the repo across machines: the normalized origin URL, else the folder name. */
   repoKey: string

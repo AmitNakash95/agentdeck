@@ -4,7 +4,8 @@
 
 ### Security
 
-Found by attacking 0.7.0; each has a regression test. **Update the app and the team server.**
+Found by attacking 0.7.0 twice; fixes come with regression tests. **Update the app and the team server.** On Supabase,
+also run `supabase/schema.sql` again: until then the project key can rewrite who wrote a lesson.
 
 - **A team server could write any file on a member's computer** through the name of an initial context file or a team tool.
   Both are now checked by the app itself, not only by the server.
@@ -21,6 +22,25 @@ Found by attacking 0.7.0; each has a regression test. **Update the app and the t
 - Also: names and titles from teammates stay on one line; two approvals at once no longer leave two approved versions; a
   queued task cannot pass a command-line flag as its model; joining with an invite keeps its SSH tunnel; developer switches
   are ignored by the packaged app; importing skills reads only the backup file you picked.
+- **One member can no longer take the team server down or crowd others out:** an oversized answer fails instead of
+  crashing it, and each member has a limit of 200 listed sessions and ticket claims, 50 proposals awaiting review and 50
+  shared queues.
+- **A release publishes no server image unless its build and tests pass.** Deploying the same commit to AWS again works.
+
+### Fixed
+
+- **Work could be lost or counted as done when it was not.** Archiving now says what uncommitted files and commits would
+  go, never deletes a branch that existed before the session, and leaves a locked worktree alone. A task whose session you
+  stopped, or that was running when AgentDeck closed, is no longer marked done.
+- **Damaged files are no longer written over.** An unreadable settings, sessions, queue or team file is set aside as
+  `.unreadable-<time>`, and one cut-off line no longer hides a project's other Personal lessons.
+- **Git backups** retry a commit or push that failed, do not push a repository's unrelated commits, and wait when GitHub
+  cannot say whether the repository is private.
+- **The notes vault** no longer writes over your own file with the same name as an index, or edits lines in a note's body;
+  a linked inbox is ignored; a note goes only to the team it names.
+- Sessions from a detached HEAD show their changes; opening a session from a notification works after closing a split;
+  a stopped session shows one screen, not two; a repository with no commits or a non-git folder says so; dialogs keep what
+  you typed when you click outside; Escape closes New session, and only the project name row inside Add tasks.
 
 ## 0.7.0
 
