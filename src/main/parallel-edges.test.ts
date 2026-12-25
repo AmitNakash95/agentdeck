@@ -111,10 +111,21 @@ describe('small edges', () => {
   })
 
   it('reports gh that is installed but signed out, using the default checks too', async () => {
-    const out = await checkEnvironment(async () => '/bin/x', async () => false, async () => '/bin/agent')
+    const out = await checkEnvironment(async () => '/bin/x', async () => false, async () => '/bin/agent', async () => '')
     expect(out.find((c) => c.id === 'gh')).toMatchObject({ ok: false, fix: 'gh auth login' })
     const signedIn = await checkEnvironment(async () => '/bin/x', undefined, async () => null)
     expect(signedIn.find((c) => c.id === 'claude')?.ok).toBe(false)
+  })
+
+  it('says when an agent is installed but not signed in, and only when the CLI says so', async () => {
+    const answers: Record<string, string> = { "auth status": '{ "loggedIn": false }', 'login status': 'Not logged in' }
+    const check = (read: (c: string) => Promise<string>) => checkEnvironment(async () => '/bin/x', async () => true, async () => '/bin/agent', read)
+    const out = await check(async (c) => answers[c.split(' ').slice(1).join(' ')])
+    expect(out.find((c) => c.id === 'claude')).toMatchObject({ ok: false, label: 'Claude Code (not signed in)', fix: 'claude auth login', command: true })
+    expect(out.find((c) => c.id === 'codex')).toMatchObject({ ok: false, fix: 'codex login' })
+    expect(out.find((c) => c.id === 'gemini')?.ok).toBe(true)
+    const unsure = await check(async () => "error: unknown command 'auth'")
+    expect(unsure.filter((c) => !c.ok)).toEqual([])
   })
 
   it('keeps only sound queue settings and commands', () => {
