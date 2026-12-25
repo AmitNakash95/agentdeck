@@ -23,6 +23,9 @@ import { Icon, type IconName } from './Icon'
 import { ToolsPanel, type ToolsTab } from './Tools'
 import { AgentRuns } from './AgentRuns'
 import type { AgentView } from '../../shared/agents'
+import type { ProfileView } from '../../shared/profiles'
+import { ProfilePicker } from './Profiles'
+import { RivalModelTip } from './RivalModelTip'
 import { TeamDialog } from './TeamDialog'
 import { ContextNote } from './InitialContext'
 import { SettingsDialog } from './SettingsDialog'
@@ -546,6 +549,7 @@ export function App() {
           initialTicket={startOn}
           onOpenSession={(id) => (setShowNew(false), setStartOn(null), openSession(id))}
           onPlan={(p) => (setShowNew(false), setNewTeam(undefined), setView('sessions'), setPlan(p))}
+          onManageProfiles={() => (setShowNew(false), setNewTeam(undefined), openTools('profiles'))}
           teams={teams}
           initialTeam={newTeam}
           onClose={() => (setShowNew(false), setNewTeam(undefined), setStartOn(null))}
@@ -683,7 +687,8 @@ function SessionView({
             <span className="meta-rest">
               {' · '}
               {AGENTS[session.agent].label}
-              {session.model ? ` (${session.model})` : ''} · {STATE_LABEL[sessionState(session)]}
+              {session.model ? ` (${session.model})` : ''}{session.profile ? ` · Profile: ${session.profile.name}` : ''}
+              {session.profile?.problem && <span className="warn" title={session.profile.problem}>Profile problem</span>} · {STATE_LABEL[sessionState(session)]}
               {session.exitCode !== undefined && session.exitCode !== 0 && ` (${session.exitCode})`}
             </span>
           </div>
@@ -774,7 +779,8 @@ function NewSession({
   initialTeam,
   onClose,
   onCreated,
-  onPlan
+  onPlan,
+  onManageProfiles
 }: {
   sources: TicketSource[]
   sessions: Session[]
@@ -787,6 +793,7 @@ function NewSession({
   onClose: () => void
   onCreated: (s: Session) => void
   onPlan: (p: Prefill) => void
+  onManageProfiles: () => void
 }) {
   const [queued, setQueued] = useState('')
   const [parallel, setParallel] = useState(true)
@@ -799,6 +806,8 @@ function NewSession({
   // Your agents for this project, and the one to set up with the session.
   const [myAgents, setMyAgents] = useState<AgentView[]>([])
   const [reviewAgent, setReviewAgent] = useState('')
+  const [profiles, setProfiles] = useState<ProfileView[]>([])
+  const [profileId, setProfileId] = useState(localStorage.getItem('agentdeck.profile') ?? '')
   const [agent, setAgent] = useState<AgentId>((localStorage.getItem('agentdeck.agent') as AgentId) ?? 'claude')
   const [title, setTitle] = useState(initialTicket ? `${initialTicket.identifier} ${initialTicket.title}` : '')
   const [ticket, setTicket] = useState<Ticket | null>(initialTicket)
@@ -858,6 +867,9 @@ function NewSession({
     })
   }, [])
 
+  // A profile belongs to Claude Code (and Ollama, which runs it); a deleted one is forgotten.
+  const profile = agent === 'claude' || agent === 'ollama' ? profiles.find((p) => p.id === profileId) : undefined
+
   // The models to offer, and the agent's default model.
   useEffect(() => {
     setModel(defaults[agent] ?? '')
@@ -868,6 +880,10 @@ function NewSession({
       if (agent === 'ollama') setModel((cur) => cur || m[0] || '')
     })
   }, [agent, defaults])
+  useEffect(() => {
+    if (profile?.model) setModel(profile.model)
+    else setModel((cur) => (profiles.some((p) => p.model && p.model === cur) ? (defaults[agent] ?? '') : cur))
+  }, [profile?.id, agent, defaults])
 
   const saveDefaults = async (patch: Partial<Settings>) => {
     const r = await window.api.setSettings(patch)
@@ -899,6 +915,7 @@ function NewSession({
     if (repo) void window.api.agentsForRepo?.(repo).then((a) => !stale && setMyAgents(a ?? []), () => {})
     return () => void (stale = true)
   }, [repo])
+  useEffect(() => void window.api.profiles?.().then((v) => setProfiles(v?.profiles ?? []), () => {}), [])
   useEffect(() => setSetup(setups[repo] ?? ''), [repo, setups])
   useEffect(() => setCheck(checks[repo] ?? ''), [repo, checks])
 
@@ -915,6 +932,7 @@ function NewSession({
         ...(setup.trim() && { setup: setup.trim() }),
         ...(agent === 'claude' && { remoteControl: remote }),
         ...(reviewAgent && agent !== 'shell' && { reviewAgent }),
+        ...(profile && { profile: profile.id }),
         ...(hidden && (teamId || repoTeam) !== 'personal' && { hidden }),
         teamId: teamId || undefined,
         ...(ticket && { ticket: ticket.identifier, startTicket })
@@ -928,11 +946,12 @@ function NewSession({
       if (extra.length && agent !== 'shell') {
         await window.api.setSettings({ maxParallel: parallel ? atOnce : 1 })
         const chosen = model.trim() || defaults[agent]
-        await window.api.queueAdd(extra.map((l) => ({ repo: s.repo, agent, ...(chosen && { model: chosen }), title: l.slice(0, 120), prompt: l })))
+        await window.api.queueAdd(extra.map((l) => ({ repo: s.repo, agent, ...(chosen && { model: chosen }), ...(profile && { profile: profile.id }), title: l.slice(0, 120), prompt: l })))
       }
       if (check.trim() !== (checks[repo] ?? '')) void window.api.setSettings({ repoCheck: { ...checks, [repo]: check.trim() } })
       if (setup.trim() !== (setups[repo] ?? '')) void window.api.setSettings({ repoSetup: { ...setups, [repo]: setup.trim() } })
       localStorage.setItem('agentdeck.agent', agent)
+      localStorage.setItem('agentdeck.profile', profileId)
       onCreated(s)
     } catch (e) {
       setError((e as Error).message)
@@ -958,7 +977,7 @@ function NewSession({
         <p className="modal-sub">One agent, working on its own branch of your project.</p>
         <div className="tabs" role="group" aria-label="What to start">
           <button type="button" className="on" aria-pressed="true"><Icon name="terminal" size={14} />One session</button>
-          <button type="button" aria-pressed="false" onClick={() => onPlan({ repo, agent, model: model.trim(), text: title, solo: true })}><Icon name="list" size={14} />Several tasks</button>
+          <button type="button" aria-pressed="false" onClick={() => onPlan({ repo, agent, model: model.trim(), profile: profile?.id, text: title, solo: true })}><Icon name="list" size={14} />Several tasks</button>
           {sources.length > 0 && <button type="button" aria-pressed="false" onClick={() => setChoosing(true)}><Icon name="ticket" size={14} />From a ticket</button>}
         </div>
         <section className="form-step" aria-label="Where">
@@ -1031,17 +1050,21 @@ function NewSession({
             {favorite === agent ? '★ Default' : '☆ Make default'}
           </button>
         </div>
+        {(agent === 'claude' || agent === 'ollama') && (
+          <ProfilePicker id="ns-profile" profiles={profiles} value={profileId} onChange={setProfileId} onManage={onManageProfiles} />
+        )}
         {agent !== 'shell' && myAgents.length > 0 && (
           <>
             <label htmlFor="ns-review">
               Your agent <span className="optional">optional · it checks the work before the session calls it done</span>
             </label>
             <select id="ns-review" value={reviewAgent} onChange={(e) => setReviewAgent(e.target.value)}>
-              <option value="">None</option>
+              <option value="">{profile?.reviewer ? 'The profile’s reviewer' : 'None'}</option>
               {myAgents.map((a) => (
                 <option key={a.id} value={a.id}>{a.title}</option>
               ))}
             </select>
+            {(reviewAgent || profile?.reviewer) && <RivalModelTip claudeOnly />}
           </>
         )}
         </section>
@@ -1149,7 +1172,7 @@ function NewSession({
                 <input type="checkbox" checked={parallel} onChange={(e) => setParallel(e.target.checked)} />
                 Run in parallel
               </label>
-              <button type="button" className="fit" disabled={!repo} onClick={() => onPlan({ repo, agent, model: model.trim(), text: queued })}>Plan it with teammates…</button>
+              <button type="button" className="fit" disabled={!repo} onClick={() => onPlan({ repo, agent, model: model.trim(), profile: profile?.id, text: queued })}>Plan it with teammates…</button>
             </div>
           </details>
         )}

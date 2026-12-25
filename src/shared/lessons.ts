@@ -1,4 +1,5 @@
 import { cleanAgent, type AgentDef } from './agents'
+import type { ProfileDef } from './profiles'
 import { cleanDecision } from './review'
 import { AGENTS, type Decision, type Learning, type SkillFile, type TeamTool, type ToolPattern } from './types'
 
@@ -29,6 +30,8 @@ export interface Backup {
   skills?: BackupSkill[]
   /** Your own agents. */
   agents?: AgentDef[]
+  /** Your profiles. Read back as written: whoever imports one checks it (main/profiles.ts). */
+  profiles?: ProfileDef[]
   /** The decision history of each team's projects: append-only, kept whole. Added with suggested lessons. */
   decisions?: BackupDecision[]
 }
@@ -58,6 +61,8 @@ const SKILL = /^<!-- skill (\{.*\}) -->$/
 const DECISIONS_HEADING = '## Decisions <!-- decisions -->'
 const DECISION = /^<!-- decision (\{.*\}) -->$/
 const AGENTS_HEADING = '## Agents <!-- agents -->'
+const PROFILES_HEADING = '## Profiles <!-- profiles -->'
+const PROFILE = /^<!-- profile (\{.*\}) -->$/
 const AGENT = /^<!-- agent (\{.*\}) -->$/
 const SKILL_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/
 const SKILL_PATH = /^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/
@@ -117,6 +122,7 @@ export function writeBackup(b: Backup): string {
   if (b.decisions?.length) out.push(...writeDecisions(b.decisions))
   // Last, so an older AgentDeck reading the file skips them.
   if (b.agents?.length) out.push(...writeAgents(b.agents))
+  if (b.profiles?.length) out.push(...writeProfiles(b.profiles))
   return out.join('\n')
 }
 
@@ -128,6 +134,13 @@ function writeAgents(list: AgentDef[]): string[] {
     for (const c of a.checklist) out.push(`  - ${oneLine(c)}`)
     out.push(`  <!-- agent ${safeJson(a)} -->`, '')
   }
+  return out
+}
+
+/** Your profiles: the name for people to read, and the whole definition in a comment for AgentDeck. */
+function writeProfiles(list: ProfileDef[]): string[] {
+  const out = [PROFILES_HEADING, '', 'Your profiles. Importing one asks first: a profile can run commands on your computer.', '']
+  for (const p of [...list].sort((x, y) => x.title.localeCompare(y.title))) out.push(`- **${oneLine(p.title)}**`, `  <!-- profile ${safeJson(p)} -->`, '')
   return out
 }
 
@@ -301,6 +314,8 @@ export function readBackup(text: string): Backup {
   let inDecisions = false
   const agents: AgentDef[] = []
   let inAgents = false
+  const profiles: ProfileDef[] = []
+  let inProfiles = false
   let team: BackupTeam | undefined
   let repo = ''
   let item: string[] | undefined
@@ -317,6 +332,24 @@ export function readBackup(text: string): Backup {
     item = undefined
   }
   for (const raw of lines) {
+    if (raw === PROFILES_HEADING) {
+      inProfiles = true
+      item = undefined
+      continue
+    }
+    if (inProfiles) {
+      const m = PROFILE.exec(raw.trim())
+      if (m) {
+        try {
+          // Never sent to a server until you switch that on again.
+          const { backupTeam: _, ...p } = JSON.parse(m[1]) as ProfileDef
+          if (typeof p.id === 'string' && !profiles.some((x) => x.id === p.id)) profiles.push(p)
+        } catch {
+          /* not a definition: left out */
+        }
+      }
+      continue
+    }
     if (raw === AGENTS_HEADING) {
       inAgents = true
       item = undefined
@@ -404,7 +437,7 @@ export function readBackup(text: string): Backup {
     } else if (raw.startsWith('### ')) repo = raw.slice(4).trim()
     else if (raw.startsWith('- ') && repo) item = [raw.slice(2)]
   }
-  return { exportedAt, teams, ...(tools.accepted.length || tools.dismissed.length || lines.includes(TOOLS_HEADING) ? { tools } : {}), ...(skills.length ? { skills } : {}), ...(decisions.length ? { decisions } : {}), ...(agents.length ? { agents } : {}) }
+  return { exportedAt, teams, ...(tools.accepted.length || tools.dismissed.length || lines.includes(TOOLS_HEADING) ? { tools } : {}), ...(skills.length ? { skills } : {}), ...(decisions.length ? { decisions } : {}), ...(agents.length ? { agents } : {}), ...(profiles.length ? { profiles } : {}) }
 }
 
 export type ImportChoice = 'keep' | 'replace' | 'both'

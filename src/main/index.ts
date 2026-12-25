@@ -27,7 +27,10 @@ import { ActivityLog, diffActivity, type Snapshot } from './activity'
 import { openPr } from './pr'
 import { searchSessions } from './search'
 import { AgentHub } from './agent-hub'
-import { cleanSkill, linkSkills, localSkills, skillsIndex, writeTeamSkills } from './skills'
+import { ProfileHub, profileSkill } from './profiles'
+import { profileCommands } from '../shared/profiles'
+import type { ProfilesView } from '../shared/types'
+import { cleanSkill, linkSkills, localSkills, readSkillDir, skillsIndex, writeTeamSkills } from './skills'
 import { existsSync, rmSync, writeFileSync } from 'node:fs'
 import { damaged, writeOwnFile } from './safe-write'
 import { devEnv } from './dev-env'
@@ -36,7 +39,7 @@ import { ZOOM, linuxAutostart, loadSettings, sanitize, saveSettings } from './se
 import { AppTray } from './tray'
 import { agentItems, sessionItems, sessionMenuKey, type SessionMenuActions, type SessionMenuState } from './session-menu'
 import { installMenu } from './menu'
-import { BackupScheduler, readBackupFile, setAgentSource, setSkillSource, setToolSource, apply as applyImport, collect, count, incomplete, preview, review, snapshot, stamp, writePrivate } from './backup'
+import { BackupScheduler, readBackupFile, setAgentSource, setProfileSource, setSkillSource, setToolSource, apply as applyImport, collect, count, incomplete, preview, review, snapshot, stamp, writePrivate } from './backup'
 import { writeBackup, type BackupSkill } from '../shared/lessons'
 import { NOTE_SETTING, TeamWatch, inviteNotes, prNote, sessionNote, toolNote, type Note } from './notify'
 import { ToolFinder } from './tools'
@@ -104,7 +107,7 @@ ipcMain.handle('queue:add', (_e, tasks: unknown) => {
   orchestrator.add(
     (Array.isArray(tasks) ? tasks : [])
       .filter((t) => known.has(t?.repo) && t.agent in AGENTS && (!t.model || MODEL_NAME.test(t.model)))
-      .map((t) => ({ repo: String(t.repo), agent: t.agent, model: t.model ? String(t.model) : undefined, title: String(t.title).slice(0, 120), prompt: String(t.prompt).slice(0, 4000), ...(typeof t.ticket === 'string' && TICKET_ID.test(t.ticket) && { ticket: t.ticket, startTicket: t.startTicket === true, ...(Array.isArray(t.moreTickets) && { moreTickets: t.moreTickets.filter((x: unknown): x is string => typeof x === 'string' && TICKET_ID.test(x)).slice(0, 9) }) }) }))
+      .map((t) => ({ repo: String(t.repo), agent: t.agent, model: t.model ? String(t.model) : undefined, ...(typeof t.profile === 'string' && profileHub.find(t.profile) && { profile: t.profile }), title: String(t.title).slice(0, 120), prompt: String(t.prompt).slice(0, 4000), ...(typeof t.ticket === 'string' && TICKET_ID.test(t.ticket) && { ticket: t.ticket, startTicket: t.startTicket === true, ...(Array.isArray(t.moreTickets) && { moreTickets: t.moreTickets.filter((x: unknown): x is string => typeof x === 'string' && TICKET_ID.test(x)).slice(0, 9) }) }) }))
   )
 })
 const supervisor = new Supervisor(join(HOME, 'supervisor.json'), {
@@ -516,6 +519,34 @@ sessions.reviewHint = async (s) => {
   chosen.runId = run.id
   return `The user chose their "${run.title}" agent for this work (${run.name}). When the work is ready, and before you call it done, run that agent on it with the run id ${run.id}, have it end with its report, and show the results unchanged.`
 }
+
+// Your profiles. The copy on this computer is the primary one, like your agents.
+const profileHub = new ProfileHub(join(HOME, 'profiles.json'), join(HOME, 'profile-runs'), (teamId) => (teams.has(teamId) ? teams.get(teamId).serverBackend() : null))
+setProfileSource(() => profileHub.list().map(({ backupError: _, ...p }) => p))
+setTimeout(() => void profileHub.sync(), 16_000)
+sessions.profiles = {
+  hub: profileHub,
+  addAgent: async (s, agentId) => {
+    const a = agentHub.get(agentId)
+    if (a.project && a.project.key !== s.repoKey) throw new Error(`"${a.title}" is for ${a.project.name} only.`)
+    await agentHub.install(s, a)
+    return `${a.name} (${a.when})`
+  }
+}
+const profilesView = (): ProfilesView => ({ profiles: profileHub.list(), backupTeams: hubView().backupTeams })
+ipcMain.handle('profiles:list', () => profilesView())
+ipcMain.handle('profiles:save', async (_e, input: unknown) => (await profileHub.save(input), profilesView()))
+ipcMain.handle('profiles:remove', async (_e, id: string) => (await profileHub.remove(String(id)), profilesView()))
+ipcMain.handle('profiles:pickSkill', async () => {
+  const r = await dialog.showOpenDialog({ title: 'Choose a skill folder (with a SKILL.md)', properties: ['openDirectory'] })
+  return r.canceled || !r.filePaths[0] ? null : profileSkill(readSkillDir(r.filePaths[0]))
+})
+ipcMain.handle('profiles:serverCopies', async (_e, teamId: string) => (await profileHub.serverCopies(String(teamId))).map((p) => ({ id: p.id, title: p.title, commands: profileCommands(p) })))
+ipcMain.handle('profiles:restore', async (_e, teamId: string, ids: string[]) => {
+  profileHub.restore((await profileHub.serverCopies(String(teamId))).filter((p) => ids.includes(p.id)), true)
+  return profilesView()
+})
+ipcMain.handle('profiles:import', (_e, file: string, ids: string[]) => profileHub.restore((readBackupFile(pickedBackup(file)).profiles ?? []).filter((p) => ids.includes(p.id)), true))
 
 // Team skills: approved skills from each team server, kept on disk and linked into the team's worktrees.
 async function syncSkills(): Promise<void> {

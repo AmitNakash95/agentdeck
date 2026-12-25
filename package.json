@@ -17,6 +17,7 @@
     "smoke:app": "node scripts/e2e-app.mjs",
     "e2e:queue": "node scripts/e2e-queue.mjs",
     "e2e:recovery": "node scripts/e2e-recovery.mjs",
+    "e2e:profiles": "node scripts/e2e-profiles.mjs",
     "test:team": "node scripts/team-test/run.mjs",
     "simulate:team": "node scripts/simulate-team.mjs",
     "test": "vitest run",

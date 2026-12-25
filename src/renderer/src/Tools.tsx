@@ -7,6 +7,7 @@ import { InitialContextPanel } from './InitialContext'
 import { TeamTools } from './TeamTools'
 import { Savers } from './Savers'
 import { Agents } from './Agents'
+import { Profiles } from './Profiles'
 import { AGENTS, type ToolDraft, type ToolsView, type ToolSuggestion } from '../../shared/types'
 
 /** `code` spans in suggestion text. */
@@ -49,7 +50,7 @@ const ago = (t?: number) => {
   return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`
 }
 
-export type ToolsTab = 'ideas' | 'agents' | 'team' | 'savers' | 'skills' | 'context' | 'review'
+export type ToolsTab = 'ideas' | 'profiles' | 'agents' | 'team' | 'savers' | 'skills' | 'context' | 'review'
 
 export function ToolsPanel({ tab = 'ideas', onAddTeam }: { tab?: ToolsTab; onAddTeam?: () => void }) {
   const waiting = useReviewCount()
@@ -89,6 +90,7 @@ export function ToolsPanel({ tab = 'ideas', onAddTeam }: { tab?: ToolsTab; onAdd
       <header className="dash-head">
         <div>
           <h1>Tools</h1>
+          {sub === 'profiles' && <p className="muted">Your own setups on top of Claude Code, kept on this computer. Pick one in New session.</p>}
           {sub === 'agents' && (
             <p className="muted">
               Your own reviewers and helpers, kept on this computer. Each run reports every item on its checklist.
@@ -117,6 +119,7 @@ export function ToolsPanel({ tab = 'ideas', onAddTeam }: { tab?: ToolsTab; onAdd
         {(
           [
             ['ideas', 'Ideas', 'sparkles'],
+            ['profiles', 'Profiles', 'shield'],
             ['agents', 'Agents', 'agent'],
             ['team', 'Team tools', 'tools'],
             ['savers', 'Token savers', 'bolt'],
@@ -185,6 +188,7 @@ export function ToolsPanel({ tab = 'ideas', onAddTeam }: { tab?: ToolsTab; onAdd
       )}
         </>
       )}
+      {sub === 'profiles' && <Profiles />}
       {sub === 'agents' && <Agents />}
       {sub === 'team' && <TeamTools mine={view?.accepted ?? []} version={view?.accepted.length ?? 0} onAddTeam={onAddTeam} />}
       {sub === 'savers' && <Savers />}

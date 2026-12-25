@@ -6,6 +6,7 @@ import { ConfirmDialog } from './Confirm'
 import { useDialog } from './dialog'
 import { Icon } from './Icon'
 import { ModelPicker } from './ModelPicker'
+import { RivalModelTip } from './RivalModelTip'
 
 const reason = (e: unknown) => String((e as Error).message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 
@@ -239,6 +240,7 @@ function Editor({
       <div className="row field-row">
         <ModelPicker agent="claude" value={a.model} onChange={(model) => set({ model })} />
       </div>
+      <RivalModelTip claudeOnly />
       <fieldset className="agent-tools">
         <legend>Allowed tools: give it as few as the job needs</legend>
         {AGENT_TOOLS.map((t) => (

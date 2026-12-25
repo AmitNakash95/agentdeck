@@ -7,7 +7,7 @@ import pg from 'pg'
 import { mcp } from './mcp.mjs'
 import { normalizeRule, refusal, RepoRules, ruleSql } from './repos.mjs'
 import { queueRoutes } from './queues.mjs'
-import { agentRoutes } from './agents.mjs'
+import { agentRoutes, profileRoutes } from './agents.mjs'
 import { MAX_LISTED, TICKET, work } from './work.mjs'
 import { ContextError, TEAM_SCOPE, contextInput, contextRow } from './context.mjs'
 import { decisionRow, norm, record, verdict } from './review.mjs'
@@ -362,6 +362,7 @@ const routes = {
 
   ...queueRoutes({ pool, body, HttpError, acceptRepo, newId: randomUUID }),
   ...agentRoutes({ pool, body, HttpError }),
+  ...profileRoutes({ pool, body, HttpError }),
   // The repositories this team accepts. Everyone may read them (AgentDeck refuses a session before it is shared);
   // only the admin changes them.
   'GET /v1/repos': async () => ({ rules: await repoRules.list() }),

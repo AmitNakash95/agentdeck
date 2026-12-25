@@ -5,6 +5,8 @@ import { createPortal } from 'react-dom'
 import type { Consent, Person, SharedQueueView, SharedTask, TeamQueues } from '../../shared/sharedqueue'
 import { AGENTS, MODEL_NAME, type AgentId, type Project, type Settings } from '../../shared/types'
 import { ModelPicker } from './ModelPicker'
+import { ProfilePicker } from './Profiles'
+import type { ProfileView } from '../../shared/profiles'
 import { SupervisorBox } from './SupervisorBox'
 import { ProjectPicker } from './ProjectPicker'
 import { ConsentBoxes } from './SharedQueues'
@@ -15,6 +17,7 @@ const short = (s: string) => s.replace(/^Error invoking remote method '[^']+': (
 
 /** What another dialog already knows about the work to plan. */
 export interface Prefill {
+  profile?: string
   repo: string
   agent: AgentId
   model: string
@@ -37,6 +40,9 @@ export function AddTasks({ projects, teams, settings, editing, prefill, onProjec
   const [repo, setRepo] = useState(() => (editing ? projects.find((p) => p.key === editing.queue.repo)?.path : prefill?.repo || projects[0]?.path) ?? '')
   const [agent, setAgent] = useState<AgentId>(editing?.queue.tasks[0]?.agent ?? prefill?.agent ?? 'claude')
   const [model, setModel] = useState(editing?.queue.tasks[0]?.model ?? prefill?.model ?? '')
+  const [profiles, setProfiles] = useState<ProfileView[]>([])
+  const [profileId, setProfileId] = useState(prefill?.profile ?? '')
+  useEffect(() => void window.api.profiles?.().then((v) => setProfiles(v?.profiles ?? []), () => {}), [])
   const [text, setText] = useState(editing?.queue.tasks.map((t) => t.prompt).join('\n') ?? prefill?.text ?? '')
   const [parallel, setParallel] = useState(settings.maxParallel > 1)
   const [atOnce, setAtOnce] = useState(Math.max(settings.maxParallel, 2))
@@ -81,8 +87,9 @@ export function AddTasks({ projects, teams, settings, editing, prefill, onProjec
         })
         await window.api.sharedQueueSave(team.teamId, { id: editing?.queue.id, name: name.trim(), repo: project!.key, members, tasks, started: go, share }, repo, { ...(share ? consent : { send: false, receive: false }), supervisor: consent.supervisor })
       } else {
-        const chosen = model || settings.agentModels[agent]
-        await window.api.queueAdd(lines.map((l) => ({ repo, agent, ...(chosen && { model: chosen }), title: l.slice(0, 120), prompt: l })))
+        const profile = agent === 'claude' || agent === 'ollama' ? profiles.find((p) => p.id === profileId) : undefined
+        const chosen = model || profile?.model || settings.agentModels[agent]
+        await window.api.queueAdd(lines.map((l) => ({ repo, agent, ...(chosen && { model: chosen }), ...(profile && { profile: profile.id }), title: l.slice(0, 120), prompt: l })))
       }
       onDone()
     } catch (e) {
@@ -132,6 +139,8 @@ export function AddTasks({ projects, teams, settings, editing, prefill, onProjec
             <ModelPicker agent={agent} value={model} fallback={settings.agentModels[agent]} onChange={setModel} />
           </label>
         </div>
+        {!team && profiles.length > 0 && (agent === 'claude' || agent === 'ollama') && <ProfilePicker id="at-profile" profiles={profiles} value={profileId} onChange={setProfileId} />}
+        {team && profileId && <p className="muted small">Tasks shared with teammates do not use your profile: it is yours only.</p>}
         </section>
 
         {team && (

@@ -1,4 +1,5 @@
 import type { AgentDef } from '../../shared/agents'
+import type { ProfileDef } from '../../shared/profiles'
 import type { OldVersion, ContextEntry, ContextSet, Decision, Learning, Member, Presence, SharedTool, SkillFile, TeamInfo, TeamSkill, ToolDraft } from '../../shared/types'
 import type { Person, QueueReply, SharedQueue, SharedQueueDraft } from '../../shared/sharedqueue'
 import { http, type AddResult, type Claim, type TeamBackend } from './backend'
@@ -71,6 +72,19 @@ export class SelfHostedBackend implements TeamBackend {
 
   saveAgent(agent: AgentDef): Promise<unknown> {
     return this.call('/v1/agents', 'PUT', agent)
+  }
+
+  /** Your own profiles this server keeps a private copy of. */
+  listProfiles(): Promise<unknown[]> {
+    return this.call('/v1/profiles')
+  }
+
+  saveProfile(profile: ProfileDef): Promise<unknown> {
+    return this.call('/v1/profiles', 'PUT', profile)
+  }
+
+  removeProfile(id: string): Promise<unknown> {
+    return this.call('/v1/profiles/remove', 'POST', { id })
   }
 
   removeAgent(id: string): Promise<unknown> {

@@ -1,3 +1,4 @@
+import { CopyList } from './Profiles'
 import { useEffect, useState } from 'react'
 import { Ticks } from './Tools'
 import { Icon } from './Icon'
@@ -398,6 +399,7 @@ export function ImportFlow({ preview, onDone }: { preview: ImportPreview; onDone
         <SkillsImport skills={preview.skills} teams={skillTeams} targets={skillTargets} setTargets={setSkillTargets} />
       )}
       <AgentsImport key={preview.file} file={preview.file} agents={preview.agents ?? []} />
+      <ProfilesImport key={`profiles-${preview.file}`} file={preview.file} profiles={preview.profiles ?? []} />
       {error && <div className="error">{error}</div>}
       <div className="row end">
         <button onClick={() => setReviews(null)}>Back</button>
@@ -543,6 +545,31 @@ function AgentsImport({ file, agents }: { file: string; agents: NonNullable<Impo
         }
       >
         Restore agents
+      </button>
+      {done && <p className="muted">{done}</p>}
+    </fieldset>
+  )
+}
+
+/** The backup's profiles: every command each would run is shown before you restore it. */
+function ProfilesImport({ file, profiles }: { file: string; profiles: NonNullable<ImportPreview['profiles']> }) {
+  const [picked, setPicked] = useState<string[]>([])
+  const [done, setDone] = useState('')
+  if (!profiles.length) return null
+  return (
+    <fieldset className="agent-import">
+      <legend>Your profiles in this backup</legend>
+      <CopyList copies={profiles} picked={picked} setPicked={setPicked} />
+      <button
+        disabled={!picked.length}
+        onClick={() =>
+          void window.api.importProfiles(file, picked).then(
+            (n) => setDone(`Restored ${n} profile${n === 1 ? '' : 's'}.${n < picked.length ? ' One whose name you already use was left out.' : ''}`),
+            (e: Error) => setDone(e.message)
+          )
+        }
+      >
+        Restore profiles
       </button>
       {done && <p className="muted">{done}</p>}
     </fieldset>
