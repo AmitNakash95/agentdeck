@@ -28,6 +28,9 @@ sh(repo, 'worktree', 'add', '-q', '-b', 'agent/fix-login-0a1b2c3d', join(home, '
 writeFileSync(join(home, 'settings.json'), '{"look": "sa')
 writeFileSync(join(home, 'settings.json.bak'), '{"look": "sage"}')
 
+// A value written into the page's code: JSON, with the characters JSON leaves alone that code must not see escaped too.
+const literal = (value) => JSON.stringify(value).replace(/[<>/\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)
+
 const helpers = `
   const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   const until = async (fn, what, tries = 100) => { for (let i = 0; i < tries; i++) { const v = await fn(); if (v) return v; await wait(150) } throw new Error('E2E-FAIL: ' + what) }
@@ -45,7 +48,7 @@ const helpers = `
 
 const first = `(async () => { ${helpers}
   await until(() => $('button[aria-label="Settings"]'), 'the main window did not render')
-  const make = (title) => window.api.createSession({ repo: ${JSON.stringify(repo)}, agent: 'shell', title, baseBranch: 'main', setup: 'echo kept > kept.txt' })
+  const make = (title) => window.api.createSession({ repo: ${literal(repo)}, agent: 'shell', title, baseBranch: 'main', setup: 'echo kept > kept.txt' })
   const gone = await make('Archive me')
   await make('Keep me')
   await until(async () => (await window.api.diff(gone.id)).files.some((f) => f.path === 'kept.txt'), 'the session did not write its file', 200)
@@ -81,7 +84,7 @@ const second = `(async () => { ${helpers}
   await until(async () => (await window.api.listSessions()).find((s) => s.id === shell.id).status !== 'exited', 'the rebuilt session did not start')
   console.log('E2E-OK resumed')
   // And the work restored before is a branch a new session can start from.
-  const s = await window.api.createSession({ repo: ${JSON.stringify(repo)}, agent: 'shell', title: 'from recovered', from: (await window.api.listBranches(${JSON.stringify(repo)})).find((b) => b.startsWith('recovered/')) })
+  const s = await window.api.createSession({ repo: ${literal(repo)}, agent: 'shell', title: 'from recovered', from: (await window.api.listBranches(${literal(repo)})).find((b) => b.startsWith('recovered/')) })
   console.log('E2E-OK reopened ' + s.branch)
   show()
 })()`
