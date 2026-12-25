@@ -23,6 +23,8 @@ import { Icon, type IconName } from './Icon'
 import { ToolsPanel, type ToolsTab } from './Tools'
 import { AgentRuns } from './AgentRuns'
 import type { AgentView } from '../../shared/agents'
+import type { ProfileView } from '../../shared/profiles'
+import { profileSummary } from './Profiles'
 import { TeamDialog } from './TeamDialog'
 import { ContextNote } from './InitialContext'
 import { SettingsDialog } from './SettingsDialog'
@@ -799,6 +801,8 @@ function NewSession({
   // Your agents for this project, and the one to set up with the session.
   const [myAgents, setMyAgents] = useState<AgentView[]>([])
   const [reviewAgent, setReviewAgent] = useState('')
+  const [profiles, setProfiles] = useState<ProfileView[]>([])
+  const [profileId, setProfileId] = useState(localStorage.getItem('agentdeck.profile') ?? '')
   const [agent, setAgent] = useState<AgentId>((localStorage.getItem('agentdeck.agent') as AgentId) ?? 'claude')
   const [title, setTitle] = useState(initialTicket ? `${initialTicket.identifier} ${initialTicket.title}` : '')
   const [ticket, setTicket] = useState<Ticket | null>(initialTicket)
@@ -858,6 +862,9 @@ function NewSession({
     })
   }, [])
 
+  // A profile belongs to Claude Code (and Ollama, which runs it); a deleted one is forgotten.
+  const profile = agent === 'claude' || agent === 'ollama' ? profiles.find((p) => p.id === profileId) : undefined
+
   // The models to offer, and the agent's default model.
   useEffect(() => {
     setModel(defaults[agent] ?? '')
@@ -868,6 +875,10 @@ function NewSession({
       if (agent === 'ollama') setModel((cur) => cur || m[0] || '')
     })
   }, [agent, defaults])
+  useEffect(() => {
+    if (profile?.model) setModel(profile.model)
+    else setModel((cur) => (profiles.some((p) => p.model && p.model === cur) ? (defaults[agent] ?? '') : cur))
+  }, [profile?.id, agent, defaults])
 
   const saveDefaults = async (patch: Partial<Settings>) => {
     const r = await window.api.setSettings(patch)
@@ -899,6 +910,7 @@ function NewSession({
     if (repo) void window.api.agentsForRepo?.(repo).then((a) => !stale && setMyAgents(a ?? []), () => {})
     return () => void (stale = true)
   }, [repo])
+  useEffect(() => void window.api.profiles?.().then((v) => setProfiles(v?.profiles ?? []), () => {}), [])
   useEffect(() => setSetup(setups[repo] ?? ''), [repo, setups])
   useEffect(() => setCheck(checks[repo] ?? ''), [repo, checks])
 
@@ -915,6 +927,7 @@ function NewSession({
         ...(setup.trim() && { setup: setup.trim() }),
         ...(agent === 'claude' && { remoteControl: remote }),
         ...(reviewAgent && agent !== 'shell' && { reviewAgent }),
+        ...(profile && { profile: profile.id }),
         ...(hidden && (teamId || repoTeam) !== 'personal' && { hidden }),
         teamId: teamId || undefined,
         ...(ticket && { ticket: ticket.identifier, startTicket })
@@ -933,6 +946,7 @@ function NewSession({
       if (check.trim() !== (checks[repo] ?? '')) void window.api.setSettings({ repoCheck: { ...checks, [repo]: check.trim() } })
       if (setup.trim() !== (setups[repo] ?? '')) void window.api.setSettings({ repoSetup: { ...setups, [repo]: setup.trim() } })
       localStorage.setItem('agentdeck.agent', agent)
+      localStorage.setItem('agentdeck.profile', profileId)
       onCreated(s)
     } catch (e) {
       setError((e as Error).message)
@@ -1031,13 +1045,32 @@ function NewSession({
             {favorite === agent ? '★ Default' : '☆ Make default'}
           </button>
         </div>
+        {(agent === 'claude' || agent === 'ollama') && profiles.length > 0 && (
+          <>
+            <label htmlFor="ns-profile">
+              Profile <span className="optional">optional · your instructions, tools and guardrails</span>
+            </label>
+            <select id="ns-profile" value={profile?.id ?? ''} onChange={(e) => setProfileId(e.target.value)}>
+              <option value="">None</option>
+              {profiles.map((p) => (
+                <option key={p.id} value={p.id}>{p.title}</option>
+              ))}
+            </select>
+            {profile && (
+              <p className="muted">
+                {profileSummary(profile)}
+                {(profile.setup || profile.check) && '. Its setup and check commands replace the ones under More options.'}
+              </p>
+            )}
+          </>
+        )}
         {agent !== 'shell' && myAgents.length > 0 && (
           <>
             <label htmlFor="ns-review">
               Your agent <span className="optional">optional · it checks the work before the session calls it done</span>
             </label>
             <select id="ns-review" value={reviewAgent} onChange={(e) => setReviewAgent(e.target.value)}>
-              <option value="">None</option>
+              <option value="">{profile?.reviewer ? 'The profile’s reviewer' : 'None'}</option>
               {myAgents.map((a) => (
                 <option key={a.id} value={a.id}>{a.title}</option>
               ))}

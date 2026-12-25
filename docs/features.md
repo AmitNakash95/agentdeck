@@ -91,12 +91,21 @@ Everything the app does, in detail. New here? Start with the [README](../README.
 - How far the report can be trusted differs by CLI. With Claude Code it is read from the subagent's own transcript, and its tools are limited to the ones you allowed. Codex and Gemini CLI replies cannot be read by AgentDeck, so the session's agent passes the report on in a file (the run says so); Codex also cannot limit one agent's tools.
 - Kept on this computer. Per agent, off by default, you can **also back it up to a team server**, where only you can read it through the server (whoever runs the database can, as with anything on it); the team's server needs updating first. Not offered on Supabase teams: everyone there uses the same project key, so a copy could not be private. Agents are part of backup export and import.
 
+**Profiles** (Claude Code and Ollama)
+- Tools → **Profiles**: a named setup you pick in New session, such as "Backend". It adds to your normal setup; with no profile, nothing changes.
+- **Instructions**: standing instructions, a model, your agents to put into every session and a default reviewer.
+- **Tools**: MCP servers (optionally only these), skills copied from a folder (as text: their hooks and pre-approved tools are removed, and each is named `/profile:<skill>`) and token savers.
+- **Guardrails**: permission rules to deny or allow, Claude Code hooks, and a "done" check and setup command that replace the repository's.
+- The profile is applied again each time the agent starts, from files under `~/.agentdeck/profile-runs/`; only your agents go into the worktree (kept out of git). A resumed conversation keeps its earlier instructions until it is compacted. If a profile cannot be set up, the agent is not started; if you deleted it, the session starts without it and says so.
+- Profiles hold no secrets: write `${NAME}` for a key your own environment has. Queued tasks do not use profiles.
+- Kept on this computer and part of backup export and import. Per profile, off by default, you can **also back it up to a team server** (not on Supabase teams; the team's server needs updating first). Before one is restored or imported, every command it would run is listed.
+
 **Team skills**
 - Share an agent skill (a folder with a `SKILL.md`) from `~/.claude/skills` with a team. A member's share waits for the admin, who reads its files and approves it.
 - Approved skills reach every teammate's sessions as `.claude/skills/<name>` (kept out of git), listed in `.agentdeck/SKILLS.md` for other agents. A teammate's skill cannot act by itself: its hooks, `allowed-tools` and inline commands are removed on your computer. Needs a team server: Supabase teams have no admin.
 
 **Your data**
-- **Backups of lessons, tools, skills and agents**: export every lesson from every team (with its status), the decision history, every tool you use, each team's skills and your own agents as one Markdown file that people and AI agents can read as is. Or schedule daily or weekly backups into a folder; the newest 30 are kept.
+- **Backups of lessons, tools, skills, agents and profiles**: export every lesson from every team (with its status), the decision history, every tool you use, each team's skills, your own agents and your profiles as one Markdown file that people and AI agents can read as is. Or schedule daily or weekly backups into a folder; the newest 30 are kept.
 - **Versioned in git**: point backups at a git repository (a private one) and each change becomes a commit, pushed for you, so every version of every lesson stays in the history. AgentDeck never pushes to a repository GitHub reports as public, or one holding other commits that are not on origin yet. A backup that misses a team (offline, older server) says so, and is retried.
 - **Import** asks about each lesson or tool that changed since the backup: keep current, use the backup's, or keep both. Tools from a backup are added only if you tick them, with their scripts shown, since a script runs on your computer. AgentDeck keeps a private snapshot before anything that would lose history.
 

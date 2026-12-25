@@ -1128,3 +1128,9 @@ li.not_checked .run-mark { color: var(--t-amber); }
 /* The long agent editor scrolls; its boxes keep their height. */
 .modal.wide > textarea, .modal.wide > input, .modal.wide > select { flex-shrink: 0; }
 .check-line .icon-button { flex: none; width: 30px; height: 30px; }
+
+.profile-copy ul { margin: 4px 0 10px 24px; padding: 0; list-style: none; font-size: 12px; }
+.profile-copy code { white-space: pre-wrap; word-break: break-all; }
+.profile-skill { align-items: center; justify-content: space-between; }
+.profile-skill > span { flex: 1; min-width: 0; }
+.profile-skill > .icon-button { flex: none; }

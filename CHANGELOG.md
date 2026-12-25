@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Profiles
+
+**Update the team server** if you want private copies of them there.
+
+- **Tools → Profiles:** your own named setup on top of Claude Code (and Ollama): instructions, model, your agents, MCP
+  servers, skills, token savers, permissions, hooks, and the check and setup commands. Pick one in New session.
+- It adds to your normal setup and writes nothing into the repository.
+- Part of backup export and import, with an optional private copy on a team server. Every command a copy would run is
+  shown before you restore it.
+
 ## 0.8.1
 
 ### A shorter session header

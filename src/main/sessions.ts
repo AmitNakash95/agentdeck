@@ -1,3 +1,4 @@
+import type { ProfileHub, ProfileLaunch } from './profiles'
 import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync, realpathSync, statSync } from 'node:fs'
 import { basename, delimiter, dirname, join } from 'node:path'
@@ -306,9 +307,17 @@ export class SessionManager extends EventEmitter {
   /** First messages for agents not yet started (a Linear ticket); used once, never saved. */
   private firstPrompt = new Map<string, string>()
 
+  /** Your profiles, and how one of your agents is put into a session (set by the app). */
+  profiles?: {
+    hub: ProfileHub
+    addAgent: (s: Session, agentId: string) => Promise<string>
+  }
+
   async create(input: NewSessionInput, from?: { prompt: string; ticket?: NonNullable<Session['ticket']>; moreTickets?: Session['moreTickets'] }): Promise<Session> {
     const repo = await g.repoRoot(input.repo)
-    let model = input.model?.trim() || ''
+    const profile = input.profile && usesClaude(input.agent) ? this.profiles?.hub.find(input.profile) : undefined
+    if (input.profile && usesClaude(input.agent) && !profile) throw new Error('That profile no longer exists.')
+    let model = input.model?.trim() || profile?.model || ''
     if (model && !MODEL_NAME.test(model)) throw new Error(`"${model}" is not a model name.`)
     if (input.agent === 'ollama' && !model) {
       // A local model is required: take the newest one Ollama has.
@@ -386,11 +395,13 @@ export class SessionManager extends EventEmitter {
       ...(input.agent === 'claude' && (input.remoteControl ?? this.remoteDefault()) && { remoteControl: true }),
       ...(from?.ticket && { ticket: from.ticket }),
       ...(from?.moreTickets && { moreTickets: from.moreTickets }),
-      ...(input.reviewAgent && input.agent !== 'shell' && { reviewAgent: { id: input.reviewAgent } }),
+      ...((input.reviewAgent || profile?.reviewer) && input.agent !== 'shell' && { reviewAgent: { id: input.reviewAgent || profile!.reviewer } }),
+      ...(profile && { profile: { id: profile.id, name: profile.title } }),
+      ...(profile?.check && { profileCheck: profile.check }),
       slot: freeSlot(this.sessions)
     }
     if (from) this.firstPrompt.set(id, from.prompt)
-    const setup = input.setup?.replace(/[\r\n]+/g, ' ').trim()
+    const setup = (profile?.setup || input.setup)?.replace(/[\r\n]+/g, ' ').trim()
     if (setup) this.setups.set(id, setup)
     this.sessions.unshift(session)
     this.changed()
@@ -545,6 +556,45 @@ export class SessionManager extends EventEmitter {
     await this.refreshBranch(id)
   }
 
+  /**
+   * What the session's profile adds to its launch, written afresh; undefined without one. null when it could not be
+   * set up: the agent is then not started, since it would run without the profile's rules.
+   */
+  private async applyProfile(s: Session): Promise<ProfileLaunch | undefined | null> {
+    if (!s.profile || !this.profiles || !usesClaude(s.agent)) return undefined
+    const say = (text: string) => {
+      const note = `\x1b[33m${text}\x1b[0m\r\n`
+      this.notes.set(s.id, (this.notes.get(s.id) ?? '') + note)
+      this.emit('data', s.id, note)
+    }
+    const p = this.profiles.hub.find(s.profile.id)
+    if (!p) {
+      delete s.profileCheck
+      say(`The profile "${s.profile.name}" was deleted: this session runs without it.`)
+      return undefined
+    }
+    s.profile = { id: p.id, name: p.title }
+    if (p.check) s.profileCheck = p.check
+    else delete s.profileCheck
+    const agents: string[] = []
+    for (const id of p.agents) {
+      try {
+        agents.push(await this.profiles.addAgent(s, id))
+      } catch (e) {
+        say(`An agent of the profile was not added: ${(e as Error).message}`)
+      }
+    }
+    try {
+      return this.profiles.hub.launch(s.id, p, agents.length ? [`The user's agents for this work, call them as subagents when they fit: ${agents.join(', ')}.`] : [])
+    } catch (e) {
+      say(`The profile "${p.title}" could not be set up, so the agent was not started: ${(e as Error).message}`)
+      s.status = 'exited'
+      s.exitCode = 1
+      this.changed()
+      return null
+    }
+  }
+
   private async spawn(session: Session, resume: boolean): Promise<void> {
     // Full terminal reset, so a restart does not draw over the previous run's screen.
     this.emit('data', session.id, '\x1bc')
@@ -561,6 +611,8 @@ export class SessionManager extends EventEmitter {
       this.changed()
       return
     }
+    const launch = await this.applyProfile(session)
+    if (launch === null) return
     // A new agent process reads the current lessons: news counts from here.
     this.news.start(session.id)
     delete session.news
@@ -594,7 +646,7 @@ export class SessionManager extends EventEmitter {
     }
     // Codex and Gemini take no system prompt: a new conversation is told in its first message.
     if (review && !usesClaude(session.agent) && !(resume && session.ran)) prompt = prompt ? `${prompt}\n\n${review}` : `${review} Wait for my task.`
-    const merged = { flags: [extras?.flags, lessonExtras?.flags].filter(Boolean).join(' '), hint: [extras?.hint, lessonExtras?.hint, usesClaude(session.agent) ? review : ''].filter(Boolean).join(' ') }
+    const merged = { flags: [launch?.flags, extras?.flags, lessonExtras?.flags].filter(Boolean).join(' '), hint: [extras?.hint, lessonExtras?.hint, usesClaude(session.agent) ? review : ''].filter(Boolean).join(' ') }
     const initial = this.deliverInitial(session)
     const cmd =
       session.agent === 'shell' ? undefined : agentCommand(session.agent, bin, resume && !!session.ran, session.worktree, prompt, session.model, merged, initial, session.remoteControl ? session.title : undefined)
@@ -613,11 +665,12 @@ export class SessionManager extends EventEmitter {
         TERM: 'xterm-256color',
         ...portEnv(session),
         COLORTERM: 'truecolor',
+        ...launch?.env,
         ...(session.agent === 'ollama' ? ollamaEnv() : {}),
         AGENTDECK_SESSION: session.id,
         AGENTDECK_CONTEXT: join(session.worktree, '.agentdeck'),
         // The project's accepted tools (see .agentdeck/TOOLS.md).
-        PATH: `${join(session.worktree, '.agentdeck', 'bin')}${delimiter}${process.env.PATH ?? ''}`
+        PATH: [join(session.worktree, '.agentdeck', 'bin'), ...(launch?.bin ? [launch.bin] : []), process.env.PATH ?? ''].join(delimiter)
       } as Record<string, string>
     })
     const live: Live = { proc, backlog: '', said: '', lastOutput: Date.now(), cols: 120, rows: 32 }
@@ -1046,6 +1099,7 @@ export class SessionManager extends EventEmitter {
     unlinkDir(join(s.worktree, '.agentdeck'))
     // A branch that was here before the session is never deleted with it.
     await g.removeWorktree(s.repo, s.worktree, s.branch, deleteBranch && !s.borrowed)
+    this.profiles?.hub.forget(id)
     this.sessions = this.sessions.filter((x) => x.id !== id)
     this.changed()
     if (s.ticket) void this.teams.get(s.teamId).releaseClaims(s.id)
@@ -1077,6 +1131,7 @@ export class SessionManager extends EventEmitter {
           ...(hidden && { hidden: true }),
           agent: l.note.agent ?? 'claude',
           ...(l.note.model && { model: l.note.model }),
+          ...(l.note.profile && { profile: l.note.profile }),
           repo: l.repo,
           branch: l.branch,
           // A branch AgentDeck did not name is never deleted with the session.

@@ -3,6 +3,8 @@ import { closeSync, fchmodSync, fstatSync, mkdirSync, openSync, readFileSync, re
 import { dirname, join } from 'node:path'
 import { planImport, readBackup, writeBackup, type Backup, type BackupSkill } from '../shared/lessons'
 import type { AgentDef } from '../shared/agents'
+import { profileCommands, type ProfileDef } from '../shared/profiles'
+import { readProfile } from './profiles'
 import type { BackupStatus, ImportPreview, ImportReview, Learning, Settings, TeamTool } from '../shared/types'
 import type { Teams } from './team/registry'
 
@@ -25,6 +27,11 @@ export function setSkillSource(fn: typeof skillSource): void {
 
 let agentSource: (() => AgentDef[]) | undefined
 /** Where backups get your own agents (the app's AgentHub). */
+let profileSource: (() => ProfileDef[]) | undefined
+export function setProfileSource(fn: typeof profileSource): void {
+  profileSource = fn
+}
+
 export function setAgentSource(fn: typeof agentSource): void {
   agentSource = fn
 }
@@ -45,7 +52,7 @@ export async function collect(teams: Teams): Promise<Backup> {
   const skills = skillSource ? await skillSource().catch(() => []) : []
   // The decision history of every team, whole: it is append-only, so a backup is a faithful copy.
   const decisions = (await Promise.all(list.map(async (t) => (await t.decisions('all').catch(() => [])).map((d) => ({ ...d, teamId: t.id }))))).flat()
-  return { exportedAt: new Date().toISOString(), teams: all, ...(toolSource ? { tools: toolSource() } : {}), ...(skills.length ? { skills } : {}), ...(agentSource?.().length ? { agents: agentSource() } : {}), ...(decisions.length ? { decisions } : {}) }
+  return { exportedAt: new Date().toISOString(), teams: all, ...(toolSource ? { tools: toolSource() } : {}), ...(skills.length ? { skills } : {}), ...(agentSource?.().length ? { agents: agentSource() } : {}), ...(profileSource?.().length ? { profiles: profileSource() } : {}), ...(decisions.length ? { decisions } : {}) }
 }
 
 export const count = (b: Backup) => b.teams.reduce((n, t) => n + t.lessons.length, 0)
@@ -78,6 +85,14 @@ export function preview(file: string): ImportPreview {
       count: t.lessons.length
     })),
     tools: b.tools?.accepted.length ?? 0,
+    profiles: (b.profiles ?? []).flatMap((raw) => {
+      try {
+        const p = readProfile(raw)
+        return [{ id: p.id, title: p.title, commands: profileCommands(p) }]
+      } catch {
+        return []
+      }
+    }),
     agents: (b.agents ?? []).map((a) => ({ id: a.id, title: a.title, when: a.when, items: a.checklist.length })),
     skills: (b.skills ?? []).map((s, i) => ({ key: i, teamId: s.teamId, teamName: s.teamName, name: s.name, description: s.description, author: s.author, files: s.files }))
   }

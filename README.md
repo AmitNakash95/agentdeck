@@ -67,6 +67,9 @@ Each session is a real terminal on its own branch. Review everything it changed 
 ### Make your own reviewers
 In **Tools → Agents**, describe the reviewer you keep wishing for, or let AI draft it: what it checks, how it works, which model and tools. Call it from any session. Every item on its checklist comes back **passed, failed or not checked**, with evidence; a skipped item or a missing report is never shown as complete. It is what the agent reported, not a guarantee. [More](docs/features.md)
 
+### Save a setup as a profile
+In **Tools → Profiles**, put together how Claude Code should work for one kind of job: instructions, model, your agents, MCP servers, skills, token savers, permissions, hooks and the check the work must pass. Pick the profile in New session. It adds to your normal setup, is yours only, and writes nothing into the repository. [More](docs/features.md)
+
 ### See everything at once
 **⌘0** (Ctrl+0) shows the Overview: who is waiting on you, what changed and needs review, who is on which project and what was just learned.
 
@@ -271,6 +274,7 @@ npm run dist           # unsigned, unpacked app for this OS in dist/
 | Parallel work: task queue, proposed subtasks, done check, overlaps, ports, recall | `src/main/orchestrator.ts`, `src/main/parallel.ts`, `src/main/ports.ts`, `src/renderer/src/Queue.tsx`, `src/renderer/src/AddTasks.tsx` |
 | Shared queues; new and published projects | `src/main/sharedqueue.ts`, `server/queues.mjs`, `scripts/e2e-queue.mjs` (`npm run e2e:queue`), `src/renderer/src/SharedQueues.tsx`, `src/main/projects.ts` |
 | Your own agents: definitions, run reports, private server copies | `src/shared/agents.ts`, `src/main/agent-hub.ts`, `src/renderer/src/Agents.tsx`, `server/agents.mjs` |
+| Profiles: your own setup on top of Claude Code | `src/shared/profiles.ts`, `src/main/profiles.ts`, `src/renderer/src/Profiles.tsx`, `server/agents.mjs`, `docs/design/profiles.md` |
 | Team skills; backups versioned in git | `src/main/skills.ts`, `src/main/gitbackup.ts` |
 | Initial context (preprompt and files per team and project) | `src/shared/context.ts`, `src/main/initialcontext.ts`, `server/context.mjs`, `src/renderer/src/InitialContext.tsx` |
 | Website (landing page, published to GitHub Pages when `site/` changes on main) | `site/index.html`, `.github/workflows/pages.yml` |

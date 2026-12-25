@@ -200,10 +200,15 @@ export class Orchestrator {
     }
   }
 
+  /** The command a session's work must pass: its profile's, else its repository's. */
+  private checkFor(s: Session): string | undefined {
+    return s.profileCheck || this.settings().repoCheck[s.repo]
+  }
+
   /** After each finished turn that changed something, runs the repository's check; a failure goes back to the agent. */
   async checks(): Promise<void> {
     for (const s of this.host.list()) {
-      const command = this.settings().repoCheck[s.repo]
+      const command = this.checkFor(s)
       if (!command || s.agent === 'shell' || this.checking.has(s.id) || !this.host.canTell(s)) continue
       if (s.check?.state === 'gave-up') continue
       const mark = await this.deps.fingerprint(s.worktree).catch(() => '')
@@ -244,7 +249,7 @@ export class Orchestrator {
   private finished(s: Session): boolean {
     if (s.status === 'exited') return true
     if (s.status !== 'waiting' || s.attention !== 'done') return false
-    const check = this.settings().repoCheck[s.repo]
+    const check = this.checkFor(s)
     return !check || s.check?.state === 'passed' || s.check?.state === 'gave-up'
   }
 

@@ -1,3 +1,4 @@
+import type { ProfileInput, ProfileSkill, ProfileView } from './profiles'
 import type { AgentDef, AgentHubView, AgentInput, AgentRun, AgentView, DraftReply } from './agents'
 import type { Consent, Person, SharedQueueDraft, SupervisorConfig, TeamQueues } from './sharedqueue'
 export type AgentId = 'claude' | 'codex' | 'gemini' | 'ollama' | 'shell'
@@ -96,6 +97,10 @@ export interface Session {
   /** The Linear ticket or GitHub issue this session works on. */
   ticket?: { identifier: string; title: string; url: string }
   /** Further tickets the same session works through after `ticket`. */
+  /** The profile it was started with: applied again on every start. */
+  profile?: { id: string; name: string }
+  /** Its profile's "done" check, used instead of the repository's. */
+  profileCheck?: string
   /** One of your agents, chosen when the session was made; runId once it was set up. */
   reviewAgent?: { id: string; runId?: string }
   moreTickets?: { identifier: string; title: string; url: string }[]
@@ -506,6 +511,8 @@ export interface NewSessionInput {
   remoteControl?: boolean
   /** One of your agents: put into the session, for its agent to call before it says the work is done. */
   reviewAgent?: string
+  /** A profile of yours (Claude Code and Ollama). */
+  profile?: string
 }
 
 export interface Overlap {
@@ -740,6 +747,8 @@ export interface ImportPreview {
   teams: BackupFileTeam[]
   /** Tools in the backup (none in a backup from before tools were saved). */
   tools: number
+  /** Your profiles in the backup. */
+  profiles?: ProfileCopy[]
   /** Your agents in the backup. */
   agents?: { id: string; title: string; when: string; items: number }[]
   /** Skills in the backup; key is its place in the file, for importSkills. */
@@ -773,6 +782,16 @@ export interface BackupStatus {
 }
 
 export interface Api {
+  /** Your profiles, and the teams whose server can keep a private copy. */
+  profiles(): Promise<ProfilesView>
+  saveProfile(input: ProfileInput): Promise<ProfilesView>
+  removeProfile(id: string): Promise<ProfilesView>
+  /** Picks a skill folder (with a SKILL.md) to copy into a profile. null when cancelled. */
+  pickProfileSkill(): Promise<ProfileSkill | null>
+  /** Profiles a team's server holds that are missing here or differ, with every command each would run. */
+  profileServerCopies(teamId: string): Promise<ProfileCopy[]>
+  restoreProfiles(teamId: string, ids: string[]): Promise<ProfilesView>
+  importProfiles(file: string, ids: string[]): Promise<number>
   agentHub(): Promise<AgentHubView>
   agentsForRepo(repo: string): Promise<AgentView[]>
   saveAgent(input: AgentInput & { projectPath?: string }): Promise<AgentHubView>
@@ -1257,4 +1276,16 @@ export interface Notice {
 export interface Recovery {
   archived: { id: string; repo: string; title: string; at: number; files: number }[]
   lost: { worktree: string; title: string; branch: string }[]
+}
+
+export interface ProfilesView {
+  profiles: ProfileView[]
+  backupTeams: { id: string; name: string; why?: string }[]
+}
+
+/** A profile from a server or a backup file, as shown before it is used. */
+export interface ProfileCopy {
+  id: string
+  title: string
+  commands: string[]
 }

@@ -221,3 +221,11 @@ create table if not exists agent_defs (
   updated_at  timestamptz not null default now(),
   primary key (owner, id)
 );
+
+create table if not exists profile_defs (
+  owner       text not null,
+  id          text not null,
+  def         jsonb not null,
+  updated_at  timestamptz not null default now(),
+  primary key (owner, id)
+);
