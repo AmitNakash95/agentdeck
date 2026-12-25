@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.8.0
+
 ### Your own agents
 
 **Update the team server** if you want private copies of them there.
