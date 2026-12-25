@@ -865,6 +865,13 @@ button.news-item:active:not(:disabled) { transform: none; box-shadow: none; }
   .overview-panel { position: fixed; top: 10px; bottom: 10px; right: 10px; width: 360px; z-index: 5; background: linear-gradient(var(--glass), var(--glass)), var(--backdrop); background-attachment: fixed; }
 }
 .overview-panel .row-item.change .bar { display: none; }
+/* Narrow windows: the Overview floats over the right of the window, so what you act on makes room for it instead of
+   hiding under it. The terminal keeps its width. */
+@media (max-width: 1280px) {
+  .app.with-panel .split:not(.on) .toolbar, .app.with-panel .split:not(.on) .next-step, .app.with-panel .split:not(.on) .session-stats { padding-inline-end: 368px; }
+  .app.with-panel .split:not(.on) .toolbar { flex-wrap: wrap; }
+  .app.with-panel .split.on, .app.with-panel .main > .dash { padding-inline-end: 368px; }
+}
 .panel-bar .icon-button { height: 26px; width: 30px; flex: none; }
 
 /* Changes: one collapsible diff per file. */
@@ -908,6 +915,7 @@ div.queue-row:hover { background: rgba(var(--ink), 0.07); }
 .queue .queue-act { padding: 1px 8px; font-size: 11px; }
 .queue .queue-remove { background: none; border-color: transparent; box-shadow: none; padding: 2px; color: var(--muted); opacity: 0; }
 .queue-row:hover .queue-remove, .queue-remove:focus-visible { opacity: 1; }
+.queue-clear { align-self: flex-start; font-size: 12px; margin-top: 4px; }
 .queue-meta { flex: none; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .session.queue-row { display: flex; }
 .session.queue-row .session-title { flex: 1; text-align: start; font-size: 12.5px; }
@@ -1089,3 +1097,4 @@ pre.old-version { margin: 4px 0 6px; padding: 8px 10px; max-height: 200px; overf
   content: ''; display: inline-block; width: 1.15em; height: 1.15em; margin-inline-end: 0.45em; vertical-align: -0.2em;
   background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4 2.8 19.5h18.4L12 4Z M12 10v4.5 M12 17.2v.1'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4 2.8 19.5h18.4L12 4Z M12 10v4.5 M12 17.2v.1'/%3E%3C/svg%3E") center / contain no-repeat;
 }
+.tools-empty > button { justify-self: start; align-self: flex-start; }

@@ -1,3 +1,4 @@
+import { useDialog } from './dialog'
 import { useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
@@ -34,15 +35,16 @@ export function ConfirmDialog({
       setBusy(false)
     }
   }
+  const dialog = useDialog(onCancel)
   return createPortal(
     <div className="modal-bg confirm-bg" onClick={onCancel}>
       <form
+        ref={dialog}
         className="modal confirm"
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="confirm-title"
         onClick={(e) => e.stopPropagation()}
-        onKeyDown={(e) => e.key === 'Escape' && onCancel()}
         onSubmit={(e) => (e.preventDefault(), void go())}
       >
         <h2 id="confirm-title">{title}</h2>

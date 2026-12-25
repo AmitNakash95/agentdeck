@@ -30,7 +30,7 @@ also run `supabase/schema.sql` again: until then the project key can rewrite who
 ### Added
 
 - **Recovery.** A damaged settings, sessions, queue or team file is replaced by its last good copy, and AgentDeck tells
-  you. Settings → General → Recovery brings back lost sessions and restores uncommitted files and commits that Archive
+  you. Settings → Backup & recovery brings back lost sessions and restores uncommitted files and commits that Archive
   removed.
 - **Team server backup and restore** (`server/backup.sh`, `server/restore.sh`).
 
@@ -48,6 +48,27 @@ also run `supabase/schema.sql` again: until then the project key can rewrite who
 - Sessions from a detached HEAD show their changes; opening a session from a notification works after closing a split;
   a stopped session shows one screen, not two; a repository with no commits or a non-git folder says so; dialogs keep what
   you typed when you click outside; Escape closes New session, and only the project name row inside Add tasks.
+
+### Menus and keyboard
+
+- **A Session menu in the menu bar** with the actions for the session on screen, plus Next and Previous Session. The same
+  actions, in the same order, are in the sidebar's right-click menu and behind a new **More** button in the session header.
+- **New menu items and shortcuts:** Add Tasks to the Queue (⇧⌘A), Your Teams, Sessions (⇧⌘S), Tools (⇧⌘T), Search
+  Sessions (⌘K), Notifications (⇧⌘B), Check for Updates, Copy Diagnostics, Open Log Folder. Ctrl on Windows and Linux.
+- **In the sidebar:** Shift+F10 opens a session's menu, F2 renames it, the arrow keys move between sessions. Arrow keys
+  also move across tabs and segmented controls.
+- **The tray menu** lists working sessions too, under their own heading, and says when there are more.
+- Split view can be closed from the menu, and is no longer offered for the session already on screen.
+
+### Usability fixes
+
+- **Dialogs and popovers take the keyboard.** Typing no longer goes on to the agent's terminal behind a dialog, Escape
+  closes the top one (the team dialog and notifications included), Tab stays inside, and focus returns where it was. The
+  menu bar no longer stacks a second dialog on an open one.
+- **The Overview no longer covers the session's buttons** in windows 1280 px wide or less.
+- **Tools → Team tools and Skills** explain themselves and offer to add a team, instead of showing a blank page.
+- Deleting a shared plan, and removing a tool you use, ask first.
+- Recovery is in **Settings → Backup & recovery**. Finished queue tasks can be cleared in one click.
 
 ## 0.7.0
 

@@ -118,6 +118,7 @@ const api: Api = {
   removeSkill: (teamId, id) => ipcRenderer.invoke('skills:remove', teamId, id),
   askArchive: (id) => ipcRenderer.invoke('sessions:askArchive', id),
   sessionMenu: (id) => ipcRenderer.send('sessions:menu', id),
+  sessionShown: (id, split) => ipcRenderer.send('sessions:shown', id, split),
   searchSessions: (query) => ipcRenderer.invoke('sessions:search', query),
   openPr: (id) => ipcRenderer.invoke('sessions:pr', id),
   refreshBranch: (id) => ipcRenderer.invoke('sessions:branch', id),

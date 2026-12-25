@@ -26,6 +26,7 @@ import { ContextNote } from './InitialContext'
 import { SettingsDialog } from './SettingsDialog'
 import { LearningDialog } from './LearningDialog'
 import { backdrop } from './backdrop'
+import { useDialog } from './dialog'
 import mark from '../../../assets/brand/mark.svg'
 import markLight from '../../../assets/brand/mark-light.svg'
 
@@ -94,10 +95,15 @@ export function App() {
   }, [])
   useAppearance(settings)
   const openRef = useRef<(id: string) => void>(() => {})
+  const stepRef = useRef<(by: number) => void>(() => {})
   // The app menu and the menu bar / tray icon.
   useEffect(
     () =>
       window.api.onCommand((c) => {
+        // A dialog is modal: the menu does not stack another on it, or act on what is behind it.
+        const modal = !!document.querySelector('.modal-bg')
+        if (modal && ['new-session', 'tickets', 'add-tasks', 'teams', 'settings', 'search', 'notifications', 'step-session'].includes(c.type)) return
+        if (modal && c.type === 'session-action' && (c.action === 'rename' || c.action === 'learning')) return
         if (c.type === 'session-action') {
           if (c.action === 'split') {
             setView('sessions')
@@ -125,7 +131,15 @@ export function App() {
         else if (c.type === 'tools') setView('tools')
         else if (c.type === 'review') openTools('review')
         else if (c.type === 'sessions') setView('sessions')
-        else if (c.type === 'settings') setShowSettings(true)
+        else if (c.type === 'settings') (setSettingsTab(c.tab === 'data' ? 'data' : undefined), setShowSettings(true))
+        else if (c.type === 'teams') setShowTeam(true)
+        else if (c.type === 'add-tasks') (setView('sessions'), setPlan({ repo: '', agent: 'claude', model: '', text: '', solo: true }))
+        else if (c.type === 'notifications') window.dispatchEvent(new Event('agentdeck:notifications'))
+        else if (c.type === 'search') {
+          const box = document.querySelector<HTMLInputElement>('.side-search input')
+          box?.focus()
+          box?.select()
+        } else if (c.type === 'step-session') stepRef.current(c.by)
         else if (c.type === 'open-plan') (setView('sessions'), setOpenPlan(c.key))
       }),
     []
@@ -208,7 +222,7 @@ export function App() {
   // Cmd+N new session, Cmd+1..9 jump to a session.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(isMac ? e.metaKey : e.ctrlKey)) return
+      if (!(isMac ? e.metaKey : e.ctrlKey) || document.querySelector('.modal-bg')) return
       // ⌘N, ⌘0, ⌘, and text size come from the app menu (commands below).
       if (/^[1-9]$/.test(e.key)) {
         const s = ordered[Number(e.key) - 1]
@@ -231,13 +245,18 @@ export function App() {
     if (active && active.id !== activeId) setActiveId(active.id)
   }, [active, activeId])
   const waiting = sessions.filter(needsYou).length
+  stepRef.current = (by) => {
+    const at = ordered.findIndex((s) => s.id === (splitId && rightFocused ? splitId : active?.id))
+    const to = ordered[(at + by + ordered.length) % ordered.length]
+    if (to) openSession(to.id)
+  }
   const [sideWidth, setSideWidth] = useSidebarWidth()
   const [plan, setPlan] = useState<Prefill | null>(null)
   const [openPlan, setOpenPlan] = useState('')
   const [linear, setLinear] = useState(false)
   const [browsing, setBrowsing] = useState(false)
   // Which Settings tab to open on, when something sends you there for a reason.
-  const [settingsTab, setSettingsTab] = useState<'connections'>()
+  const [settingsTab, setSettingsTab] = useState<'connections' | 'data'>()
   const connect = () => (setBrowsing(false), setShowNew(false), setStartOn(null), setSettingsTab('connections'), setShowSettings(true))
   const [startOn, setStartOn] = useState<Ticket | null>(null)
   // Again after Settings closes: that is where Linear is connected.
@@ -246,6 +265,10 @@ export function App() {
   // Again after the New session dialog closes: you may have connected from its Clone panel.
   useEffect(() => void window.api.githubStatus()?.then(setGithub, () => {}), [showNew])
   const split = splitId && splitId !== active?.id ? (sessions.find((s) => s.id === splitId) ?? null) : null
+  // The menu bar's Session menu acts on the session in front of you: the focused half of a split, none outside Sessions.
+  const shownId = view !== 'sessions' ? null : ((split && rightFocused ? split.id : active?.id) ?? null)
+  const besideId = view === 'sessions' ? (split?.id ?? null) : null
+  useEffect(() => window.api.sessionShown?.(shownId, besideId), [shownId, besideId])
 
   const ticketSources: TicketSource[] = [...(linear ? ['linear' as const] : []), ...(github?.state === 'ready' ? ['github' as const] : [])]
   // The ticket shortcut with nothing connected opens New session, which says how to connect.
@@ -349,7 +372,12 @@ export function App() {
                                     e.preventDefault()
                                     window.api.sessionMenu(s.id)
                                   }}
-                                  title="Right-click for actions"
+                                  onKeyDown={(e) => {
+                                    // The keyboard's way to the same menu, and to renaming.
+                                    if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) (e.preventDefault(), window.api.sessionMenu(s.id))
+                                    else if (e.key === 'F2') (e.preventDefault(), openSession(s.id), setPendingAction({ id: s.id, action: 'rename', n: Date.now() }))
+                                  }}
+                                  title="Right-click or Shift+F10 for actions, F2 to rename"
                                 >
                                   <span className={`dot ${sessionState(s)}`} title={STATE_LABEL[sessionState(s)]} />
                                   <span className="session-title">{s.title}</span>
@@ -423,7 +451,7 @@ export function App() {
             else if (c.type === 'open-plan') (setView('sessions'), setOpenPlan(c.key))
             else if (c.type === 'tools') setView('tools')
             else if (c.type === 'review') openTools('review')
-            else if (c.type === 'settings') setShowSettings(true)
+            else if (c.type === 'settings') (setSettingsTab(c.tab === 'data' ? 'data' : undefined), setShowSettings(true))
             else setView('sessions')
           }}
         />
@@ -437,7 +465,7 @@ export function App() {
         {view === 'overview' ? (
           <Dashboard sessions={sessions} teammates={teammates} teams={teams} onOpen={openSession} onTools={() => openTools('ideas')} onReview={() => openTools('review')} />
         ) : view === 'tools' ? (
-          <ToolsPanel tab={toolsTab} />
+          <ToolsPanel tab={toolsTab} onAddTeam={() => setShowTeam(true)} />
         ) : active ? (
           <div className={`split ${split ? 'on' : ''}`}>
             <div className={`pane ${split && !rightFocused ? 'focused' : ''}`} onMouseDownCapture={() => setRightFocused(false)}>
@@ -474,7 +502,7 @@ export function App() {
             <img className="hero for-light" src={markLight} alt="" />
             <h1>Your agents, one team.</h1>
             <p>Plan work with teammates who run their own agents, and share what they learn. Claude, Codex and Gemini run side by side, each on its own branch.</p>
-            <button className="primary" onClick={() => setShowNew(true)}>Deal a session <kbd>{MOD}N</kbd></button>
+            <button className="primary" onClick={() => setShowNew(true)}>New session <kbd>{MOD}N</kbd></button>
             <SetupCheck />
           </div>
         )}
@@ -694,6 +722,7 @@ function SessionView({
           )}
           <Act icon="bulb" label="Save learning" onClick={saveLearning} />
           <Act icon="archive" label="Archive" className="danger" onClick={archive} />
+          <Act icon="more" label="More" title="More actions for this session" onClick={() => window.api.sessionMenu(session.id)} />
           {onCloseSplit && <Act icon="close" label="Close split" onClick={onCloseSplit} />}
         </div>
       </header>
@@ -777,11 +806,7 @@ function NewSession({
   const [title, setTitle] = useState(initialTicket ? `${initialTicket.identifier} ${initialTicket.title}` : '')
   const [ticket, setTicket] = useState<Ticket | null>(initialTicket)
   const [choosing, setChoosing] = useState(false)
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && !choosing && onClose()
-    window.addEventListener('keydown', esc)
-    return () => window.removeEventListener('keydown', esc)
-  }, [choosing, onClose])
+  const dialog = useDialog(onClose)
   const [startTicket, setStartTicket] = useState(localStorage.getItem('agentdeck.startTicket') !== 'false')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -913,7 +938,11 @@ function NewSession({
   return (
     <div className="modal-bg" {...backdrop(onClose, !!(title.trim() || queued.trim() || from.trim()))}>
       <form
+        ref={dialog}
         className="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="New session"
         onClick={(e) => e.stopPropagation()}
         onSubmit={(e) => {
           e.preventDefault()
@@ -929,7 +958,7 @@ function NewSession({
         </div>
         <section className="form-step" aria-label="Where">
           <h3>Where</h3>
-        <label htmlFor="ns-repo">Repository</label>
+        <label htmlFor="ns-repo">Project</label>
         <ProjectPicker id="ns-repo" value={repo} projects={projects} recent={recentRepos()} teamId={teamId} onChange={setRepo} onProjects={loadProjects} />
         <ContextNote teamId={teamId} repo={repo} />
         </section>

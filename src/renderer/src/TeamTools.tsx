@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { TeamTool, TeamToolsView } from '../../shared/types'
 import { Icon } from './Icon'
+import { NoTeam } from './NoTeam'
 
 const clean = (e: Error) => e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 type Row = TeamToolsView['tools'][number]
@@ -9,7 +10,7 @@ type Row = TeamToolsView['tools'][number]
  * Tools → Team tools: share a tool you use with a team; the admin approves it; each teammate trusts a command after
  * reading it (pinned to that exact content), because a command runs on their computer.
  */
-export function TeamTools({ mine, version }: { mine: TeamTool[]; version: number }) {
+export function TeamTools({ mine, version, onAddTeam }: { mine: TeamTool[]; version: number; onAddTeam?: () => void }) {
   const [teams, setTeams] = useState<TeamToolsView[] | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -29,7 +30,13 @@ export function TeamTools({ mine, version }: { mine: TeamTool[]; version: number
     setBusy(false)
   }
 
-  if (!teams?.length) return null
+  if (!teams) return error ? <div className="error">{error}</div> : <p className="muted">Loading team tools…</p>
+  if (!teams.length)
+    return (
+      <NoTeam icon="tools" title="Team tools need a team" onAddTeam={onAddTeam}>
+        With a team, you can share a tool you use. The admin approves it, and each teammate reads a command and trusts it before it runs on their computer.
+      </NoTeam>
+    )
   return (
     <section className="panel" aria-labelledby="tt-h">
       <header>

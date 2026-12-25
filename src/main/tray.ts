@@ -46,7 +46,7 @@ export class AppTray {
     const waiting = sessions.filter(needsYou)
     const running = sessions.filter((s) => s.status === 'running')
     // Only rebuild when something visible changed (sessions emit often while agents print).
-    const key = JSON.stringify([waiting.map((s) => [s.id, s.title]), running.length])
+    const key = JSON.stringify([waiting, running].map((list) => list.map((s) => [s.id, s.title])))
     if (key === this.last) return
     this.last = key
 
@@ -60,12 +60,20 @@ export class AppTray {
     if (process.platform === 'darwin') this.tray.setTitle(waiting.length ? ` ${waiting.length}` : '', { fontType: 'monospacedDigit' })
 
     const items: MenuItemConstructorOptions[] = [{ label: summary, icon: menuIcon('bell'), enabled: false }]
-    for (const s of waiting.slice(0, 12)) {
-      items.push({ label: `${s.title}  ·  ${AGENTS[s.agent]?.label ?? s.agent}`, icon: menuIcon('clock'), click: () => this.command({ type: 'open-session', id: s.id }) })
+    // The ones waiting for you first, then the ones working: a click opens either.
+    const list = (heading: string, of: Session[], icon: 'clock' | 'terminal') => {
+      if (!of.length) return
+      items.push({ type: 'separator' }, { label: heading, enabled: false })
+      for (const s of of.slice(0, 12)) {
+        items.push({ label: `${s.title}  ·  ${AGENTS[s.agent]?.label ?? s.agent}`, icon: menuIcon(icon), click: () => this.command({ type: 'open-session', id: s.id }) })
+      }
+      if (of.length > 12) items.push({ label: `${of.length - 12} More in the Overview…`, click: () => this.command({ type: 'overview' }) })
     }
+    list('Needs You', waiting, 'clock')
+    list('Working', running.filter((s) => !needsYou(s)), 'terminal')
     items.push(
       { type: 'separator' },
-      { label: 'New session…', icon: menuIcon('plus'), click: () => this.command({ type: 'new-session' }) },
+      { label: 'New Session…', icon: menuIcon('plus'), click: () => this.command({ type: 'new-session' }) },
       { label: 'Overview', icon: menuIcon('overview'), click: () => this.command({ type: 'overview' }) },
       { label: 'Show AgentDeck', icon: menuIcon('popout'), click: () => this.show() },
       { type: 'separator' },

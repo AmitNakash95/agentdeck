@@ -32,7 +32,7 @@ import { devEnv } from './dev-env'
 import { LinearClient, LinearKeys, status as linearStatus, ticketsPrompt } from './linear'
 import { ZOOM, linuxAutostart, loadSettings, sanitize, saveSettings } from './settings'
 import { AppTray } from './tray'
-import { menuIcon } from './menu-icons'
+import { sessionItems, sessionMenuKey, type SessionMenuActions, type SessionMenuState } from './session-menu'
 import { installMenu } from './menu'
 import { BackupScheduler, readBackupFile, setSkillSource, setToolSource, apply as applyImport, collect, count, incomplete, preview, review, snapshot, stamp, writePrivate } from './backup'
 import { writeBackup, type BackupSkill } from '../shared/lessons'
@@ -74,7 +74,8 @@ const LOGS = join(HOME, 'logs')
 process.on('uncaughtException', (e) => (console.error(e), logError(LOGS, 'main', e)))
 process.on('unhandledRejection', (e) => (console.error(e), logError(LOGS, 'main (promise)', e)))
 ipcMain.on('error:report', (_e, text: unknown) => logError(LOGS, 'window', String(text)))
-ipcMain.on('logs:open', () => (mkdirSync(LOGS, { recursive: true }), void shell.openPath(LOGS)))
+const openLogs = () => (mkdirSync(LOGS, { recursive: true }), void shell.openPath(LOGS))
+ipcMain.on('logs:open', openLogs)
 ipcMain.handle('environment', () => checkEnvironment())
 const sessions = new SessionManager(teams)
 const finder = new ToolFinder(() => sessions.list())
@@ -418,6 +419,7 @@ sessions.on('data', (id: string, data: string) => send('session:data', id, data)
 sessions.on('sessions', (list) => {
   send('sessions', list)
   tray.update(list)
+  refreshMenu()
 })
 /**
  * Desktop notifications, while AgentDeck is not the app in front (hidden in the menu bar counts). The OS decides the
@@ -799,7 +801,8 @@ ipcMain.handle('knowledge:open', async () => {
   await shell.openExternal(`obsidian://open?path=${encodeURIComponent(dir)}`).catch(() => shell.openPath(join(dir, 'AgentDeck')))
 })
 
-ipcMain.handle('diagnostics:text', async () => {
+ipcMain.handle('diagnostics:text', () => diagnostics())
+async function diagnostics(): Promise<string> {
   const names = ['git', 'claude', 'codex', 'gemini', 'ollama', 'docker', 'gh']
   const found = await Promise.all(names.map((n) => which(n).then((p) => [n, !!p] as const)))
   const st = updates?.status
@@ -818,7 +821,7 @@ ipcMain.handle('diagnostics:text', async () => {
     theme: settings.theme,
     knowledge: !!settings.knowledgeDir
   })
-})
+}
 ipcMain.handle('clipboard:write', (_e, text: string) => clipboard.writeText(String(text).slice(0, 100_000)))
 ipcMain.handle('settings:get', () => ({ settings, login: loginSupport() }))
 function updateSettings(patch: Partial<Settings>): Settings {
@@ -866,7 +869,7 @@ ipcMain.handle('recovery:restore', (_e, id: string) => restoreArchived(HOME, Str
 function reportDamage(): void {
   if (!damaged.length) return
   const lines = damaged.splice(0).map((d) => `${basename(d.file)} was damaged: ${d.restored ? 'restored from its last good copy' : 'there was no earlier copy'}. Kept as ${basename(d.kept)}.`)
-  inbox.add({ kind: 'update', title: 'AgentDeck found damaged files', body: `${lines.join(' ')} If a session is missing, look under Settings, General, Recovery.`, command: { type: 'settings' } })
+  inbox.add({ kind: 'update', title: 'AgentDeck found damaged files', body: `${lines.join(' ')} If a session is missing, look under Settings, Backup & recovery.`, command: { type: 'settings', tab: 'data' } })
 }
 ipcMain.handle('agents', () => agentAvailability())
 ipcMain.handle('agents:models', (_e, agent: AgentId) => (agent === 'ollama' ? ollamaModels() : agent === 'claude' ? CLAUDE_MODELS : []))
@@ -1054,79 +1057,90 @@ async function askArchive(id: string): Promise<boolean> {
 }
 ipcMain.handle('sessions:askArchive', (_e, id: string) => askArchive(id))
 
-// Right-click on a session in the sidebar: the session's actions, in a native menu.
+const fail = (err: unknown) => void dialog.showMessageBox(win!, { type: 'warning', message: (err as Error).message })
+
+function sessionActions(s: Session): SessionMenuActions {
+  const id = s.id
+  return {
+    open: () => command({ type: 'open-session', id }),
+    split: () => command({ type: 'session-action', id, action: 'split' }),
+    rename: () => command({ type: 'session-action', id, action: 'rename' }),
+    learning: () => command({ type: 'session-action', id, action: 'learning' }),
+    resolve: (on) => sessions.resolve(id, on),
+    remote: (on) => void sessions.setRemoteControl(id, on).catch(fail),
+    hidden: (on) => sessions.setHidden(id, on),
+    resume: () => void sessions.restart(id).catch(fail),
+    restart: () => void sessions.restart(id).catch(fail),
+    stop: () => void sessions.pause(id).catch(fail),
+    handoff: () =>
+      void dialog
+        .showMessageBox(win!, {
+          type: 'question',
+          message: `Hand off "${s.title}"?`,
+          detail: 'AgentDeck asks the agent to stop and say where things stand, waits for it to exit, then starts a fresh conversation that picks up from there.',
+          buttons: ['Hand off', 'Cancel'],
+          defaultId: 0,
+          cancelId: 1,
+          checkboxLabel: 'Stop it right away (skip the wrap-up)'
+        })
+        .then((r) => (r.response === 0 ? sessions.handoff(id, r.checkboxChecked) : undefined))
+        .catch(fail),
+    next: () => void runNext(id).catch(fail),
+    pr: () =>
+      void openPr(s)
+        .then((r) => {
+          if (r.how !== 'compare') sessions.setPr(id, r.url)
+          void shell.openExternal(r.url)
+        })
+        .catch(fail),
+    ticket: () => void shell.openExternal(s.ticket!.url),
+    copyBranch: () => clipboard.writeText(s.branch),
+    refresh: () => void sessions.refreshBranch(id).catch(fail),
+    folder: () => void shell.openPath(s.worktree),
+    archive: () => void askArchive(id).then((done) => done && command({ type: 'session-action', id, action: 'archived' })).catch(fail)
+  }
+}
+
+/** The session the window shows (the focused half of a split view), and the one beside it. */
+let onScreen: { id: string | null; split: string | null } = { id: null, split: null }
+const menuState = (s: Session): SessionMenuState => ({
+  live: sessions.isLive(s.id),
+  team: sessions.teamOf(s) !== PERSONAL,
+  where: s.id === onScreen.split ? 'beside' : s.id === onScreen.id ? 'shown' : 'away'
+})
+const shownSession = () => sessions.list().find((s) => s.id === onScreen.id)
+let menuKey = ''
+/** Builds the app menu again when what the Session menu shows has changed. */
+function refreshMenu(force = false): void {
+  if (!app.isReady()) return
+  const s = shownSession()
+  const count = sessions.list().length
+  const key = sessionMenuKey(s, s ? menuState(s) : null, count)
+  if (!force && key === menuKey) return
+  menuKey = key
+  installMenu({
+    command,
+    textSize: (next) => updateSettings({ textSize: next(settings.textSize) }),
+    sessionItems: () => {
+      const cur = shownSession()
+      return cur ? sessionItems(cur, menuState(cur), sessionActions(cur), true) : null
+    },
+    sessionCount: () => sessions.list().length,
+    checkForUpdates: () => (command({ type: 'settings', tab: 'general' }), void updates?.check()),
+    openLogs,
+    copyDiagnostics: () => void diagnostics().then((text) => clipboard.writeText(text))
+  })
+}
+ipcMain.on('sessions:shown', (_e, id: unknown, split: unknown) => {
+  onScreen = { id: typeof id === 'string' ? id : null, split: typeof split === 'string' ? split : null }
+  refreshMenu()
+})
+
+// Right-click on a session in the sidebar, or More in its header: the session's actions, in a native menu.
 ipcMain.on('sessions:menu', (e, id: string) => {
   const s = sessions.list().find((x) => x.id === id)
   if (!s) return
-  const fail = (err: unknown) => void dialog.showMessageBox(win!, { type: 'warning', message: (err as Error).message })
-  const act = (action: 'rename' | 'learning') => () => command({ type: 'session-action', id, action })
-  const live = sessions.isLive(id)
-  const menu = Menu.buildFromTemplate([
-    { label: 'Open', icon: menuIcon('terminal'), click: () => command({ type: 'open-session', id }) },
-    { label: 'Rename…', icon: menuIcon('pencil'), click: act('rename') },
-    s.resolved
-      ? { label: 'Reopen', icon: menuIcon('restart'), click: () => sessions.resolve(id, false) }
-      : { label: 'Mark resolved', icon: menuIcon('check'), toolTip: 'Done with it: it moves to the end of its project', click: () => sessions.resolve(id, true) },
-    { label: 'Open in split view', icon: menuIcon('split'), click: () => command({ type: 'session-action', id, action: 'split' }) },
-    ...(s.agent === 'claude'
-      ? [{ label: 'Remote control', icon: menuIcon('phone'), type: 'checkbox', checked: !!s.remoteControl, click: () => void sessions.setRemoteControl(id, !s.remoteControl).catch(fail) }]
-      : []),
-    ...(sessions.teamOf(s) !== PERSONAL
-      ? [{ label: 'Hidden from teammates', icon: menuIcon('eyeOff'), type: 'checkbox' as const, checked: !!s.hidden, click: () => sessions.setHidden(id, !s.hidden) }]
-      : []),
-    { type: 'separator' },
-    live
-      ? { label: 'Stop', icon: menuIcon('stop'), toolTip: 'Stop the agent; Resume continues it', click: () => void sessions.pause(id).catch(fail) }
-      : { label: s.ran ? 'Resume' : 'Start', icon: menuIcon('play'), click: () => void sessions.restart(id).catch(fail) },
-    ...(s.agent !== 'shell'
-      ? [
-          {
-            label: 'Hand off to a fresh conversation…',
-            icon: menuIcon('repeat'),
-            click: () =>
-              void dialog
-                .showMessageBox(win!, {
-                  type: 'question',
-                  message: `Hand off "${s.title}"?`,
-                  detail: 'AgentDeck asks the agent to stop and say where things stand, waits for it to exit, then starts a fresh conversation that picks up from there.',
-                  buttons: ['Hand off', 'Cancel'],
-                  defaultId: 0,
-                  cancelId: 1,
-                  checkboxLabel: 'Stop it right away (skip the wrap-up)'
-                })
-                .then((r) => (r.response === 0 ? sessions.handoff(id, r.checkboxChecked) : undefined))
-                .catch(fail)
-          }
-        ]
-      : []),
-    { type: 'separator' },
-    ...(s.branchState?.next && s.branchState.next.kind !== 'open-pr' && s.branchState.next.kind !== 'closed'
-      ? [{ label: s.branchState.next.label, icon: menuIcon(s.branchState.next.kind === 'push' ? 'upload' : s.branchState.next.kind === 'merged' ? 'check' : 'pr'), toolTip: s.branchState.next.hint, click: () => void runNext(id).catch(fail) }]
-      : []),
-    { label: 'Refresh branch and pull request', icon: menuIcon('refresh'), click: () => void sessions.refreshBranch(id).catch(fail) },
-    { label: 'Open folder', icon: menuIcon('folder'), click: () => void shell.openPath(s.worktree) },
-    {
-      label: s.pr ? 'View pull request' : 'Open pull request',
-      icon: menuIcon('pr'),
-      click: () =>
-        void openPr(s)
-          .then((r) => {
-            if (r.how !== 'compare') sessions.setPr(id, r.url)
-            void shell.openExternal(r.url)
-          })
-          .catch(fail)
-    },
-    ...(s.ticket?.url ? [{ label: `Open ${s.ticket.identifier} ${s.ticket.url.startsWith('https://github.com/') ? 'on GitHub' : 'in Linear'}`, icon: menuIcon('ticket'), click: () => void shell.openExternal(s.ticket!.url) }] : []),
-    { label: 'Copy branch name', icon: menuIcon('copy'), click: () => clipboard.writeText(s.branch) },
-    { label: 'Save learning…', icon: menuIcon('bulb'), click: act('learning') },
-    { type: 'separator' },
-    {
-      label: 'Archive…',
-      icon: menuIcon('archive'),
-      click: () => void askArchive(id).then((done) => done && command({ type: 'session-action', id, action: 'archived' })).catch(fail)
-    }
-  ] as Electron.MenuItemConstructorOptions[])
-  menu.popup({ window: BrowserWindow.fromWebContents(e.sender) ?? undefined })
+  Menu.buildFromTemplate(sessionItems(s, menuState(s), sessionActions(s))).popup({ window: BrowserWindow.fromWebContents(e.sender) ?? undefined })
 })
 ipcMain.handle('sessions:search', (_e, query: string) => searchSessions(sessions.list(), String(query ?? '').slice(0, 200), (id) => sessions.backlog(id)))
 ipcMain.handle('sessions:pr', async (_e, id: string) => {
@@ -1183,7 +1197,7 @@ app.whenReady().then(() => {
   // The OS is the source of truth for the login item (the user may have changed it in System Settings).
   if (loginSupport().supported && process.platform !== 'linux') settings.openAtLogin = app.getLoginItemSettings().openAtLogin
   apply(null, settings)
-  installMenu(command, (next) => updateSettings({ textSize: next(settings.textSize) }))
+  refreshMenu(true)
   void watchTeam() // baseline: only what happens from now on is news
   finder.deliverAll()
   scanTools(20_000)

@@ -1,6 +1,7 @@
 import { REVIEW_CHANGED, ReviewBadge, ReviewDialog, useReviewCount } from './Review'
 import { useEffect, useState } from 'react'
 import { Icon, type IconName } from './Icon'
+import { ConfirmDialog } from './Confirm'
 import { TeamSkills } from './Skills'
 import { InitialContextPanel } from './InitialContext'
 import { TeamTools } from './TeamTools'
@@ -49,13 +50,14 @@ const ago = (t?: number) => {
 
 export type ToolsTab = 'ideas' | 'team' | 'savers' | 'skills' | 'context' | 'review'
 
-export function ToolsPanel({ tab = 'ideas' }: { tab?: ToolsTab }) {
+export function ToolsPanel({ tab = 'ideas', onAddTeam }: { tab?: ToolsTab; onAddTeam?: () => void }) {
   const waiting = useReviewCount()
   const [view, setView] = useState<ToolsView | null>(null)
   const [busy, setBusy] = useState(false)
   const [sub, setSub] = useState<ToolsTab>(tab)
   useEffect(() => setSub(tab), [tab])
   const [error, setError] = useState('')
+  const [removing, setRemoving] = useState<ToolsView['accepted'][number] | null>(null)
   useEffect(() => {
     void window.api.tools().then((v) => (v.scannedAt ? setView(v) : scan()))
     const t = setInterval(() => void window.api.tools().then(setView), 30_000)
@@ -166,8 +168,8 @@ export function ToolsPanel({ tab = 'ideas' }: { tab?: ToolsTab }) {
                     {t.repoName} · {PATTERN[t.pattern]}
                   </span>
                 </span>
-                <button className="ghost" onClick={() => void act(window.api.removeTool(t.id))}>
-                  Remove
+                <button className="ghost" onClick={() => setRemoving(t)}>
+                  Remove…
                 </button>
               </div>
             ))}
@@ -176,10 +178,21 @@ export function ToolsPanel({ tab = 'ideas' }: { tab?: ToolsTab }) {
       )}
         </>
       )}
-      {sub === 'team' && <TeamTools mine={view?.accepted ?? []} version={view?.accepted.length ?? 0} />}
+      {sub === 'team' && <TeamTools mine={view?.accepted ?? []} version={view?.accepted.length ?? 0} onAddTeam={onAddTeam} />}
       {sub === 'savers' && <Savers />}
-      {sub === 'skills' && <TeamSkills />}
+      {sub === 'skills' && <TeamSkills onAddTeam={onAddTeam} />}
       {sub === 'context' && <InitialContextPanel />}
+      {removing && (
+        <ConfirmDialog
+          title={`Remove ${removing.type === 'command' ? removing.name : 'this note'}?`}
+          confirmLabel="Remove"
+          danger
+          onCancel={() => setRemoving(null)}
+          onConfirm={() => (setRemoving(null), act(window.api.removeTool(removing.id)))}
+        >
+          <p>New and running sessions on {removing.repoName} stop getting it. A copy already shared with a team stays with the team.</p>
+        </ConfirmDialog>
+      )}
       {sub === 'ideas' && <p className="muted tools-foot">A tool you accept is on for your sessions only, until you share it with a team.</p>}
     </div>
   )

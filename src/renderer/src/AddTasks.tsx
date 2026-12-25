@@ -1,3 +1,4 @@
+import { useDialog } from './dialog'
 import { useEffect, useState } from 'react'
 import { Icon } from './Icon'
 import { createPortal } from 'react-dom'
@@ -33,7 +34,7 @@ export function AddTasks({ projects, teams, settings, editing, prefill, onProjec
   onClose: () => void
   onDone: () => void
 }) {
-  const [repo, setRepo] = useState(() => (editing ? projects.find((p) => p.key === editing.queue.repo)?.path : prefill?.repo ?? projects[0]?.path) ?? '')
+  const [repo, setRepo] = useState(() => (editing ? projects.find((p) => p.key === editing.queue.repo)?.path : prefill?.repo || projects[0]?.path) ?? '')
   const [agent, setAgent] = useState<AgentId>(editing?.queue.tasks[0]?.agent ?? prefill?.agent ?? 'claude')
   const [model, setModel] = useState(editing?.queue.tasks[0]?.model ?? prefill?.model ?? '')
   const [text, setText] = useState(editing?.queue.tasks.map((t) => t.prompt).join('\n') ?? prefill?.text ?? '')
@@ -54,11 +55,7 @@ export function AddTasks({ projects, teams, settings, editing, prefill, onProjec
   useEffect(() => {
     if (!repo && projects[0]) setRepo(projects[0].path)
   }, [projects])
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
-    window.addEventListener('keydown', esc)
-    return () => window.removeEventListener('keydown', esc)
-  }, [onClose])
+  const dialog = useDialog(onClose)
 
   const team = teams.find((t) => t.teamId === teamId)
   const lines = text.split('\n').map((l) => l.trim().slice(0, 4000)).filter(Boolean)
@@ -104,7 +101,7 @@ export function AddTasks({ projects, teams, settings, editing, prefill, onProjec
 
   return createPortal(
     <div className="modal-bg" {...backdrop(onClose, !!text.trim())}>
-      <form className="modal wide add-tasks" role="dialog" aria-label={editing ? 'Edit work plan' : 'Add tasks'} onClick={(e) => e.stopPropagation()} onSubmit={(e) => (e.preventDefault(), !blocked && void submit(!team))}>
+      <form ref={dialog} className="modal wide add-tasks" role="dialog" aria-modal="true" aria-label={editing ? 'Edit work plan' : 'Add tasks'} onClick={(e) => e.stopPropagation()} onSubmit={(e) => (e.preventDefault(), !blocked && void submit(!team))}>
         <h2>{editing ? 'Edit work plan' : team ? 'Work plan' : 'Add tasks'}</h2>
         <p className="modal-sub">{team ? 'Split tasks between you and your teammates, each with their own agents.' : 'Each line runs as its own session, on its own branch.'}</p>
         {!editing && teams.length > 0 && (

@@ -1,3 +1,4 @@
+import { useDialog } from './dialog'
 import { useState } from 'react'
 import { Icon } from './Icon'
 import { backdrop } from './backdrop'
@@ -19,15 +20,16 @@ export function LearningDialog({ session, onClose }: { session: Session; onClose
         setBusy(false)
       })
   }
+  const dialog = useDialog(onClose)
   return (
     <div className="modal-bg" {...backdrop(onClose, !!text.trim())}>
       <form
+        ref={dialog}
         className="modal"
         role="dialog"
         aria-modal="true"
         aria-labelledby="learn-title"
         onClick={(e) => e.stopPropagation()}
-        onKeyDown={(e) => e.key === 'Escape' && onClose()}
         onSubmit={(e) => {
           e.preventDefault()
           if (text.trim()) save()

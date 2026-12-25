@@ -32,7 +32,7 @@ const driver = `(async () => {
   console.log('E2E-OK import-needs-picker')
   $('button[aria-label="Settings"]').click()
   await until(() => $('[role=dialog][aria-labelledby=settings-title]'), 'Settings did not open')
-  const tabs = ['General', 'Notifications', 'Connections', 'Backup', 'Appearance', 'Accessibility']
+  const tabs = ['General', 'Notifications', 'Connections', 'Backup & recovery', 'Appearance', 'Accessibility']
   const seen = []
   for (const t of tabs) {
     const b = await until(() => byText('[role=tab]', t), 'settings tab ' + t + ' is missing')
@@ -86,7 +86,7 @@ const log = out.join('')
 
 check(code === 0, `the app starts and exits cleanly after the screenshot (exit ${code})`)
 check(existsSync(shot) && statSync(shot).size > 10_000 && readFileSync(shot).subarray(1, 4).toString() === 'PNG', 'the window rendered a screenshot')
-check(/E2E-OK tabs=General,Notifications,Connections,Backup,Appearance,Accessibility look=sage/.test(log), 'Settings opens, shows all six tabs and applies the Sage style')
+check(/E2E-OK tabs=General,Notifications,Connections,Backup & recovery,Appearance,Accessibility look=sage/.test(log), 'Settings opens, shows all six tabs and applies the Sage style')
 check(/E2E-OK closed/.test(log), 'Escape closes Settings')
 check(/E2E-OK diagnostics/.test(log), 'Settings copies diagnostics (the whole path through the main process)')
 check(/E2E-OK new-session-dialog/.test(log) && /E2E-OK new-session-closed/.test(log), 'New session opens its dialog and closes again')

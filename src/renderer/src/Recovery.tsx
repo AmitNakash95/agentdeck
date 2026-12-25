@@ -2,7 +2,7 @@ import { Fragment, useEffect, useState } from 'react'
 import type { Recovery } from '../../shared/types'
 import { Icon } from './Icon'
 
-/** Settings → General → Recovery: sessions that went missing, and work that Archive removed. */
+/** Settings → Backup & recovery: sessions that went missing, and work that Archive removed. */
 export function RecoverySection() {
   const [state, setState] = useState<Recovery | null>(null)
   const [busy, setBusy] = useState(false)

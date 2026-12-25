@@ -1,3 +1,4 @@
+import { useDialog } from './dialog'
 import { useEffect, useState } from 'react'
 import type { Session, SessionChanges, SessionMetrics } from '../../shared/types'
 import { Icon, type IconName } from './Icon'
@@ -45,6 +46,7 @@ export function SessionStats({ session, onError }: { session: Session; onError?:
   const [handing, setHanding] = useState(false)
   const [asking, setAsking] = useState(false)
   const [force, setForce] = useState(false)
+  const pop = useDialog(() => setAsking(false))
   const [now, setNow] = useState(Date.now())
   const [metrics, setMetrics] = useState<SessionMetrics | null>(null)
   const [changes, setChanges] = useState<SessionChanges | null>(null)
@@ -143,7 +145,7 @@ export function SessionStats({ session, onError }: { session: Session; onError?:
           {session.handoff ? HANDOFF_STEP[session.handoff] : handing ? 'Handing off…' : heavy ? 'Hand off to save tokens' : 'Hand off'}
         </button>
         {asking && (
-          <div className="handoff-pop" role="dialog" aria-label="Hand off">
+          <div ref={pop} className="handoff-pop" role="dialog" aria-label="Hand off">
             <p>
               AgentDeck asks the agent to stop and say where things stand, waits for it to exit, then starts a fresh conversation in this
               worktree that picks up from there.

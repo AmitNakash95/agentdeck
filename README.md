@@ -95,7 +95,7 @@ Releases also publish the server as a container image, `ghcr.io/amitnakash95/age
 
 **Backups (self-hosted).** `server/backup.sh` saves the whole team database to one private file and `server/restore.sh file.sql` puts it back, all or nothing. Run the backup on a schedule, keep copies on another machine, and keep a copy of `server/.env` with them. The Google Cloud and AWS deployments have their database's own daily backups.
 
-**Recovering on your computer.** A damaged settings, sessions or team file is replaced by its last good copy and kept aside. **Settings → General → Recovery** brings back sessions whose worktrees are still there, and restores what Archive removed (a copy is kept as a private ref in your repository; ignored files such as `.env` are not in it).
+**Recovering on your computer.** A damaged settings, sessions or team file is replaced by its last good copy and kept aside. **Settings → Backup & recovery** brings back sessions whose worktrees are still there, and restores what Archive removed (a copy is kept as a private ref in your repository; ignored files such as `.env` are not in it).
 
 Run `server/setup.sh` from a second clone (or for a second team) without touching the first server: `AGENTDECK_PROJECT=other PORT=8788 server/setup.sh`. Without `--lan` the server listens on this computer only, so its invite codes work on this computer; add `--lan` for teammates.
 
@@ -254,7 +254,7 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 - **Branches and pull requests**: start a session on a new branch, an existing one, or a pull request (`#12` or its link). Each session reads its PR's state, checks, review and conflicts every two minutes, follows its base, tells the agent in `.agentdeck-session.md`, and offers the one step that fits: push, fix the checks, resolve conflicts, answer the review, or archive once merged.
 - **Open a pull request** from a session: AgentDeck pushes the branch and creates it with `gh`, or opens GitHub's compare page. The Linear ticket goes in the description.
 - **Search** (`⌘K` / `Ctrl+K`) across session names, branches and tickets, then what you asked, what agents answered and what terminals show.
-- **Split view**: two sessions side by side. **Right-click** any session for its actions: rename, stop, resume, hand off, open folder, pull request, archive and more.
+- **Split view**: two sessions side by side. **Session actions** (rename, mark resolved, restart, stop, hand off, pull request, open folder, archive and more) are on a right-click in the sidebar, behind **More** in the session header, and in the **Session** menu of the menu bar. From the keyboard, Shift+F10 opens a session's menu and F2 renames it.
 - A **Changes** tab lists every file changed since the branch began, each with a collapsible diff; commit everything, or only the files you tick.
 - **Remote control** (Claude Code sessions): switch it on in the session header, the right-click menu or New session, and steer the session from claude.ai or the Claude app. **Settings → General** turns it on for every new session. Switched while the agent works, it applies when the turn ends; switching it off restarts the agent and resumes its conversation. It is Claude Code's own [Remote Control](https://code.claude.com/docs/en/remote-control): it needs a claude.ai sign-in (not an API key or a local model), Team and Enterprise owners have to allow it, and the session's conversation then goes through your claude.ai account.
 - **Ready to run**: a new worktree gets the git-ignored files (such as `.env`) that the repository lists in `.worktreeinclude`, and an optional setup command of your own (`npm install`) runs before the agent. The command is remembered on your computer only; it is never read from the repository.
@@ -303,11 +303,11 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 - AgentDeck checks its GitHub releases every 6 hours and **tells you** when there is a new version. Nothing downloads or installs until you click **Update and restart**, unless you allow it in Settings: then it downloads in the background and installs when you restart. Every download is checked against its checksum, and it is never a downgrade. One click downloads the right file for your computer, installs it and reopens AgentDeck, asking first if an agent is working. Windows, the Linux AppImage and macOS install it themselves; a `.deb` opens in your system's installer; a copy running from the disk image, or from a folder it cannot write to, gets the download page.
 
 **Comfort**
-- **Menu bar / tray icon** with the sessions that need you; closing the window keeps agents running. **Open at login**, quietly into the menu bar or tray.
+- **Menu bar / tray icon** with the sessions that need you and the ones working; closing the window keeps agents running. **Open at login**, quietly into the menu bar or tray.
 - **Liquid-glass design** that follows your theme: light, dark or system, terminals and logo included. It falls back to solid surfaces with reduced transparency or increased contrast.
 - **Quiet styles**: prefer calm over glass? Pick Graphite, Slate, Sage or Sand in Settings → Appearance for solid colors with no blur or gradients, each in light and dark.
 - **Accessibility**: text size for the whole window (terminals too), reduced motion, increased contrast, always-visible focus rings, and real switches and radio groups for screen readers.
-- **Shortcuts**: `⌘N` / `Ctrl+N` new session, `⇧⌘N` / `Ctrl+Shift+N` new session from a ticket or issue, `⌘1`–`⌘9` / `Ctrl+1`–`9` switch session, `⌘0` / `Ctrl+0` show or hide the Overview, `⌘K` / `Ctrl+K` search, `⌘,` / `Ctrl+,` Settings, `⌘+` / `⌘−` text size.
+- **Shortcuts**: `⌘N` / `Ctrl+N` new session, `⇧⌘N` / `Ctrl+Shift+N` new session from a ticket or issue, `⌘1`–`⌘9` / `Ctrl+1`–`9` switch session, `⌘0` / `Ctrl+0` show or hide the Overview, `⌘K` / `Ctrl+K` search, `⌘,` / `Ctrl+,` Settings, `⌘+` / `⌘−` text size, `⇧⌘A` add tasks, `⇧⌘S` sessions, `⇧⌘T` Tools, `⇧⌘B` notifications, `⇧⌘]` / `⇧⌘[` next and previous session, `⇧⌘\` split view, `⇧⌘R` rename, `⇧⌘L` save a learning, `⇧⌘O` open the session's folder (Ctrl for ⌘ on Windows and Linux). The arrow keys move between sessions and across tabs.
 
 ## Trust and security
 

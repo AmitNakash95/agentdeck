@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import type { SkillsView, TeamSkill, TeamSkillsView } from '../../shared/types'
 import { Icon } from './Icon'
+import { NoTeam } from './NoTeam'
 
 const clean = (e: Error) => e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 
 /** Tools → Team skills: share your skills, approve teammates' (admins), and see what every session gets. */
-export function TeamSkills() {
+export function TeamSkills({ onAddTeam }: { onAddTeam?: () => void }) {
   const [view, setView] = useState<SkillsView | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -25,7 +26,13 @@ export function TeamSkills() {
     setBusy(false)
   }
 
-  if (!view || !view.teams.length) return null
+  if (!view) return error ? <div className="error">{error}</div> : <p className="muted">Loading skills…</p>
+  if (!view.teams.length)
+    return (
+      <NoTeam icon="book" title="Team skills need a team" onAddTeam={onAddTeam}>
+        With a team, you can share a skill from <code>~/.claude/skills</code>. Once an admin approves it, every teammate’s sessions get it.
+      </NoTeam>
+    )
   return (
     <section className="panel" aria-labelledby="skills-h">
       <header>

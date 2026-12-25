@@ -719,7 +719,8 @@ export interface LoginSupport {
 /** Things the menu bar / tray (or the app menu) asks the window to do. */
 export type AppCommand =
   | { type: 'session-action'; id: string; action: 'rename' | 'learning' | 'archived' | 'split' }
-  | { type: 'open-session'; id: string } | { type: 'new-session' } | { type: 'tickets' } | { type: 'overview' } | { type: 'toggle-overview' } | { type: 'tools' } | { type: 'review' } | { type: 'sessions' } | { type: 'settings' } | { type: 'open-plan'; key: string }
+  | { type: 'open-session'; id: string } | { type: 'new-session' } | { type: 'tickets' } | { type: 'overview' } | { type: 'toggle-overview' } | { type: 'tools' } | { type: 'review' } | { type: 'sessions' } | { type: 'settings'; tab?: 'general' | 'data' }
+  | { type: 'add-tasks' } | { type: 'teams' } | { type: 'search' } | { type: 'notifications' } | { type: 'step-session'; by: 1 | -1 } | { type: 'open-plan'; key: string }
 
 /** One team found in a backup file, and the lessons it holds. */
 export interface BackupFileTeam {
@@ -900,6 +901,8 @@ export interface Api {
   askArchive(id: string): Promise<boolean>
   /** Shows the session's right-click menu. */
   sessionMenu(id: string): void
+  /** Which session the window shows (and the one beside it), for the Session menu in the menu bar. */
+  sessionShown?(id: string | null, split: string | null): void
   /** Searches what you asked, what agents answered and what terminals show, across your sessions. */
   searchSessions(query: string): Promise<SearchHit[]>
   /** Pushes the branch and opens a pull request (or GitHub's compare page). Returns its URL. */

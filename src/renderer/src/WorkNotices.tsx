@@ -1,3 +1,4 @@
+import { useDialog } from './dialog'
 import { useEffect, useRef, useState } from 'react'
 import type { Session } from '../../shared/types'
 import { Icon } from './Icon'
@@ -18,11 +19,10 @@ export function WorkNotices({ session }: { session: Session }) {
   useEffect(() => {
     if (!open) return
     const away = (e: Event) => !root.current?.contains(e.target as Node) && setOpen(false)
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
     window.addEventListener('mousedown', away)
-    window.addEventListener('keydown', esc)
-    return () => (window.removeEventListener('mousedown', away), window.removeEventListener('keydown', esc))
+    return () => window.removeEventListener('mousedown', away)
   }, [open])
+  const pop = useDialog(() => setOpen(false))
   if (!check && !overlaps?.length) return null
   const label = count ? `${count} warning${count === 1 ? '' : 's'}` : check?.state === 'running' ? 'Running the check' : 'Check passed'
   return (
@@ -37,7 +37,7 @@ export function WorkNotices({ session }: { session: Session }) {
         {count > 0 && <span>{count}</span>}
       </button>
       {open && (
-        <div className={`warnings-pop ${rightward ? 'rightward' : ''}`} role="dialog" aria-label="Session warnings">
+        <div ref={pop} className={`warnings-pop ${rightward ? 'rightward' : ''}`} role="dialog" aria-label="Session warnings">
           {check && (
             <section>
               <h3 className={check.state === 'passed' ? 'ok' : check.state === 'running' ? '' : 'bad'}>

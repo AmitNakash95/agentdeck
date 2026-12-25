@@ -1,5 +1,5 @@
 // Disaster recovery in the real app: builds it, breaks things in a throwaway AGENTDECK_HOME, and gets them back through
-// Settings → General → Recovery, clicking what a person clicks. Run with `npm run e2e:recovery` (needs a display).
+// Settings → Backup & recovery, clicking what a person clicks. Run with `npm run e2e:recovery` (needs a display).
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -41,6 +41,8 @@ const helpers = `
   const openSettings = async () => {
     await until(() => $('button[aria-label="Settings"]'), 'the main window did not render')
     $('button[aria-label="Settings"]').click()
+    const tab = await until(() => $('#tab-data'), 'Settings did not open')
+    tab.click()
     await until(() => section(), 'Settings has no Recovery section')
   }
   const show = () => section().scrollIntoView({ block: 'center' })

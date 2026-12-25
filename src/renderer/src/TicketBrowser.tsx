@@ -1,3 +1,4 @@
+import { useDialog } from './dialog'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ticketsOf, type Ticket, type TicketHolder, type TicketScope, type Session } from '../../shared/types'
@@ -128,6 +129,7 @@ export function TicketBrowser({ sources, sessions, onStart, onOpenSession, onClo
     if (s) onOpenSession(s.id)
     else onStart(i)
   }
+  const dialog = useDialog()
   const keys = (e: React.KeyboardEvent) => {
     // Kept here: it may be open above the New session dialog.
     if (e.key === 'Escape') return void (e.stopPropagation(), onClose())
@@ -168,7 +170,7 @@ export function TicketBrowser({ sources, sessions, onStart, onOpenSession, onClo
   return createPortal(
     // A portal's events still reach the dialog that opened it, so none may pass.
     <div className="modal-bg" onClick={(e) => (e.stopPropagation(), onClose())}>
-      <div className="modal ticket-browser" role="dialog" aria-label="Tickets" onClick={(e) => e.stopPropagation()} onKeyDown={keys}>
+      <div ref={dialog} className="modal ticket-browser" role="dialog" aria-modal="true" aria-label="Tickets" onClick={(e) => e.stopPropagation()} onKeyDown={keys}>
         <div className="ticket-head">
           <h2>Tickets</h2>
           {sources.length > 1 && (
