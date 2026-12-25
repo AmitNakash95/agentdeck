@@ -1,6 +1,6 @@
 {
   "name": "agentdeck-server",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "private": true,
   "description": "Self-hosted team server for AgentDeck: shared learnings and live session presence.",
   "type": "module",

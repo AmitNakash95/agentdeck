@@ -4,7 +4,7 @@ const { app, BrowserWindow } = require('electron')
 const { readFileSync, writeFileSync } = require('node:fs')
 const { join } = require('node:path')
 
-const NAMES = ['agent', 'archive', 'bell', 'bulb', 'check', 'copy', 'eyeOff', 'folder', 'gear', 'leave', 'overview', 'pencil', 'phone', 'play', 'plus', 'popout', 'pr', 'refresh', 'repeat', 'restart', 'split', 'stop', 'terminal', 'textLarger', 'textSize', 'textSmaller', 'ticket', 'upload', 'clock', 'list', 'users', 'tools', 'search']
+const NAMES = ['agent', 'archive', 'bell', 'bulb', 'changes', 'check', 'copy', 'eyeOff', 'folder', 'gear', 'leave', 'overview', 'pencil', 'phone', 'play', 'plus', 'popout', 'pr', 'refresh', 'repeat', 'restart', 'split', 'stop', 'terminal', 'textLarger', 'textSize', 'textSmaller', 'ticket', 'upload', 'clock', 'list', 'users', 'tools', 'search']
 const root = join(__dirname, '..')
 const source = readFileSync(join(root, 'src/renderer/src/Icon.tsx'), 'utf8')
 const paths = Object.fromEntries(NAMES.map((n) => [n, new RegExp(`^  ${n}: '([^']*)',?$`, 'm').exec(source)?.[1]]))

@@ -65,6 +65,34 @@ p{text-wrap:pretty}
 .btn.primary{background:var(--blue);color:#06101f;border-color:transparent}
 .btn.primary:hover{background:#82b8ff}
 
+.nav .navlinks{display:flex;gap:4px}
+.nav .navlinks a{padding:9px 14px;border-radius:10px;font-size:14.5px;font-weight:600;text-decoration:none;color:var(--ink-soft);background:var(--glass);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.nav .navlinks a:hover{color:var(--ink)}
+@media (max-width:980px){.nav .navlinks{display:none}}
+@media (max-width:520px){.nav .filmlink{display:none}}
+
+/* ---------- the app itself, and your own agents ---------- */
+.shot figure{border-radius:20px;overflow:hidden;border:1px solid var(--glass-line);box-shadow:0 40px 90px -40px rgba(0,0,0,.7);max-width:1180px;margin:0 auto}
+.shot img{display:block;width:100%;height:auto}
+.shot .day{display:none}[data-mode=light] .shot .day{display:block}[data-mode=light] .shot .night{display:none}
+.points{display:grid;grid-template-columns:repeat(3,1fr);gap:28px;max-width:1180px;margin:32px auto 0;list-style:none;padding:0}
+.points b{display:block;margin-bottom:4px}
+.points span{color:var(--ink-soft);font-size:15px}
+.own{display:grid;grid-template-columns:1fr 1.05fr;gap:5vw;align-items:center}
+.own h2{margin-bottom:18px}
+.own p{color:var(--ink-soft);max-width:31em;margin-top:14px}
+.report{border-radius:20px;padding:24px;background:linear-gradient(165deg,rgba(26,34,51,.85),rgba(14,18,28,.92));border:1px solid var(--glass-line)}
+[data-mode=light] .report{background:linear-gradient(165deg,#fff,#f5f8fc);border-color:rgba(30,55,100,.12);box-shadow:0 24px 50px -30px rgba(20,40,80,.35)}
+.report header{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-weight:650}
+.report header em{font-style:normal;color:var(--amber);font-weight:600;font-size:14px}
+.report ul{list-style:none;padding:0;margin:16px 0 0;display:grid;gap:14px}
+.report li{display:grid;grid-template-columns:22px 1fr;gap:6px}
+.report li i{font-style:normal;font-weight:700}
+.report li small{display:block;color:var(--ink-soft);font-size:13.5px;overflow-wrap:anywhere}
+.report .y i{color:var(--green)}.report .n i{color:var(--red)}.report .q i{color:var(--amber)}
+.report footer{margin-top:18px;font-size:13px;color:var(--ink-faint)}
+@media (max-width:860px){.points,.own{grid-template-columns:1fr}}
+
 /* ---------- act scaffolding ---------- */
 .act{position:relative}
 .pin{height:var(--len,300vh)}
@@ -590,6 +618,9 @@ fix the cause and retry; every script is safe to run again.
 
 <nav class="nav" aria-label="Main">
   <a class="brand" href="#top"><svg aria-hidden="true"><use href="#mark"/></svg>AgentDeck</a>
+  <div class="navlinks">
+    <a href="#product">The app</a><a href="#agents">Your agents</a><a href="#plans">Teams</a><a href="#features">Features</a><a href="#download">Download</a>
+  </div>
   <div class="right">
     <button type="button" class="btn icon" id="themeBtn" aria-label="Switch between light and dark">
       <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
@@ -603,13 +634,13 @@ fix the cause and retry; every script is safe to run again.
 <main id="top">
 
 <!-- 1. HERO: the deck lit out of the dark -->
-<section class="act pin hero" style="--len:250vh" data-act="hero" aria-labelledby="h-hero">
+<section class="act pin hero" style="--len:170vh" data-act="hero" aria-labelledby="h-hero">
   <div class="stage">
     <div class="bg" aria-hidden="true"></div>
     <div class="burst" id="burst" aria-hidden="true"><i class="core"></i><i class="ring"></i><i class="line"></i><i class="glint"></i></div>
     <div class="hero-copy">
       <h1 id="h-hero">Your agents, one&nbsp;team.</h1>
-      <p class="lede">A new way to collaborate when everyone on the team has their own AI agents. Plan the work together, each teammate approves their part, and the agents run on their own computers while keeping each other posted. Claude Code, Codex, Gemini and local Ollama models.</p>
+      <p class="lede">A free desktop app that runs your coding agents side by side, each on its own branch, and brings your team to the same table: plan the work together, share what agents learn, and see who is on what. Claude Code, Codex, Gemini and local Ollama models.</p>
       <div class="ctas">
         <a class="btn primary" href="#download">Download</a>
         <a class="btn gh" href="https://github.com/AmitNakash95/agentdeck"><svg class="ghi" aria-hidden="true"><use href="#gh"/></svg><span>View on GitHub<small>AmitNakash95/agentdeck</small></span></a>
@@ -631,8 +662,25 @@ fix the cause and retry; every script is safe to run again.
   </div>
 </section>
 
+<!-- the app itself -->
+<section class="features shot" id="product" aria-labelledby="h-product">
+  <div class="lead">
+    <h2 id="h-product">One window for every&nbsp;agent.</h2>
+    <p>Your sessions on the left, grouped by team and project, next to what your teammates are running. A real terminal in the middle. Nothing to sign up for.</p>
+  </div>
+  <figure>
+    <img class="night" src="app-dark.png" width="2560" height="1720" loading="lazy" alt="AgentDeck: sessions and teammates in the sidebar, a session's terminal beside it">
+    <img class="day" src="app-light.png" width="2560" height="1720" loading="lazy" alt="AgentDeck in its light theme: sessions and teammates in the sidebar, a session's terminal beside it">
+  </figure>
+  <ul class="points">
+    <li><b>Know who needs you</b><span>Working, waiting for you or done, in the sidebar, the menu bar and a desktop ping.</span></li>
+    <li><b>See your team</b><span>Teammates' and remote agents' sessions beside yours, so nobody starts the same work twice.</span></li>
+    <li><b>Stay on the keyboard</b><span>A short header, and a shortcut for every session action.</span></li>
+  </ul>
+</section>
+
 <!-- 2. COLLISION: five agents, one checkout -->
-<section class="act pin clash" style="--len:240vh" data-act="clash" id="how" aria-labelledby="h-clash">
+<section class="act pin clash" style="--len:180vh" data-act="clash" id="how" aria-labelledby="h-clash">
   <div class="stage">
     <div class="lines">
       <h2 id="h-clash">Five agents.<br>One checkout.</h2>
@@ -662,7 +710,7 @@ export const boost = 2
 </section>
 
 <!-- 3. THE DEAL (signature): every agent gets its own hand -->
-<section class="act pin deal" style="--len:320vh" data-act="deal" aria-labelledby="h-deal">
+<section class="act pin deal" style="--len:220vh" data-act="deal" aria-labelledby="h-deal">
   <div class="stage">
     <div class="head">
       <h2 id="h-deal">Every agent gets its own&nbsp;hand.</h2>
@@ -709,7 +757,7 @@ export const boost = 2
 </section>
 
 <!-- 3b. SHIP: the session follows its pull request to the merge -->
-<section class="act pin ship" style="--len:300vh" data-act="ship" aria-labelledby="h-ship">
+<section class="act pin ship" style="--len:220vh" data-act="ship" aria-labelledby="h-ship">
   <div class="stage">
     <div class="copy">
       <h2 id="h-ship">Every session knows where its PR&nbsp;stands.</h2>
@@ -736,8 +784,62 @@ export const boost = 2
   </div>
 </section>
 
+<!-- your own agents -->
+<section class="features own" id="agents" aria-labelledby="h-agents">
+  <div>
+    <h2 id="h-agents">Your QA agent. Your UX&nbsp;reviewer.</h2>
+    <p>Make the reviewers and helpers you keep wishing for, once: what they check, how they work, which model and which tools. Describe one in your own words and AI drafts it; nothing is saved until you say.</p>
+    <p>Call it from any session. Every item on its checklist comes back passed, failed or not checked, with evidence. A skipped item or a missing report is never shown as complete.</p>
+    <p>They stay on your computer. Back one up to your team server if you like; only you can read it through the server.</p>
+  </div>
+  <div class="report" role="img" aria-label="An example report: one item passed, one failed, one not checked">
+    <header>QA agent <em>Incomplete · 1 passed, 1 failed, 1 not checked</em></header>
+    <ul>
+      <li class="y"><i>✓</i><div>An empty cart returns 0<small>cart.js:2 starts the sum at 0</small></div></li>
+      <li class="n"><i>✗</i><div>A test covers the total<small>No test file for total()</small></div></li>
+      <li class="q"><i>?</i><div>Error rate stayed flat after release<small>No production data was available to the agent</small></div></li>
+    </ul>
+    <footer>What the agent reported: evidence for you to check, not a guarantee that nothing was missed.</footer>
+  </div>
+</section>
+
+<section class="features" id="plans" aria-labelledby="h-plans">
+  <div class="lead">
+    <h2 id="h-plans">Deal the work to the whole&nbsp;team.</h2>
+    <p>Write the tasks, pick who is in, decide who does what, press Go. Everyone's agents run on their own computers and keep each other posted through your team server.</p>
+  </div>
+  <div class="bento">
+    <article class="tile w3">
+      <h3>Work plans</h3>
+      <p>Drag tasks between teammates, or let Claude Code suggest the split. Only the people you pick can see the plan.</p>
+      <div class="viz chips"><span>you: 2 tasks</span><span>Dana: 1 task</span><span>free: 3</span></div>
+    </article>
+    <article class="tile w3">
+      <h3>Nothing runs unread</h3>
+      <p>Each teammate reads the exact text of their tasks and approves on their own computer. An edited task asks again.</p>
+      <div class="viz chips"><span>approve</span><span>decline</span><span>withdraw</span></div>
+    </article>
+    <article class="tile w6">
+      <h3>A supervisor, if you want one</h3>
+      <p>Pick an agent to check each finished task against what was asked, then report on the whole plan and what to improve. Optional, since it costs extra tokens.</p>
+    </article>
+    <article class="tile">
+      <h3>Claim the next one</h3>
+      <p>Let your agents pick up free tasks, one at a time. The server gives each task to one person only.</p>
+    </article>
+    <article class="tile">
+      <h3>Everyone knows the board</h3>
+      <p>Each agent in the plan can read who has which task and how it is going, so nobody redoes another's work.</p>
+    </article>
+    <article class="tile">
+      <h3>Reports, if you both say so</h3>
+      <p>A finished agent's report can reach teammates' agents. Sending and receiving are separate switches, off until ticked.</p>
+    </article>
+  </div>
+</section>
+
 <!-- 4. PEAK: the Overview comes apart into layers -->
-<section class="act pin peak" style="--len:440vh" data-act="peak" aria-labelledby="h-peak">
+<section class="act pin peak" style="--len:300vh" data-act="peak" aria-labelledby="h-peak">
   <div class="stage">
     <div class="glow" aria-hidden="true"></div>
     <div class="title">
@@ -834,7 +936,7 @@ export const boost = 2
 </section>
 
 <!-- 5. TEAM: lateral travel through what a team gets -->
-<section class="act pin team" style="--len:300vh" data-act="team" aria-labelledby="h-team">
+<section class="act pin team" style="--len:240vh" data-act="team" aria-labelledby="h-team">
   <div class="stage">
     <div class="intro">
       <h2 id="h-team">Monday's fix is Tuesday's head&nbsp;start.</h2>
@@ -853,7 +955,7 @@ export const boost = 2
       </article>
       <article class="slide">
         <h3>Save a learning once.</h3>
-        <p>When an agent figures something out, click Save learning. Every future session on that project starts with it, yours or a teammate's.</p>
+        <p>When an agent figures something out, save it as a learning (⇧⌘L). Every future session on that project starts with it, yours or a teammate's.</p>
         <div class="demo">
           <div class="lesson">Stripe test webhooks arrive twice locally. Dedupe on event id, not payload hash.<small>saved from Retry failed webhooks · billing-api</small></div>
           <div class="fanout">
@@ -888,7 +990,7 @@ export const boost = 2
 </section>
 
 <!-- 5b. VAULT: agents write notes that link themselves -->
-<section class="act pin vault" style="--len:300vh" data-act="vault" aria-labelledby="h-vault">
+<section class="act pin vault" style="--len:170vh" data-act="vault" aria-labelledby="h-vault">
   <div class="stage">
     <div class="copy">
       <p class="kicker">Optional</p>
@@ -904,47 +1006,18 @@ export const boost = 2
 </section>
 
 <!-- 6. FEATURES -->
-<section class="features" id="plans" aria-labelledby="h-plans">
-  <div class="lead">
-    <h2 id="h-plans">Deal the work to the whole&nbsp;team.</h2>
-    <p>Write the tasks, pick who is in, decide who does what, press Go. Everyone's agents run on their own computers and keep each other posted through your team server.</p>
-  </div>
-  <div class="bento">
-    <article class="tile w3">
-      <h3>Work plans</h3>
-      <p>Drag tasks between teammates, or let Claude Code suggest the split. Only the people you pick can see the plan.</p>
-      <div class="viz chips"><span>you: 2 tasks</span><span>Dana: 1 task</span><span>free: 3</span></div>
-    </article>
-    <article class="tile w3">
-      <h3>Nothing runs unread</h3>
-      <p>Each teammate reads the exact text of their tasks and approves on their own computer. An edited task asks again.</p>
-      <div class="viz chips"><span>approve</span><span>decline</span><span>withdraw</span></div>
-    </article>
-    <article class="tile w6">
-      <h3>A supervisor, if you want one</h3>
-      <p>Pick an agent to check each finished task against what was asked, then report on the whole plan and what to improve. Optional, since it costs extra tokens.</p>
-    </article>
-    <article class="tile">
-      <h3>Claim the next one</h3>
-      <p>Let your agents pick up free tasks, one at a time. The server gives each task to one person only.</p>
-    </article>
-    <article class="tile">
-      <h3>Everyone knows the board</h3>
-      <p>Each agent in the plan can read who has which task and how it is going, so nobody redoes another's work.</p>
-    </article>
-    <article class="tile">
-      <h3>Reports, if you both say so</h3>
-      <p>A finished agent's report can reach teammates' agents. Sending and receiving are separate switches, off until ticked.</p>
-    </article>
-  </div>
-</section>
 
-<section class="features" aria-labelledby="h-feat">
+
+<section class="features" id="features" aria-labelledby="h-feat">
   <div class="lead">
     <h2 id="h-feat">Everything else at the&nbsp;table.</h2>
     <p>The small things that add up when you run agents all day. Built for macOS, Linux and Windows, with Claude Code, Codex, Gemini and Ollama.</p>
   </div>
   <div class="bento">
+    <article class="tile w6">
+      <h3>Keyboard first</h3>
+      <p>Call an agent, switch to the changes, restart, hand off, open the pull request or archive without reaching for the mouse. <kbd>⇧⌘E</kbd> <kbd>⇧⌘D</kbd> <kbd>⇧⌘↩</kbd> <kbd>⇧⌘H</kbd> <kbd>⇧⌘P</kbd> <kbd>⇧⌘⌫</kbd> (Ctrl for ⌘ on Windows and Linux).</p>
+    </article>
     <article class="tile w4">
       <h3>Hand off before the context fills up</h3>
       <p>A long conversation re-reads its whole context every turn. One click ends it and starts a fresh session in the same worktree, briefed on the work so far.</p>
@@ -1242,7 +1315,7 @@ export const boost = 2
     const c = easeIO(seg(p, .34, .68));      // layers separate
     const d = seg(p, .62, .86);              // light lines draw, callouts arrive
     const rx = b * 50, rz = -b * 30;
-    rig.style.transform = `translate3d(${ptr.x * 20 + (m ? 0 : c * innerWidth * .04)}px,${(1 - a) * 40 + b * (m ? 6 : 4) + c * 9}vh,0) scale(${s * (1 - b * .06)}) rotateX(${rx + ptr.y * -4}deg) rotateZ(${rz + ptr.x * 3}deg)`;
+    rig.style.transform = `translate3d(${ptr.x * 20 + (m ? 0 : c * innerWidth * .04)}px,${(1 - a) * 40 + (m ? 0 : (1 - b) * 12) + b * (m ? 6 : 4) + c * 9}vh,0) scale(${s * (1 - b * .06) * (m ? 1 : 1 - (1 - b) * .2)}) rotateX(${rx + ptr.y * -4}deg) rotateZ(${rz + ptr.x * 3}deg)`;
     rig.style.opacity = a;
     lid.style.opacity = 1 - b;
     basep.style.opacity = 1 - seg(p, .18, .32);

@@ -81,7 +81,7 @@ export function App() {
   const [sessions, setSessions] = useState<Session[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
   const [showNew, setShowNew] = useState(false)
-  const [pendingAction, setPendingAction] = useState<{ id: string; action: 'rename' | 'learning'; n: number } | null>(null)
+  const [pendingAction, setPendingAction] = useState<{ id: string; action: 'rename' | 'learning' | 'changes'; n: number } | null>(null)
   const [showTeam, setShowTeam] = useState(false)
   const [teamSettingsId, setTeamSettingsId] = useState<string | null>(null)
   const [newTeam, setNewTeam] = useState<string | undefined>()
@@ -105,7 +105,7 @@ export function App() {
         // A dialog is modal: the menu does not stack another on it, or act on what is behind it.
         const modal = !!document.querySelector('.modal-bg')
         if (modal && ['new-session', 'tickets', 'add-tasks', 'teams', 'settings', 'search', 'notifications', 'step-session'].includes(c.type)) return
-        if (modal && c.type === 'session-action' && (c.action === 'rename' || c.action === 'learning')) return
+        if (modal && c.type === 'session-action' && (c.action === 'rename' || c.action === 'learning' || c.action === 'changes')) return
         if (c.type === 'session-action') {
           if (c.action === 'split') {
             setView('sessions')
@@ -477,10 +477,6 @@ export function App() {
                 session={active}
                 action={pendingAction?.id === active.id ? pendingAction : undefined}
                 onActionDone={() => setPendingAction(null)}
-                onArchived={() => {
-                  disposeTerminal(active.id)
-                  setActiveId(sessions.find((s) => s.id !== active.id && s.id !== split?.id)?.id ?? null)
-                }}
               />
             </div>
             {split && (
@@ -491,10 +487,6 @@ export function App() {
                   action={pendingAction?.id === split.id ? pendingAction : undefined}
                   onActionDone={() => setPendingAction(null)}
                   onCloseSplit={() => setSplitId(null)}
-                  onArchived={() => {
-                    disposeTerminal(split.id)
-                    setSplitId(null)
-                  }}
                 />
               </div>
             )}
@@ -608,16 +600,17 @@ function Act({
   )
 }
 
+/** A session shortcut as this platform writes it. */
+const shortcut = (key: string) => (isMac ? `⇧⌘${key === 'Enter' ? '↩' : key}` : `Ctrl+Shift+${key}`)
+
 function SessionView({
   session,
-  onArchived,
   action,
   onActionDone,
   onCloseSplit
 }: {
   session: Session
-  onArchived: () => void
-  action?: { action: 'rename' | 'learning'; n: number }
+  action?: { action: 'rename' | 'learning' | 'changes'; n: number }
   onActionDone?: () => void
   onCloseSplit?: () => void
 }) {
@@ -628,12 +621,12 @@ function SessionView({
 
   const [learning, setLearning] = useState(false)
   const saveLearning = () => setLearning(true)
-  const archive = () => void run(window.api.askArchive(session.id).then((done) => done && onArchived()))
 
   // From the sidebar's right-click menu.
   useEffect(() => {
     if (!action) return
     if (action.action === 'rename') setRenaming(true)
+    else if (action.action === 'changes') setTab((t) => (t === 'changes' ? 'terminal' : 'changes'))
     else saveLearning()
     onActionDone?.()
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -697,26 +690,22 @@ function SessionView({
         </div>
         <WorkNotices session={session} />
         <div className="tabs" role="tablist" aria-label="View">
-          <Act icon="terminal" label="Terminal" role="tab" on={tab === 'terminal'} onClick={() => setTab('terminal')} />
-          <Act icon="changes" label="Changes" role="tab" on={tab === 'changes'} onClick={() => setTab('changes')} />
+          <Act icon="terminal" label="Terminal" title={`Terminal (${shortcut('D')} switches)`} role="tab" on={tab === 'terminal'} onClick={() => setTab('terminal')} />
+          <Act icon="changes" label="Changes" title={`Changes (${shortcut('D')} switches)`} role="tab" on={tab === 'changes'} onClick={() => setTab('changes')} />
         </div>
+        {/* The everyday three. Everything else is under More and in the Session menu, each with its shortcut. */}
         <div className="actions">
-          <Act
-            icon={session.status === 'exited' ? 'play' : 'restart'}
-            label={session.status === 'exited' ? 'Resume' : 'Restart'}
-            onClick={() => void run(window.api.restart(session.id))}
-          />
-          <Act icon="folder" label="Open folder" onClick={() => void run(window.api.openInEditor(session.id))} />
-          {session.agent === 'claude' && (
+          {session.status === 'exited' && (
+            <Act icon="play" label="Resume" title={`Resume (${shortcut('Enter')})`} onClick={() => void run(window.api.restart(session.id))} />
+          )}
+          {session.agent === 'claude' && (session.remoteControl || session.remotePending) && (
             <Act
               icon="phone"
-              label={session.remotePending ? (session.remoteControl ? 'Remote: on next' : 'Remote: off next') : session.remoteControl ? 'Remote on' : 'Remote'}
+              label={session.remotePending ? (session.remoteControl ? 'Remote: on next' : 'Remote: off next') : 'Remote on'}
               title={
                 session.remotePending
                   ? 'Waiting for the agent to finish its turn. Click to cancel.'
-                  : session.remoteControl
-                    ? 'Remote control is on: find this session on claude.ai or the Claude app. Turning it off restarts the agent and resumes the conversation.'
-                    : 'Steer this session from claude.ai or the Claude app (needs a claude.ai sign-in)'
+                  : `Remote control is on: find this session on claude.ai or the Claude app. Turning it off restarts the agent and resumes the conversation (${shortcut('M')}).`
               }
               pressed={!!session.remoteControl}
               on={!!session.remoteControl}
@@ -724,11 +713,9 @@ function SessionView({
             />
           )}
           {session.agent !== 'shell' && (
-            <Act icon="agent" label="Agent" title="Call one of your agents on this session" onClick={() => window.api.agentMenu(session.id)} />
+            <Act icon="agent" label="Agent" title={`Call one of your agents on this session (${shortcut('E')})`} onClick={() => window.api.agentMenu(session.id)} />
           )}
-          <Act icon="bulb" label="Save learning" onClick={saveLearning} />
-          <Act icon="archive" label="Archive" className="danger" onClick={archive} />
-          <Act icon="more" label="More" title="More actions for this session" onClick={() => window.api.sessionMenu(session.id)} />
+          <Act icon="more" label="More" title="More actions for this session, with their shortcuts" onClick={() => window.api.sessionMenu(session.id)} />
           {onCloseSplit && <Act icon="close" label="Close split" onClick={onCloseSplit} />}
         </div>
       </header>

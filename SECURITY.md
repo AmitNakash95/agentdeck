@@ -17,7 +17,8 @@ Security fixes go into the latest release on `main`.
 | Area | What we do |
 |---|---|
 | Your code | Never uploaded by AgentDeck. Sessions are local git worktrees; agents talk only to their own providers, as in a terminal. |
-| What a team shares | Session titles, branch names, status, this computer's name, and lessons you choose to save. Nothing else. |
+| What a team shares | Session titles, branch names, status, this computer's name, lessons you save, and the tools, skills, context, plans and reports you choose to share. |
+| Your own agents | Kept on your computer. Backing one up to a self-hosted team server is per agent and off by default; the server gives it only to you, though whoever runs the database can read it. Supabase teams do not offer it. A definition restored from a server or file is cleaned like a team skill. A run's report is what the agent said, not proof. |
 | No telemetry | The app makes no network calls except to the team backends you add. |
 | Identity | On a team server, a member's lessons and sessions always carry their own name, never a date in the future, and only they (or the admin) can change or end their sessions. Overwriting a lesson is admin-only. Repeated failed sign-ins from one address are refused for a minute; a valid token still works, so one bad client cannot lock out the rest. One member can have at most 200 listed sessions and ticket claims, 50 proposals awaiting review and 50 shared queues. |
 | Remote agents get their own token | The connection command for a remote agent or the hook script carries an *agent token*: its owner's name without their rights. It works on MCP (which only suggests lessons), presence and reading claims, and is refused everywhere else. It stops working when the member is removed, or the admin token it came from changes. |
