@@ -276,8 +276,8 @@ function Editor({ initial, teams, onClose, onSaved }: { initial: ProfileInput; t
     } catch (e) {
       const why = reason(e)
       // Open the part the problem is in.
-      if (/^MCP|skill/i.test(why)) setTab('tools')
-      else if (/^Hooks|variable|secret|PATH|AGENTDECK/i.test(why)) setTab('guardrails')
+      if (why.startsWith('MCP') || /skill/i.test(why)) setTab('tools')
+      else if (why.startsWith('Hooks') || /variable|secret|PATH|AGENTDECK/i.test(why)) setTab('guardrails')
       else if (/instructions|model/i.test(why)) setTab('instructions')
       setError(why)
       setBusy(false)

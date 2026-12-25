@@ -18,9 +18,8 @@ const base = mkdtempSync(join(tmpdir(), 'agentdeck-profiles-'))
 const home = join(base, 'home')
 const bin = join(base, 'bin')
 const repo = join(base, 'app')
-const shots = process.env.SHOTS || base
 const log = join(base, 'claude.jsonl')
-for (const d of [home, bin, shots]) mkdirSync(d, { recursive: true })
+for (const d of [home, bin]) mkdirSync(d, { recursive: true })
 const git = (...a) => execFileSync('git', ['-C', repo, ...a], { stdio: 'pipe' })
 execFileSync('git', ['init', '-q', '-b', 'main', repo])
 for (const [k, v] of [['user.name', 'e2e'], ['user.email', 'e2e@example.com'], ['commit.gpgsign', 'false']]) git('config', k, v)
@@ -64,33 +63,27 @@ const helpers = `
   const tab = async (t) => (await until(() => [...document.querySelectorAll('[role=tab]')].find((e) => e.textContent.trim().startsWith(t)), 'no tab ' + t)).click()
   const dialog = () => $('[role=dialog], [role=alertdialog]')
   const openProfiles = async () => { await click('Tools'); await tab('Profiles') }
-  const shot = async (name) => { console.log('E2E-SHOT ' + name); await wait(900) }
 `
 
 const first = `(async () => { ${helpers}
   await until(() => $('button[aria-label="Settings"]'), 'the window did not render')
   await openProfiles()
   await until(() => document.body.innerText.includes('No profiles yet'), 'no empty state')
-  await shot('1-empty')
   await click('New profile')
   await fill('#pf-title', 'Backend')
   await fill('#pf-how', 'Write a failing test before a fix.')
-  await shot('2-instructions')
   await tab('Tools')
   await click('Add a server')
   await fill('input[aria-label="Server 1 name"]', 'docs')
   await fill('input[aria-label="Server 1 command or address"]', 'npx -y docs-server')
-  await shot('3-tools')
   await tab('Guardrails')
   await click('Force push')
   await click('Web access')
   await fill('#pf-check', 'test -f never-there')
   await fill('#pf-setup', 'echo ready > setup.txt')
   await fill('#pf-env', 'NODE_ENV=from-profile')
-  await shot('4-guardrails')
   await click('Save profile')
   await until(() => !dialog() && $('article[aria-label="Backend"]'), 'the profile was not saved')
-  await shot('5-list')
   console.log('E2E-OK created')
 
   // Unsaved changes are not thrown away by accident.
@@ -102,23 +95,24 @@ const first = `(async () => { ${helpers}
   await until(() => !dialog() && $('article[aria-label="Backend"]'), 'discard did not keep the old profile')
   console.log('E2E-OK discard')
 
-  localStorage.setItem('agentdeck.recentRepos', ${JSON.stringify(JSON.stringify([repo]))})
   await click('New session')
+  const project = await until(() => [...document.querySelectorAll('[role=dialog] option')].find((o) => o.textContent.startsWith('app ·')), 'the project is not offered')
+  Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(project.parentElement, project.value)
+  project.parentElement.dispatchEvent(new Event('change', { bubbles: true }))
   localStorage.setItem('agentdeck.agent', 'claude')
   await fill('#ns-agent', 'claude')
   const view = await window.api.profiles()
   await fill('#ns-profile', view.profiles[0].id)
   await until(() => dialog().innerText.includes('Adds: instructions'), 'the picker does not say what the profile adds')
-  await wait(1500)
-  await shot('6-new-session')
-  await wait(1500)
-  await click('Start session', dialog())
+  const start = await until(() => { const b = button('Start session', dialog()); return b && !b.disabled && b }, 'Start session stays disabled')
+  start.click()
   const s = await until(async () => (await window.api.listSessions())[0], 'no session')
   await until(() => document.body.innerText.includes('Profile: Backend'), 'the header does not name the profile')
   console.log('E2E-OK started ' + s.id)
   await until(async () => (await window.api.listSessions())[0].check?.state, 'the check of the profile did not run', 400)
   console.log('E2E-OK checked')
-  await shot('7-session')
+  // The result is typed to the agent right after; give it time to arrive before the restart.
+  await wait(2500)
   // Changed afterwards: the next start uses it.
   await window.api.saveProfile({ ...view.profiles[0], instructions: 'Second version.' })
   await window.api.restart(s.id)
@@ -154,15 +148,11 @@ const env = { ...process.env, SHELL: shell, PATH: `${bin}:/usr/bin:/bin:/usr/sbi
 
 async function launch(driver, name) {
   const out = []
-  const shot = join(shots, `${name}-end.png`)
+  const shot = join(base, `${name}-end.png`)
   // A throwaway data folder, and a pretend keychain so macOS never asks about yours.
-  const args = ['.', `--user-data-dir=${join(base, 'electron')}`, '--use-mock-keychain', ...(process.env.SHOTS ? ['--remote-debugging-port=9339'] : [])]
+  const args = ['.', `--user-data-dir=${join(base, 'electron')}`, '--use-mock-keychain']
   const child = spawn(electron, args, { cwd: root, env: { ...env, AGENTDECK_SCREENSHOT: shot, AGENTDECK_SCREENSHOT_JS: driver }, stdio: ['ignore', 'pipe', 'pipe'] })
-  const seen = async (d) => {
-    out.push(String(d))
-    const m = /E2E-SHOT ([\w-]+)/.exec(String(d))
-    if (m && process.env.SHOTS) await capture(join(shots, `${m[1]}.png`)).catch((e) => console.log('no screenshot:', e.message))
-  }
+  const seen = (d) => out.push(String(d))
   child.stdout.on('data', seen)
   child.stderr.on('data', seen)
   const timer = setTimeout(() => child.kill('SIGKILL'), 150_000)
@@ -172,22 +162,8 @@ async function launch(driver, name) {
   check(code === 0, `the app starts and exits cleanly (exit ${code})`)
   const bad = /E2E-FAIL|Uncaught|UnhandledPromiseRejection/.test(text)
   check(!bad, 'no step failed and nothing was left uncaught')
-  if (process.env.VERBOSE) console.log(text.split("\n").filter((l) => /E2E|rror/.test(l)).join("\n").slice(-1500))
   if (bad) console.log(text.split('\n').filter((l) => /E2E|rror/.test(l)).slice(-8).join('\n'))
   return text
-}
-
-/** A picture of the window as it is now, through the debugging port (only when SHOTS is set). */
-async function capture(file) {
-  const pages = await (await fetch('http://127.0.0.1:9339/json')).json()
-  const ws = new WebSocket(pages.find((p) => p.type === 'page' && !p.url.includes('overview')).webSocketDebuggerUrl)
-  await new Promise((r, j) => ((ws.onopen = r), (ws.onerror = j)))
-  const data = await new Promise((r) => {
-    ws.onmessage = (e) => r(JSON.parse(e.data).result.data)
-    ws.send(JSON.stringify({ id: 1, method: 'Page.captureScreenshot' }))
-  })
-  writeFileSync(file, Buffer.from(data, 'base64'))
-  ws.close()
 }
 
 const starts = () => readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
