@@ -14,7 +14,7 @@ export const AGENTS: Record<AgentId, { label: string; command: string }> = {
 export const usesClaude = (a: AgentId): boolean => a === 'claude' || a === 'ollama'
 
 /** A model name an agent CLI accepts: opus, gpt-5-codex, qwen3-coder:30b, hf.co/org/model:Q4_K_M. */
-export const MODEL_NAME = /^[\w.:/@-]{1,100}$/
+export const MODEL_NAME = /^\w[\w.:/@-]{0,99}$/
 
 /**
  * What a session means for you, from its process status and what it said last:

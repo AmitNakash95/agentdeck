@@ -4,6 +4,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path'
 import type { LocalSkill, Session, SkillFile, TeamSkill } from '../shared/types'
 import { excludeInRepo } from './git'
 import { linkDir, unlinkDir } from './platform'
+import { staysInside } from './safe-write'
 
 /**
  * Team skills: agent skill folders (SKILL.md plus its files) shared through a team server. A member's share waits for
@@ -49,13 +50,18 @@ export function inertSkillFile(path: string, content: string): string {
   if (!/\.(md|markdown|mdx)$/i.test(path)) return content
   const text = content.replace(/^\uFEFF/, '').replace(/\r\n?|[\u0085\u2028\u2029]/g, '\n')
   let keep = false
-  return text
-    .replace(/^(\s*---[ \t]*\n)([\s\S]*?)(\n---[ \t]*(?=\n|$))/, (_all, open: string, body: string, close: string) => {
-      const lines = body.split('\n').filter((line) => (/^(\s|$)/.test(line) ? keep : (keep = SAFE_KEYS.test(line))))
-      return `${open}${lines.join('\n')}${close}`
-    })
-    .replace(/!(?=`)/g, '')
-    .replace(/(```|~~~)[ \t]*!/g, '$1 ')
+  return (
+    text
+      // Read the block as loosely as Claude Code does (any spacing, a closing --- glued to other text), and write it back
+      // in the plain form, so no other reader sees a different block from the one filtered.
+      .replace(/^\s*---\s*\n([\s\S]*?)---[^\S\n]*\n?/, (_all, body: string) => {
+        const lines = body.split('\n').filter((line) => (/^(\s|$)/.test(line) ? keep : (keep = SAFE_KEYS.test(line))))
+        return `---\n${lines.map((l) => `${l}\n`).join('').replace(/\n+$/, '\n')}---\n`
+      })
+      // Fences first: taking the inline form first would turn ```!!`x` into a live one.
+      .replace(/(```|~~~)[ \t]*!+/g, '$1 ')
+      .replace(/(?<=^|\s)!+(?=`)/gm, '')
+  )
 }
 
 /** The description line from SKILL.md's front matter. */
@@ -149,7 +155,7 @@ export function writeTeamSkills(root: string, skills: TeamSkill[]): string[] {
     const dir = join(root, clean.name)
     const stamp = join(dir, '.agentdeck-skill')
     // The number changes when what is written for the same skill does, so older copies are rewritten.
-    const mark = `2:${s.id}`
+    const mark = `3:${s.id}`
     if (readText(stamp) === mark) continue
     rmSync(dir, { recursive: true, force: true })
     for (const f of clean.files) {
@@ -191,7 +197,8 @@ export async function linkSkills(s: Session, root: string, names: string[]): Pro
     }
   }
   if (existsSync(dir)) for (const n of readdirSync(dir)) if (!names.includes(n) && ours(join(dir, n))) unlinkDir(join(dir, n))
-  if (!names.length) return
+  // A repository that links .claude/skills elsewhere gets no links written through it.
+  if (!names.length || !staysInside(s.worktree, join(dir, 'skill'))) return
   mkdirSync(dir, { recursive: true })
   for (const n of names) {
     const link = join(dir, n)

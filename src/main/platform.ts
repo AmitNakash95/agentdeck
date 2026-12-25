@@ -31,6 +31,14 @@ export function quoteArg(s: string): string {
   return `'${s.replace(/'/g, `'\\''`)}'`
 }
 
+/**
+ * Quotes words written by people (a task, a ticket, a teammate's prompt). Windows PowerShell hands a double quote to a
+ * program unescaped, which would end the argument there, so it is sent as a curly one.
+ */
+export function quoteText(s: string): string {
+  return quoteArg(isWindows ? s.replace(/"/g, '\u201D') : s)
+}
+
 /** A command line that runs a program at `path` (PowerShell needs `&` to call a quoted path). */
 export function invoke(path: string): string {
   return isWindows ? `& ${quoteArg(path)}` : quoteArg(path)

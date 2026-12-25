@@ -619,7 +619,7 @@ const routes = {
     const l = await body(req)
     // Overwriting a lesson (restoring a backup over a changed one) is the admin's call; adding is everyone's.
     if (l.replace === true) admin(who, 'overwrite lessons')
-    await acceptRepo(str(l.repo, 'repo'))
+    await acceptRepo(line(l.repo, 'repo'))
     // A member's lessons carry their own name; only the admin restoring a backup keeps the names in it. No dates
     // in the future (they would outrank newer lessons).
     const author = who.role === 'admin' ? line(l.author, 'author', 200) : who.name
@@ -627,7 +627,7 @@ const routes = {
     const status = l.status === undefined || l.status === null ? null : oneOf(l.status, new Set(l.replace === true ? ['suggested', 'rejected'] : ['suggested']), 'status')
     const lesson = {
       id: uid(l.id),
-      repo: str(l.repo, 'repo'),
+      repo: line(l.repo, 'repo'),
       text: str(l.text, 'text', 4000),
       author,
       session: line(l.session, 'session'),
@@ -718,12 +718,12 @@ const routes = {
   // restoring a backup may send those, with their names.
   'POST /v1/decisions': async (req, _url, who) => {
     const d = await body(req)
-    await acceptRepo(str(d.repo, 'repo'))
+    await acceptRepo(line(d.repo, 'repo'))
     const kind = oneOf(d.kind, DECISION_KINDS, 'kind')
     if (kind !== 'decision' && who.role !== 'admin') throw new HttpError(403, 'only the team admin can add this kind of entry')
     await record(pool, {
       id: uid(d.id),
-      repo: str(d.repo, 'repo'),
+      repo: line(d.repo, 'repo'),
       kind,
       subject: str(d.subject, 'subject', 200),
       text: typeof d.text === 'string' ? str(d.text, 'text', 4000) : '',
