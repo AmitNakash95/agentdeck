@@ -1,10 +1,11 @@
 import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { existsSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
-import { currentBranch, git } from './git'
+import { AGENTS, MODEL_NAME, type AgentId, type Session } from '../shared/types'
+import { BRANCH_NAME, currentBranch, git } from './git'
 import { readSaved, writeWhole } from './safe-write'
 
 /**
@@ -29,9 +30,56 @@ export interface LostSession {
   branch: string
   title: string
   id: string
+  note: Partial<SessionNote>
 }
 
 const KEEP = 100
+
+/** What a session is beyond its files, kept in the worktree's own git folder (outside the working tree). */
+export type SessionNote = Pick<Session, 'title' | 'agent' | 'baseBranch' | 'teamId' | 'hidden' | 'privateTitle' | 'borrowed' | 'model'>
+
+const noteFile = (worktree: string): string | null => {
+  try {
+    const dir = /^gitdir: (.+)$/m.exec(readFileSync(join(worktree, '.git'), 'utf8'))?.[1].trim()
+    return dir ? join(resolve(worktree, dir), 'agentdeck.json') : null
+  } catch {
+    return null
+  }
+}
+
+/** Writes the note, so a lost session comes back as it was: same agent, same name, still hidden if it was. */
+export function noteSession(s: Session): void {
+  const file = noteFile(s.worktree)
+  if (!file) return
+  const { title, agent, baseBranch, teamId, hidden, privateTitle, borrowed, model } = s
+  try {
+    writeFileSync(file, JSON.stringify({ title, agent, baseBranch, teamId, hidden, privateTitle, borrowed, model }))
+  } catch {
+    /* the worktree is going away */
+  }
+}
+
+/** The note, checked: anything running in the worktree could have written it. */
+function readNote(worktree: string): Partial<SessionNote> {
+  const file = noteFile(worktree)
+  let n: Record<string, unknown> = {}
+  try {
+    n = (file && (JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>)) || {}
+  } catch {
+    /* none */
+  }
+  const text = (v: unknown, max = 200) => (typeof v === 'string' && v.trim() ? v.slice(0, max) : undefined)
+  return {
+    title: text(n.title, 120),
+    agent: typeof n.agent === 'string' && Object.hasOwn(AGENTS, n.agent) ? (n.agent as AgentId) : undefined,
+    baseBranch: typeof n.baseBranch === 'string' && BRANCH_NAME.test(n.baseBranch) ? n.baseBranch : undefined,
+    teamId: text(n.teamId, 64),
+    model: typeof n.model === 'string' && MODEL_NAME.test(n.model) ? n.model : undefined,
+    ...(typeof n.hidden === 'boolean' && { hidden: n.hidden }),
+    privateTitle: n.privateTitle === true,
+    borrowed: n.borrowed === true
+  }
+}
 const list = (home: string) => join(home, 'archived.json')
 
 export const archived = (home: string): Archived[] => readSaved<Archived[]>(list(home), [])
@@ -74,6 +122,10 @@ export async function keepWork(home: string, s: { id: string; repo: string; work
 export async function restoreArchived(home: string, id: string): Promise<string> {
   const entry = archived(home).find((a) => a.id === id)
   if (!entry) throw new Error('That archived work is not listed any more.')
+  if (!existsSync(entry.repo)) throw new Error(`The project folder ${entry.repo} is not there any more. Put it back, then restore.`)
+  if (!(await git(entry.repo, ['rev-parse', '--verify', '--quiet', entry.ref]).then(() => true, () => false))) {
+    throw new Error('The saved copy is no longer in that repository.')
+  }
   const branch = `recovered/${entry.branch.replace(/^(agent|recovered)\//, '')}`
   const exists = await git(entry.repo, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`]).then((o) => o.trim(), () => '')
   const commit = (await git(entry.repo, ['rev-parse', '--verify', entry.ref])).trim()
@@ -99,7 +151,9 @@ export async function lostSessions(worktrees: string, known: string[]): Promise<
       const repo = dirname(resolve(worktree, (await git(worktree, ['rev-parse', '--git-common-dir'])).trim()))
       const name = worktree.split(/[\\/]/).pop()!
       const id = /-([0-9a-f]{8})$/.exec(name)?.[1] ?? randomBytes(4).toString('hex')
-      found.push({ worktree, repo, branch: await currentBranch(worktree), id, title: name.replace(/-[0-9a-f]{8}$/, '').replace(/-/g, ' ') })
+      const note = readNote(worktree)
+      const title = note.title ?? name.replace(/-[0-9a-f]{8}$/, '').replace(/-/g, ' ')
+      found.push({ worktree, repo, branch: await currentBranch(worktree), id, title, note })
     } catch {
       // Its repository is gone: nothing a session could work on.
     }

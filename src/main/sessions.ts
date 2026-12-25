@@ -12,7 +12,7 @@ import { HANDOFF_PHASE, onlyDecoration, quietReason, stopAgent, type HandoffPhas
 import { readSubagents } from './subagents'
 import { claudeFiles } from './tools/reader'
 import { INSTALL_HINT, resolveAgent } from './agents'
-import { keepWork, lostSessions, type LostSession } from './recovery'
+import { keepWork, lostSessions, noteSession, type LostSession } from './recovery'
 import { CONTEXT, HOME, WORKTREES, contextSlug, loadSessions, saveSessions } from './store'
 import type { KnowledgeService } from './knowledge/service'
 import type { LessonsService } from './team/lessons'
@@ -66,6 +66,9 @@ import { agentCommand, remoteName, ollamaEnv, ollamaModels } from './commands'
 export class SessionManager extends EventEmitter {
   private sessions: Session[] = loadSessions()
   private live = new Map<string, Live>()
+  /** Worktrees being set up: not yet sessions, and not lost. */
+  private creating = new Set<string>()
+  private noted = new Map<string, string>()
   /** Messages for sessions that have no process (agent missing). */
   private notes = new Map<string, string>()
   private timer = setInterval(() => this.tick(), 1000)
@@ -263,6 +266,13 @@ export class SessionManager extends EventEmitter {
 
   private lastStatus = new Map<string, string>()
   private changed(): void {
+    // Kept beside each worktree, so a lost session list can be rebuilt as it was.
+    for (const s of this.sessions) {
+      const note = JSON.stringify([s.title, s.teamId, s.hidden, s.privateTitle, s.model, s.baseBranch])
+      if (this.noted.get(s.id) === note) continue
+      noteSession(s)
+      this.noted.set(s.id, note)
+    }
     for (const s of this.sessions) {
       if (this.lastStatus.get(s.id) !== s.status) {
         // Add the stretch that just ended to its state's total.
@@ -332,6 +342,7 @@ export class SessionManager extends EventEmitter {
     const name = `${input.privateTitle ? 'task' : slug(title || (existing ? branch! : '')) || 'session'}-${id}`
     branch ??= `agent/${name}`
     const worktree = join(WORKTREES, slug(basename(repo)), name)
+    this.creating.add(worktree)
     if (existing) await g.addExistingWorktree(repo, worktree, branch)
     else await g.addWorktree(repo, worktree, branch, baseBranch)
     await g.excludeInRepo(repo, `/${SESSION_FILE}`)
@@ -1018,36 +1029,49 @@ export class SessionManager extends EventEmitter {
 
   /** Worktrees that hold work but have no session, as after the session list was lost. */
   lost(): Promise<LostSession[]> {
-    return lostSessions(WORKTREES, this.sessions.map((s) => s.worktree))
+    return lostSessions(WORKTREES, [...this.sessions.map((s) => s.worktree), ...this.creating])
   }
 
   /** Makes each lost worktree a session again, stopped, ready to resume. Returns how many. */
   async recoverLost(): Promise<number> {
-    const found = await this.lost()
-    for (const l of found) {
-      if (this.sessions.some((s) => s.worktree === l.worktree)) continue
-      const key = await g.repoKey(l.repo)
-      const baseBranch = (await g.listBranches(l.repo)).includes('main') ? 'main' : await g.currentBranch(l.repo)
-      this.sessions.push({
-        id: this.sessions.some((s) => s.id === l.id) ? randomBytes(4).toString('hex') : l.id,
-        title: l.title,
-        privateTitle: true,
-        agent: 'claude',
-        repo: l.repo,
-        branch: l.branch,
-        // A branch AgentDeck did not name is never deleted with the session.
-        ...(!l.branch.startsWith('agent/') && { borrowed: true }),
-        baseBranch,
-        repoKey: key,
-        teamId: this.teams.teamFor(key, true),
-        worktree: l.worktree,
-        createdAt: Date.now(),
-        status: 'exited',
-        ran: true
-      })
+    let count = 0
+    for (const l of await this.lost()) {
+      try {
+        const key = await g.repoKey(l.repo)
+        const branches = await g.listBranches(l.repo)
+        let baseBranch = l.note.baseBranch ?? (branches.includes('main') ? 'main' : await g.currentBranch(l.repo))
+        if (baseBranch === 'HEAD') baseBranch = (await g.git(l.repo, ['rev-parse', 'HEAD'])).trim()
+        const teamId = l.note.teamId && this.teams.has(l.note.teamId) ? l.note.teamId : this.teams.teamFor(key, true)
+        // Checked after the waiting above: a second click must not add it twice.
+        if (this.sessions.some((s) => s.worktree === l.worktree)) continue
+        // Without its note, a session stays hidden until you say otherwise: it may have been hidden before.
+        const hidden = l.note.hidden ?? (l.note.agent ? false : teamId !== PERSONAL)
+        this.sessions.push({
+          id: this.sessions.some((s) => s.id === l.id) ? randomBytes(4).toString('hex') : l.id,
+          title: l.title,
+          ...((l.note.privateTitle || !l.note.agent) && { privateTitle: true }),
+          ...(hidden && { hidden: true }),
+          agent: l.note.agent ?? 'claude',
+          ...(l.note.model && { model: l.note.model }),
+          repo: l.repo,
+          branch: l.branch,
+          // A branch AgentDeck did not name is never deleted with the session.
+          ...((l.note.borrowed || !l.branch.startsWith('agent/')) && { borrowed: true }),
+          baseBranch,
+          repoKey: key,
+          teamId,
+          worktree: l.worktree,
+          createdAt: Date.now(),
+          status: 'exited',
+          ran: true
+        })
+        count++
+      } catch (e) {
+        console.error('recovering', l.worktree, e)
+      }
     }
-    if (found.length) this.changed()
-    return found.length
+    if (count) this.changed()
+    return count
   }
 
   /** Ends a session's process and waits for it to exit (Windows keeps the folder locked until then). */

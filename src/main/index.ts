@@ -858,19 +858,15 @@ ipcMain.handle('updates:install', async () => {
   if (updates!.status.state === 'ready') await updates!.install()
 })
 ipcMain.handle('sessions:list', () => sessions.list())
-ipcMain.handle('recovery:list', async () => ({ archived: archived(HOME), lost: await sessions.lost() }))
+ipcMain.handle('recovery:list', async () => (reportDamage(), { archived: archived(HOME), lost: await sessions.lost() }))
 ipcMain.handle('recovery:sessions', () => sessions.recoverLost())
 ipcMain.handle('recovery:restore', (_e, id: string) => restoreArchived(HOME, String(id)))
 
-/** Says when a saved file was damaged, and what AgentDeck did about it. */
+/** Says when a saved file was damaged, and what AgentDeck did about it: kept behind the bell, blocking nothing. */
 function reportDamage(): void {
   if (!damaged.length) return
-  const lines = damaged.splice(0).map((d) => `${basename(d.file)}: ${d.restored ? 'restored from the last good copy' : 'no earlier copy, so it starts empty'}. The damaged file is kept as ${d.kept}`)
-  void dialog.showMessageBox({
-    type: 'warning',
-    message: 'AgentDeck found damaged files',
-    detail: `${lines.join('\n\n')}\n\nIf a session is missing, open Settings and use Find lost sessions.`
-  })
+  const lines = damaged.splice(0).map((d) => `${basename(d.file)} was damaged: ${d.restored ? 'restored from its last good copy' : 'there was no earlier copy'}. Kept as ${basename(d.kept)}.`)
+  inbox.add({ kind: 'update', title: 'AgentDeck found damaged files', body: `${lines.join(' ')} If a session is missing, look under Settings, General, Recovery.`, command: { type: 'settings' } })
 }
 ipcMain.handle('agents', () => agentAvailability())
 ipcMain.handle('agents:models', (_e, agent: AgentId) => (agent === 'ollama' ? ollamaModels() : agent === 'claude' ? CLAUDE_MODELS : []))
@@ -1046,7 +1042,7 @@ async function askArchive(id: string): Promise<boolean> {
     detail: [
       `The agent stops and its worktree is removed. Branch ${s.branch} can stay for later.`,
       lost.files && `${n(lost.files, 'uncommitted file')} will leave the worktree. A copy is kept; restore it in Settings.`,
-      lost.commits && !s.borrowed && `Deleting the branch also drops ${n(lost.commits, 'commit')} not in ${s.baseBranch}.`
+      lost.commits && !s.borrowed && `Deleting the branch removes ${n(lost.commits, 'commit')} not in ${s.baseBranch}. A copy is kept; restore it in Settings.`
     ].filter(Boolean).join('\n\n'),
     buttons,
     defaultId: lost.files ? buttons.length - 1 : 0,

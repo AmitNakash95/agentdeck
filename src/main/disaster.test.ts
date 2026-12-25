@@ -3,7 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { archived, keepWork, lostSessions, restoreArchived } from './recovery'
+import { archived, keepWork, lostSessions, noteSession, restoreArchived } from './recovery'
+import type { Session } from '../shared/types'
 import { damaged, readSaved, writeWhole } from './safe-write'
 
 const temp = () => mkdtempSync(join(tmpdir(), 'adk-dr-'))
@@ -93,6 +94,16 @@ describe('disaster: work removed by Archive', () => {
     expect(await keepWork(home, session, 1)).toBeNull()
   })
 
+  it('says why when the project or the saved copy is gone', async () => {
+    const { home, repo, worktree, session } = setup()
+    writeFileSync(join(worktree, 'new.txt'), 'n\n')
+    await keepWork(home, session, 0)
+    sh(repo, 'update-ref', '-d', `refs/agentdeck/archived/${session.id}`)
+    await expect(restoreArchived(home, session.id)).rejects.toThrow('no longer in that repository')
+    rmSync(repo, { recursive: true, force: true })
+    await expect(restoreArchived(home, session.id)).rejects.toThrow('not there any more')
+  })
+
   it('does not write over a branch of the same name', async () => {
     const { home, repo, worktree, session } = setup()
     writeFileSync(join(worktree, 'new.txt'), 'n\n')
@@ -111,6 +122,23 @@ describe('disaster: the session list is lost', () => {
     expect(await lostSessions(join(home, 'worktrees'), [worktree])).toEqual([])
   })
 
+  it('brings a session back as it was: its agent, name and hidden choice', async () => {
+    const { home, session } = setup()
+    noteSession({ ...session, agent: 'codex', baseBranch: 'main', teamId: 'acme', hidden: true, title: 'Secret fix' } as Session)
+    const [found] = await lostSessions(join(home, 'worktrees'), [])
+    expect(found.note).toMatchObject({ agent: 'codex', title: 'Secret fix', hidden: true, teamId: 'acme' })
+  })
+
+  it('does not believe a note that was tampered with', async () => {
+    const { home, repo, session } = setup()
+    noteSession({ ...session, agent: 'rm -rf', baseBranch: '--upload-pack=x', model: '--yolo' } as unknown as Session)
+    const [found] = await lostSessions(join(home, 'worktrees'), [])
+    expect(found.note.agent).toBeUndefined()
+    expect(found.note.baseBranch).toBeUndefined()
+    expect(found.note.model).toBeUndefined()
+    expect(sh(repo, 'status', '--porcelain')).toBe('')
+  })
+
   it('skips folders whose project is gone, and ones that are not worktrees', async () => {
     const { home, repo } = setup()
     mkdirSync(join(home, 'worktrees', 'app', 'stray'), { recursive: true })
@@ -118,5 +146,37 @@ describe('disaster: the session list is lost', () => {
     expect(await lostSessions(join(home, 'worktrees'), [])).toEqual([])
     expect(existsSync(join(home, 'worktrees', 'app', 'stray'))).toBe(true)
     expect(readdirSync(join(home, 'worktrees', 'app')).length).toBe(2)
+  })
+})
+
+describe('recovery at its limits', () => {
+  it('keeps the newest hundred archives and drops the oldest ref', async () => {
+    const { home, repo, worktree, session } = setup()
+    sh(repo, 'update-ref', 'refs/agentdeck/archived/old99', 'HEAD')
+    const older = Array.from({ length: 100 }, (_, i) => ({ id: `old${i}`, repo, title: 't', branch: 'b', ref: `refs/agentdeck/archived/old${i}`, at: 0, files: 1 }))
+    writeFileSync(join(home, 'archived.json'), JSON.stringify(older))
+    writeFileSync(join(worktree, 'new.txt'), 'n\n')
+    await keepWork(home, session, 0)
+    expect(archived(home)).toHaveLength(100)
+    expect(archived(home)[0].id).toBe(session.id)
+    expect(sh(repo, 'for-each-ref', 'refs/agentdeck/archived/old99')).toBe('')
+  })
+
+  it('keeps commits alone when the branch is going and nothing is uncommitted', async () => {
+    const { home, repo, worktree, session } = setup()
+    sh(worktree, 'commit', '-q', '--allow-empty', '-m', 'work')
+    expect(await keepWork(home, session, 1)).toMatchObject({ files: 0 })
+    expect(sh(repo, 'log', '-1', '--format=%s', `refs/agentdeck/archived/${session.id}`).trim()).toBe('work')
+  })
+
+  it('has nothing to restore for an unknown entry, and nothing to note outside a worktree', async () => {
+    const { home } = setup()
+    await expect(restoreArchived(home, 'nope')).rejects.toThrow('not listed')
+    const plain = temp()
+    noteSession({ worktree: plain } as Session)
+    writeFileSync(join(plain, '.git'), 'not a pointer')
+    noteSession({ worktree: plain } as Session)
+    expect(readdirSync(plain)).toEqual(['.git'])
+    expect(await lostSessions(join(plain, 'none'), [])).toEqual([])
   })
 })

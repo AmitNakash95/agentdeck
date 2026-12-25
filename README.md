@@ -333,6 +333,7 @@ Details and how to report a vulnerability: [SECURITY.md](SECURITY.md).
 npm run check          # type check + unit tests (Vitest)
 npm run test:coverage  # unit tests with coverage (thresholds enforced in CI)
 npm run smoke          # session engine end to end: worktree, PTY, diff, commit, archive
+npm run e2e:recovery   # breaks things in the real app and gets them back through Settings
 npm run test:team      # every team backend in Docker, invites, MCP, security rules, backups, SSH tunnel, outbox
 npm run simulate:team  # each team benefit, against a running server
 npm run dist           # unsigned, unpacked app for this OS in dist/

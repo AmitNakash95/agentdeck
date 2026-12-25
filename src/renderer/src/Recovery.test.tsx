@@ -34,6 +34,14 @@ describe('Recovery settings', () => {
     expect((await screen.findByRole('status')).textContent).toContain('recovered/old-work')
   })
 
+  it('shows the older archives on request', async () => {
+    const archived = Array.from({ length: 13 }, (_, i) => ({ id: `a${i}`, repo: '/r', title: `Work ${i}`, at: 0, files: 1 }))
+    open({ recovery: vi.fn(() => Promise.resolve({ lost: [], archived })) })
+    await userEvent.click(await screen.findByRole('button', { name: 'Show all 13' }))
+    expect(screen.getAllByRole('button', { name: 'Restore' })).toHaveLength(13)
+    expect((screen.getByRole('button', { name: 'Bring back' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
   it('shows why a restore failed, without the plumbing', async () => {
     open({ restoreArchived: vi.fn(() => Promise.reject(new Error("Error invoking remote method 'recovery:restore': Error: Branch recovered/x already exists."))) })
     await userEvent.click(await screen.findByRole('button', { name: 'Restore' }))
