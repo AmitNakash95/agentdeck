@@ -32,7 +32,7 @@
   </picture>
 </p>
 
-> **Status: 0.5.0, an early release.** Expect rough edges, and please [open an issue](https://github.com/AmitNakash95/agentdeck/issues). Builds are not yet signed with a Developer ID, so macOS blocks the first launch: open AgentDeck once, then go to **System Settings → Privacy & Security** and click **Open Anyway** (macOS 14 and earlier: right-click the app → **Open**), and Windows may show a SmartScreen notice (**More info → Run anyway**). Each release lists SHA-256 checksums and a build provenance attestation so you can verify what you downloaded. Works with the agent CLIs `claude`, `codex` and `gemini` and local Ollama models, on current macOS, Windows and Linux desktops.
+> **Status: 0.8.0, an early release.** Expect rough edges, and please [open an issue](https://github.com/AmitNakash95/agentdeck/issues). Builds are not yet signed with a Developer ID, so macOS blocks the first launch: open AgentDeck once, then go to **System Settings → Privacy & Security** and click **Open Anyway** (macOS 14 and earlier: right-click the app → **Open**), and Windows may show a SmartScreen notice (**More info → Run anyway**). Each release lists SHA-256 checksums and a build provenance attestation so you can verify what you downloaded. Works with the agent CLIs `claude`, `codex` and `gemini` and local Ollama models, on current macOS, Windows and Linux desktops.
 
 ## Download
 
