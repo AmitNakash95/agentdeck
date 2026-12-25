@@ -1,3 +1,4 @@
+import { useDialog } from './dialog'
 import { Icon, type IconName } from './Icon'
 import { useEffect, useState } from 'react'
 import { teamSetupPrompt } from './prompts'
@@ -16,6 +17,8 @@ export function TeamDialog({ onClose, initial }: { onClose: () => void; initial?
   const [screen, setScreen] = useState<Screen>(initial ?? { name: 'home' })
   const reload = () => void window.api.teams().then(setView)
   useEffect(reload, [])
+  // Escape goes back a screen first, then closes.
+  const dialog = useDialog(() => (screen.name === 'home' ? onClose() : setScreen(screen.name === 'team' || screen.name === 'add' ? { name: 'home' } : { name: 'add' })))
   if (!view) return null
   const done = () => {
     reload()
@@ -27,7 +30,7 @@ export function TeamDialog({ onClose, initial }: { onClose: () => void; initial?
 
   return (
     <div className="modal-bg" onClick={onClose}>
-      <div className="modal wide" onClick={(e) => e.stopPropagation()}>
+      <div ref={dialog} className="modal wide" role="dialog" aria-modal="true" aria-label="Teams" onClick={(e) => e.stopPropagation()}>
         {back && <button className="link back" onClick={() => setScreen(back)}>← Back</button>}
         {screen.name === 'home' && <TeamList view={view} onPick={setScreen} />}
         {screen.name === 'add' && <Start onPick={setScreen} />}

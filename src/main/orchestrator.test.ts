@@ -133,6 +133,19 @@ describe('the task queue', () => {
     expect(sessions.map((s) => s.privateTitle)).toEqual([true, undefined])
   })
 
+  it('does not count a task done when it was stopped, or the app closed under it', async () => {
+    const sessions: Session[] = []
+    const { o } = setup(sessions, { maxParallel: 2 })
+    o.add([task('cut'), task('finished')])
+    await o.advance()
+    Object.assign(sessions[0], { status: 'exited', attention: undefined })
+    Object.assign(sessions[1], { status: 'exited', attention: 'done' })
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000)
+    await o.advance()
+    clock.mockRestore()
+    expect(o.queue().tasks.map((t) => [t.status, t.error])).toEqual([['failed', 'Stopped before it finished.'], ['done', undefined]])
+  })
+
   it('starts nothing while paused', async () => {
     const { o, create } = setup([])
     o.add([task('a')])

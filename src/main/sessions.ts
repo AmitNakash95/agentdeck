@@ -12,11 +12,13 @@ import { HANDOFF_PHASE, onlyDecoration, quietReason, stopAgent, type HandoffPhas
 import { readSubagents } from './subagents'
 import { claudeFiles } from './tools/reader'
 import { INSTALL_HINT, resolveAgent } from './agents'
-import { CONTEXT, WORKTREES, contextSlug, loadSessions, saveSessions } from './store'
+import { keepWork, lostSessions, noteSession, type LostSession } from './recovery'
+import { CONTEXT, HOME, WORKTREES, contextSlug, loadSessions, saveSessions } from './store'
 import type { KnowledgeService } from './knowledge/service'
 import type { LessonsService } from './team/lessons'
 import { Team } from './team'
 import { NewsTracker, newsNote } from './lessonnews'
+import { writeOwnFile } from './safe-write'
 import { linkDir, shellArgs, unlinkDir, userShell, quoteArg, which } from './platform'
 import { PERSONAL, type Teams } from './team/registry'
 import type { InitialContext } from './initialcontext'
@@ -64,6 +66,9 @@ import { agentCommand, remoteName, ollamaEnv, ollamaModels } from './commands'
 export class SessionManager extends EventEmitter {
   private sessions: Session[] = loadSessions()
   private live = new Map<string, Live>()
+  /** Worktrees being set up: not yet sessions, and not lost. */
+  private creating = new Set<string>()
+  private noted = new Map<string, string>()
   /** Messages for sessions that have no process (agent missing). */
   private notes = new Map<string, string>()
   private timer = setInterval(() => this.tick(), 1000)
@@ -82,6 +87,9 @@ export class SessionManager extends EventEmitter {
   knowledge?: KnowledgeService
   /** Every local session's own save_lesson / team_lessons, straight to its team's store. Always on; no setting gates it. */
   lessons?: LessonsService
+
+  /** Puts the session's chosen agent in place and returns the sentence that tells its CLI to use it. */
+  reviewHint?: (s: Session) => Promise<string>
 
   /** Initial context (preprompt and files) of teams and projects; delivered to every agent session when it starts. */
   initial?: InitialContext
@@ -187,7 +195,8 @@ export class SessionManager extends EventEmitter {
     if (!k) return
     for (const n of k.pendingDecisions()) {
       const mine = this.sessions.filter((x) => x.repoKey === n.project)
-      const s = mine.find((x) => this.teams.get(x.teamId).id === n.team) ?? mine[0]
+      // A note names its team; one that no open session belongs to waits, rather than going to another team.
+      const s = n.team ? mine.find((x) => [this.teams.get(x.teamId).id, this.teams.get(x.teamId).name].includes(n.team!)) : mine[0]
       if (!s) continue
       const team = this.teams.get(s.teamId)
       await team.refreshRules()
@@ -220,7 +229,8 @@ export class SessionManager extends EventEmitter {
     const agent = k.pendingLessons().filter((n) => !ids.has(n.id))
     for (const n of [...explicit, ...agent]) {
       const mine = this.sessions.filter((x) => x.repoKey === n.project)
-      const s = mine.find((x) => this.teams.get(x.teamId).id === n.team) ?? mine[0]
+      // A note names its team; one that no open session belongs to waits, rather than going to another team.
+      const s = n.team ? mine.find((x) => [this.teams.get(x.teamId).id, this.teams.get(x.teamId).name].includes(n.team!)) : mine[0]
       if (!s) continue
       const team = this.teams.get(s.teamId)
       // Marking a note `share: team` means "a team"; agent lessons also belong in the Personal store.
@@ -259,6 +269,13 @@ export class SessionManager extends EventEmitter {
 
   private lastStatus = new Map<string, string>()
   private changed(): void {
+    // Kept beside each worktree, so a lost session list can be rebuilt as it was.
+    for (const s of this.sessions) {
+      const note = JSON.stringify([s.title, s.teamId, s.hidden, s.privateTitle, s.model, s.baseBranch])
+      if (this.noted.get(s.id) === note) continue
+      noteSession(s)
+      this.noted.set(s.id, note)
+    }
     for (const s of this.sessions) {
       if (this.lastStatus.get(s.id) !== s.status) {
         // Add the stretch that just ended to its state's total.
@@ -298,7 +315,9 @@ export class SessionManager extends EventEmitter {
       model = (await ollamaModels())[0] ?? ''
       if (!model) throw new Error('Ollama has no models, or is not running. Start it and pull one, e.g. `ollama pull qwen3-coder`.')
     }
-    const baseBranch = input.baseBranch || (await g.currentBranch(repo))
+    let baseBranch = input.baseBranch || (await g.currentBranch(repo))
+    // A detached HEAD: compare against the commit itself, as "HEAD" would mean the session's own branch.
+    if (baseBranch === 'HEAD') baseBranch = (await g.git(repo, ['rev-parse', 'HEAD'])).trim()
     // The team, checked before anything is created: a repository its team does not accept (the admin's list, or the
     // repository's .agentdeck.json) is refused when you chose that team, and stays Personal when it was only the default.
     const key = await g.repoKey(repo)
@@ -326,6 +345,7 @@ export class SessionManager extends EventEmitter {
     const name = `${input.privateTitle ? 'task' : slug(title || (existing ? branch! : '')) || 'session'}-${id}`
     branch ??= `agent/${name}`
     const worktree = join(WORKTREES, slug(basename(repo)), name)
+    this.creating.add(worktree)
     if (existing) await g.addExistingWorktree(repo, worktree, branch)
     else await g.addWorktree(repo, worktree, branch, baseBranch)
     await g.excludeInRepo(repo, `/${SESSION_FILE}`)
@@ -349,6 +369,7 @@ export class SessionManager extends EventEmitter {
       id,
       // No task given: name it for the agent; rename it any time.
       title: title || `${AGENTS[input.agent].label} session`,
+      ...(existing && { borrowed: true }),
       ...(input.privateTitle && { privateTitle: true }),
       // Personal is shared with nobody, so there is nothing to hide there.
       ...(input.hidden && teamId !== PERSONAL && { hidden: true }),
@@ -365,6 +386,7 @@ export class SessionManager extends EventEmitter {
       ...(input.agent === 'claude' && (input.remoteControl ?? this.remoteDefault()) && { remoteControl: true }),
       ...(from?.ticket && { ticket: from.ticket }),
       ...(from?.moreTickets && { moreTickets: from.moreTickets }),
+      ...(input.reviewAgent && input.agent !== 'shell' && { reviewAgent: { id: input.reviewAgent } }),
       slot: freeSlot(this.sessions)
     }
     if (from) this.firstPrompt.set(id, from.prompt)
@@ -457,7 +479,7 @@ export class SessionManager extends EventEmitter {
     } catch {
       /* not written yet */
     }
-    if (current !== text) writeFileSync(file, text)
+    if (current !== text) writeOwnFile(file, text)
     const same = (a?: BranchState) => JSON.stringify({ ...a, checkedAt: 0 }) === JSON.stringify({ ...state, checkedAt: 0 })
     if (!same(prev)) {
       this.emit('branch', s, prev, state)
@@ -507,6 +529,15 @@ export class SessionManager extends EventEmitter {
     this.write(id, '\r')
   }
 
+  /** Why a message cannot be typed into the session's agent right now, or null. */
+  blocked(id: string): string | null {
+    const s = this.get(id)
+    if (s.agent === 'shell') return 'This is a shell session; there is no agent to ask.'
+    if (this.live.has(id) && s.status === 'waiting' && s.attention && s.attention !== 'done') return 'The agent is waiting for your answer. Answer it first, then try again.'
+    if (this.live.has(id) && this.news.hasDraft(id)) return 'There is unsent text in the terminal. Send or clear it first, then try again.'
+    return null
+  }
+
   /** Pushes the session's branch to origin (sets the upstream the first time). */
   async push(id: string): Promise<void> {
     const s = this.get(id)
@@ -536,7 +567,7 @@ export class SessionManager extends EventEmitter {
     delete session.newsQueued
     // The new process takes the switch as it is now.
     delete session.remotePending
-    const prompt = this.firstPrompt.get(session.id)
+    let prompt = this.firstPrompt.get(session.id)
     this.firstPrompt.delete(session.id)
     const team = session.agent === 'shell' ? undefined : this.teams.get(session.teamId)
     const extras =
@@ -552,7 +583,18 @@ export class SessionManager extends EventEmitter {
         : await this.lessons
             ?.extras({ sessionId: session.id, agent: session.agent, repoKey: session.repoKey, worktree: session.worktree, teamDir: team!.dir, teamId: team!.id, team: team! })
             .catch(() => null)
-    const merged = { flags: [extras?.flags, lessonExtras?.flags].filter(Boolean).join(' '), hint: [extras?.hint, lessonExtras?.hint].filter(Boolean).join(' ') }
+    let review = ''
+    if (session.reviewAgent && this.reviewHint) {
+      try {
+        review = await this.reviewHint(session)
+      } catch (e) {
+        const note = `\x1b[33mYour agent was not set up: ${(e as Error).message}\x1b[0m\r\n`
+        this.emit('data', session.id, note)
+      }
+    }
+    // Codex and Gemini take no system prompt: a new conversation is told in its first message.
+    if (review && !usesClaude(session.agent) && !(resume && session.ran)) prompt = prompt ? `${prompt}\n\n${review}` : `${review} Wait for my task.`
+    const merged = { flags: [extras?.flags, lessonExtras?.flags].filter(Boolean).join(' '), hint: [extras?.hint, lessonExtras?.hint, usesClaude(session.agent) ? review : ''].filter(Boolean).join(' ') }
     const initial = this.deliverInitial(session)
     const cmd =
       session.agent === 'shell' ? undefined : agentCommand(session.agent, bin, resume && !!session.ran, session.worktree, prompt, session.model, merged, initial, session.remoteControl ? session.title : undefined)
@@ -997,12 +1039,63 @@ export class SessionManager extends EventEmitter {
   async archive(id: string, deleteBranch: boolean): Promise<void> {
     const s = this.get(id)
     await this.stop(id)
+    // A copy of what is about to go, first: it can be brought back from Settings.
+    const risk = deleteBranch && !s.borrowed ? (await g.unsaved(s.worktree, s.baseBranch)).commits : 0
+    await keepWork(HOME, s, risk)
     // Remove the link to the shared context first, so deleting the worktree can never reach into it.
     unlinkDir(join(s.worktree, '.agentdeck'))
-    await g.removeWorktree(s.repo, s.worktree, s.branch, deleteBranch)
+    // A branch that was here before the session is never deleted with it.
+    await g.removeWorktree(s.repo, s.worktree, s.branch, deleteBranch && !s.borrowed)
     this.sessions = this.sessions.filter((x) => x.id !== id)
     this.changed()
     if (s.ticket) void this.teams.get(s.teamId).releaseClaims(s.id)
+  }
+
+  /** Worktrees that hold work but have no session, as after the session list was lost. */
+  lost(): Promise<LostSession[]> {
+    return lostSessions(WORKTREES, [...this.sessions.map((s) => s.worktree), ...this.creating])
+  }
+
+  /** Makes each lost worktree a session again, stopped, ready to resume. Returns how many. */
+  async recoverLost(): Promise<number> {
+    let count = 0
+    for (const l of await this.lost()) {
+      try {
+        const key = await g.repoKey(l.repo)
+        const branches = await g.listBranches(l.repo)
+        let baseBranch = l.note.baseBranch ?? (branches.includes('main') ? 'main' : await g.currentBranch(l.repo))
+        if (baseBranch === 'HEAD') baseBranch = (await g.git(l.repo, ['rev-parse', 'HEAD'])).trim()
+        const teamId = l.note.teamId && this.teams.has(l.note.teamId) ? l.note.teamId : this.teams.teamFor(key, true)
+        // Checked after the waiting above: a second click must not add it twice.
+        if (this.sessions.some((s) => s.worktree === l.worktree)) continue
+        // Without its note, a session stays hidden until you say otherwise: it may have been hidden before.
+        const hidden = l.note.hidden ?? (l.note.agent ? false : teamId !== PERSONAL)
+        this.sessions.push({
+          id: this.sessions.some((s) => s.id === l.id) ? randomBytes(4).toString('hex') : l.id,
+          title: l.title,
+          ...((l.note.privateTitle || !l.note.agent) && { privateTitle: true }),
+          ...(hidden && { hidden: true }),
+          agent: l.note.agent ?? 'claude',
+          ...(l.note.model && { model: l.note.model }),
+          repo: l.repo,
+          branch: l.branch,
+          // A branch AgentDeck did not name is never deleted with the session.
+          ...((l.note.borrowed || !l.branch.startsWith('agent/')) && { borrowed: true }),
+          baseBranch,
+          repoKey: key,
+          teamId,
+          worktree: l.worktree,
+          createdAt: Date.now(),
+          status: 'exited',
+          ran: true
+        })
+        count++
+      } catch (e) {
+        console.error('recovering', l.worktree, e)
+      }
+    }
+    if (count) this.changed()
+    return count
   }
 
   /** Ends a session's process and waits for it to exit (Windows keeps the folder locked until then). */

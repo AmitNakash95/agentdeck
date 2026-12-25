@@ -1,4 +1,5 @@
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { staysInside } from '../safe-write'
 import { dirname, join } from 'node:path'
 import type { AgentId } from '../../shared/types'
 import type { Extras } from '../commands'
@@ -95,6 +96,7 @@ export class LessonsService {
   /** Merges this session's server into .gemini/settings.json under its own key, keeping whatever else (incl. the knowledge vault's own key) is already there. */
   private async writeGeminiSettings(worktree: string, node: string, args: string[]): Promise<boolean> {
     const file = join(worktree, '.gemini', 'settings.json')
+    if (!staysInside(worktree, file)) return false // the repository links it somewhere else
     let cfg: { mcpServers?: Record<string, unknown> } = {}
     try {
       cfg = JSON.parse(readFileSync(file, 'utf8')) as typeof cfg

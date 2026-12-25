@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { readSaved, writeWhole } from '../safe-write'
 import { userInfo } from 'node:os'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
@@ -39,16 +40,12 @@ export class Teams {
   }
 
   private read(): Registry {
-    try {
-      const r = JSON.parse(readFileSync(this.file, 'utf8')) as Partial<Registry>
-      return { user: r.user || userInfo().username, repoTeams: r.repoTeams ?? {} }
-    } catch {
-      return { user: userInfo().username, repoTeams: {} }
-    }
+    const r = readSaved<Partial<Registry> | null>(this.file, null)
+    return { user: r?.user || userInfo().username, repoTeams: r?.repoTeams ?? {} }
   }
 
   private save(): void {
-    writeFileSync(this.file, JSON.stringify(this.registry, null, 2))
+    writeWhole(this.file, JSON.stringify(this.registry, null, 2))
   }
 
   /** Before multiple teams, the one team lived in ~/.agentdeck/config.json. Move it into teams/<id>/. */
@@ -157,7 +154,7 @@ export class Teams {
 
   async join(code: string, user: string): Promise<Team> {
     const i = decodeInvite(code)
-    return this.add({ backend: i.kind, url: i.url, token: i.token, team: i.team, user: user.trim() || this.registry.user })
+    return this.add({ backend: i.kind, url: i.url, token: i.token, team: i.team, user: user.trim() || this.registry.user, ...(i.ssh ? { ssh: i.ssh } : {}) })
   }
 
   /** Forgets a team on this computer (the server and its data are untouched). */

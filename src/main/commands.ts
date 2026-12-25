@@ -3,7 +3,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { MODEL_NAME, type AgentId } from '../shared/types'
 import { CONTEXT_POINTER, CONTEXT_WAIT } from '../shared/context'
-import { invoke, quoteArg } from './platform'
+import { invoke, quoteArg, quoteText } from './platform'
 
 /**
  * Whether Claude Code saved a conversation for this folder. It keeps them in
@@ -74,13 +74,13 @@ export function agentCommand(agent: AgentId, bin: string, resume: boolean, cwd: 
   // system prompt to extend here, so their first message starts by pointing to the initial context.
   const lead = initial && (agent === 'codex' || agent === 'gemini') ? CONTEXT_POINTER : ''
   const message = lead ? (prompt ? `${lead}\n\n${prompt}` : `${lead} ${CONTEXT_WAIT}`) : prompt
-  const first = message && !resume ? ` ${quoteArg(message)}` : ''
+  const first = message && !resume ? ` ${quoteText(message)}` : ''
   if (agent === 'claude' || agent === 'ollama') {
     const hint =
       'Lessons from earlier sessions on this repo are in .agentdeck/LEARNINGS.md, tools made for it (if any) in .agentdeck/TOOLS.md, and team skills (if any) in .agentdeck/SKILLS.md. Read them before you start. The branch and pull request of this session, and what to do with them, are in .agentdeck-session.md.'
     const cont = resume && hasClaudeConversation(cwd) ? ' --continue' : ''
     // Always with a name: --remote-control takes an optional value and would otherwise swallow the first message.
-    const rc = agent === 'claude' && remote !== undefined ? ` --remote-control ${quoteArg(remoteName(remote))}` : ''
+    const rc = agent === 'claude' && remote !== undefined ? ` --remote-control ${quoteText(remoteName(remote))}` : ''
     const text = initial ? `${hint} ${CONTEXT_POINTER}` : hint
     // --mcp-config takes any number of values: a flag must follow it, or it would swallow the first message.
     return `${base}${cont}${m}${rc}${extras?.flags ? ` ${extras.flags}` : ''} --append-system-prompt ${JSON.stringify(extras?.hint ? `${text} ${extras.hint}` : text)}${first}`

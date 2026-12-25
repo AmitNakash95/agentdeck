@@ -46,3 +46,20 @@ describe('Add tasks', () => {
     expect(onDone).toHaveBeenCalled()
   })
 })
+
+describe('Add tasks keeps what you typed', () => {
+  it('stays open on a click outside once there are tasks', async () => {
+    const { onClose } = open()
+    await userEvent.type(screen.getByLabelText(/^Tasks/), 'Fix it')
+    await userEvent.click(document.querySelector('.modal-bg')!)
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('closes only the new-project row on Escape there', async () => {
+    const { onClose } = open()
+    await userEvent.click(screen.getByRole('button', { name: 'New…' }))
+    await userEvent.type(screen.getByLabelText('New project name'), 'x{Escape}')
+    expect(screen.queryByLabelText('New project name')).toBeNull()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+})

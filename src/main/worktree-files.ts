@@ -1,6 +1,7 @@
-import { copyFileSync, existsSync, lstatSync, mkdirSync } from 'node:fs'
+import { constants, copyFileSync, existsSync, lstatSync, mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { git, gitInput } from './git'
+import { staysInside } from './safe-write'
 
 export const INCLUDE_FILE = '.worktreeinclude'
 
@@ -19,9 +20,9 @@ export async function copyIncluded(repo: string, worktree: string): Promise<stri
   for (const file of ignored.split('\0').filter(Boolean)) {
     const to = join(worktree, file)
     try {
-      if (!lstatSync(join(repo, file)).isFile() || existsSync(to)) continue
+      if (!lstatSync(join(repo, file)).isFile() || existsSync(to) || !staysInside(worktree, to)) continue
       mkdirSync(dirname(to), { recursive: true })
-      copyFileSync(join(repo, file), to)
+      copyFileSync(join(repo, file), to, constants.COPYFILE_EXCL)
       copied.push(file)
     } catch (e) {
       console.error(`${INCLUDE_FILE}: ${file}:`, e)

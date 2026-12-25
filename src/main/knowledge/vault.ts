@@ -303,7 +303,8 @@ export class Vault {
       } catch {
         /* new */
       }
-      if (have !== text) this.atomic(file, text)
+      // A file of yours that happens to have this name is left alone.
+      if (have !== text && (!have || have.startsWith(MANAGED))) this.atomic(file, text)
     }
     try {
       for (const f of readdirSync(this.inside('Topics'))) {

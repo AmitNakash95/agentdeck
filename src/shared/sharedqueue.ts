@@ -79,6 +79,8 @@ export interface SharedQueueView extends SharedQueue {
   supervision?: Supervision
   /** Changes when your tasks in it change: what you approve is exactly what you were shown. */
   hash: string
+  /** The same, covering the free tasks too: what you approve when your agents may claim them. */
+  claimHash: string
   /** 'changed': you approved it, but your tasks are different now. */
   mine: 'none' | 'approved' | 'changed' | 'declined'
   consent: Consent

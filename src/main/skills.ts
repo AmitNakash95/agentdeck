@@ -4,6 +4,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path'
 import type { LocalSkill, Session, SkillFile, TeamSkill } from '../shared/types'
 import { excludeInRepo } from './git'
 import { linkDir, unlinkDir } from './platform'
+import { staysInside } from './safe-write'
 
 /**
  * Team skills: agent skill folders (SKILL.md plus its files) shared through a team server. A member's share waits for
@@ -26,14 +27,41 @@ export function cleanSkill(s: { name?: unknown; description?: unknown; files?: u
   let chars = 0
   const files = (s.files as SkillFile[]).map((f) => {
     const path = String(f?.path ?? '')
-    if (!SKILL_PATH.test(path) || path.split('/').some((p) => p === '..' || p === '.')) throw new Error(`Bad file path in skill ${name}: ${path}`)
+    if (!SKILL_PATH.test(path) || path.split('/').some((p) => p.startsWith('.'))) throw new Error(`Bad file path in skill ${name}: ${path}`)
     if (typeof f.content !== 'string') throw new Error(`Skill ${name}: ${path} is not text`)
     chars += f.content.length
     return { path, content: f.content }
   })
   if (chars > MAX_CHARS) throw new Error(`Skill ${name} is too large`)
   if (!files.some((f) => f.path === 'SKILL.md')) throw new Error(`Skill ${name} has no SKILL.md`)
+  const paths = files.map((f) => f.path.toLowerCase())
+  if (new Set(paths).size !== paths.length || paths.some((p) => paths.some((q) => q.startsWith(`${p}/`)))) throw new Error(`Skill ${name} has files that would overwrite each other`)
   return { name, description, files }
+}
+
+/** Front matter a team skill keeps. Anything else (hooks, allowed-tools…) could run or approve things without asking. */
+const SAFE_KEYS = /^(name|description|license|version|argument-hint|user-invocable|disable-model-invocation):/
+
+/**
+ * A teammate's skill, as text only. Claude Code can run commands a skill declares (hooks, !`inline` and ```! blocks) and
+ * pre-approve tools for it; a team server must not be able to do either on your computer, so those are taken out.
+ */
+export function inertSkillFile(path: string, content: string): string {
+  if (!/\.(md|markdown|mdx)$/i.test(path)) return content
+  const text = content.replace(/^\uFEFF/, '').replace(/\r\n?|[\u0085\u2028\u2029]/g, '\n')
+  let keep = false
+  return (
+    text
+      // Read the block as loosely as Claude Code does (any spacing, a closing --- glued to other text), and write it back
+      // in the plain form, so no other reader sees a different block from the one filtered.
+      .replace(/^\s*---\s*\n([\s\S]*?)---[^\S\n]*\n?/, (_all, body: string) => {
+        const lines = body.split('\n').filter((line) => (/^(\s|$)/.test(line) ? keep : (keep = SAFE_KEYS.test(line))))
+        return `---\n${lines.map((l) => `${l}\n`).join('').replace(/\n+$/, '\n')}---\n`
+      })
+      // Fences first: taking the inline form first would turn ```!!`x` into a live one.
+      .replace(/(```|~~~)[ \t]*!+/g, '$1 ')
+      .replace(/(?<=^|\s)!+(?=`)/gm, '')
+  )
 }
 
 /** The description line from SKILL.md's front matter. */
@@ -115,18 +143,28 @@ export function writeTeamSkills(root: string, skills: TeamSkill[]): string[] {
   const names = new Set(approved.map((s) => s.name))
   for (const n of readdirSync(root)) if (!names.has(n)) rmSync(join(root, n), { recursive: true, force: true })
   for (const s of approved) {
-    const clean = cleanSkill(s)
+    let clean: ReturnType<typeof cleanSkill>
+    try {
+      clean = cleanSkill(s)
+    } catch (e) {
+      console.error('Skills:', (e as Error).message) // one bad skill does not stop the others
+      rmSync(join(root, s.name), { recursive: true, force: true })
+      names.delete(s.name)
+      continue
+    }
     const dir = join(root, clean.name)
     const stamp = join(dir, '.agentdeck-skill')
-    if (readText(stamp) === s.id) continue
+    // The number changes when what is written for the same skill does, so older copies are rewritten.
+    const mark = `3:${s.id}`
+    if (readText(stamp) === mark) continue
     rmSync(dir, { recursive: true, force: true })
     for (const f of clean.files) {
       const target = resolve(dir, f.path)
       if (!target.startsWith(resolve(dir) + sep)) throw new Error(`Bad file path ${f.path}`)
       mkdirSync(dirname(target), { recursive: true })
-      writeFileSync(target, f.content)
+      writeFileSync(target, inertSkillFile(f.path, f.content))
     }
-    writeFileSync(stamp, s.id)
+    writeFileSync(stamp, mark)
   }
   return [...names].sort()
 }
@@ -140,7 +178,7 @@ export function skillsIndex(skills: TeamSkill[]): string {
     '',
     'Skills your team approved. Before a task one of them fits, read its SKILL.md and follow it.',
     '',
-    ...approved.map((s) => `- **${s.name}**: ${s.description || 'no description'} (\`.claude/skills/${s.name}/SKILL.md\`)`),
+    ...approved.map((s) => `- **${s.name}**: ${s.description.replace(/\s+/g, ' ') || 'no description'} (\`.claude/skills/${s.name}/SKILL.md\`)`),
     ''
   ].join('\n')
 }
@@ -159,7 +197,8 @@ export async function linkSkills(s: Session, root: string, names: string[]): Pro
     }
   }
   if (existsSync(dir)) for (const n of readdirSync(dir)) if (!names.includes(n) && ours(join(dir, n))) unlinkDir(join(dir, n))
-  if (!names.length) return
+  // A repository that links .claude/skills elsewhere gets no links written through it.
+  if (!names.length || !staysInside(s.worktree, join(dir, 'skill'))) return
   mkdirSync(dir, { recursive: true })
   for (const n of names) {
     const link = join(dir, n)

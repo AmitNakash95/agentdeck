@@ -2,17 +2,22 @@
 // their own). Only the owner changes a queue; each member writes only their own answer and progress. Nothing here ever
 // runs: a member's app runs a task only after that member approved its exact text on their own computer.
 
+import { oneLine } from './input.mjs'
+
 const AGENTS = ['claude', 'ollama', 'codex', 'gemini']
 const STATUSES = ['proposed', 'queued', 'running', 'done', 'failed']
-const MODEL = /^[\w.:/@-]{1,100}$/
+// Never starting with a dash: it becomes an argument of the agent's command line.
+const MODEL = /^\w[\w.:/@-]{0,99}$/
 const ID = /^[\w-]{1,64}$/
 
 const text = (v, max) => (typeof v === 'string' && v.trim() ? v.slice(0, max) : null)
+/** A name or title, on one line. */
+const label = (v, max) => text(typeof v === 'string' ? oneLine(v) : v, max)
 
 /** The queue as stored, or null when something in it is not acceptable. */
 export function cleanQueue(input) {
-  const name = text(input?.name, 120)
-  const repo = text(input?.repo, 300)
+  const name = label(input?.name, 120)
+  const repo = label(input?.repo, 300)
   if (!name || !repo || !Array.isArray(input.tasks) || input.tasks.length > 100 || !Array.isArray(input.members) || input.members.length > 50) return null
   const members = [...new Set(input.members.filter((m) => typeof m === 'string' && ID.test(m)))]
   const tasks = []
@@ -22,7 +27,7 @@ export function cleanQueue(input) {
     if (t.model && !MODEL.test(t.model)) return null
     tasks.push({
       id: t.id,
-      title: text(t.title, 120) ?? prompt.slice(0, 120),
+      title: label(t.title, 120) ?? oneLine(prompt).slice(0, 120),
       prompt,
       agent: t.agent,
       ...(t.model ? { model: t.model } : {}),
@@ -61,7 +66,8 @@ export function queueRoutes({ pool, body, HttpError, acceptRepo, newId }) {
     'GET /v1/queues': async (_req, _url, who) => {
       const [{ rows }, people, creator] = await Promise.all([
         pool.query(
-          'select id, owner, doc from team_queues where owner = $1 or doc->\'members\' ? $1 order by updated_at desc limit 100',
+          // Your own first: queues others invite you to cannot push yours off the list.
+          'select id, owner, doc from team_queues where owner = $1 or doc->\'members\' ? $1 order by (owner = $1) desc, updated_at desc limit 100',
           [me(who)]
         ),
         pool.query('select id, name from members where revoked_at is null order by name limit 500'),
@@ -92,7 +98,7 @@ export function queueRoutes({ pool, body, HttpError, acceptRepo, newId }) {
       if (!doc) throw new HttpError(400, 'a queue needs a name, a repository and valid tasks')
       await acceptRepo(doc.repo)
       // The creator signs in with the server's own token, which carries no name: keep the one their app sends.
-      const by = who.owner && text(input.by, 200)
+      const by = who.owner && label(input.by, 200)
       if (by) await pool.query(`insert into team_settings (key, value) values ('creator_name', $1) on conflict (key) do update set value = excluded.value`, [by])
       if (input.id) {
         const row = await find(input.id)
@@ -104,6 +110,8 @@ export function queueRoutes({ pool, body, HttpError, acceptRepo, newId }) {
         return { id: row.id }
       }
       const id = newId()
+      const owned = await pool.query('select count(*)::int as n from team_queues where owner = $1', [me(who)])
+      if (owned.rows[0].n >= 50) throw new HttpError(429, 'you have 50 shared queues; delete one first')
       await pool.query('insert into team_queues (id, owner, doc) values ($1, $2, $3)', [id, me(who), doc])
       return { id }
     },

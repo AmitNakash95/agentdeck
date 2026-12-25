@@ -108,12 +108,12 @@ describe('LocalBackend', () => {
     expect(existsSync(join(home, '..', 'etc'))).toBe(false)
   })
 
-  it('reads a damaged lessons file as empty rather than crash', async () => {
+  it('skips a damaged line and keeps the rest, rather than crash', async () => {
     const home = dir()
     const b = new LocalBackend(home)
     await b.addLearning(lesson(1))
     writeFileSync(join(home, 'team', 'learnings', 'github-com-acme-app.jsonl'), '{"id": 1}\nnot json\n')
-    await expect(b.listLearnings('github.com/acme/app')).resolves.toEqual([])
+    await expect(b.listLearnings('github.com/acme/app')).resolves.toEqual([{ id: 1 }])
   })
 
   it('has no presence to share, and nothing to check', async () => {
@@ -166,9 +166,11 @@ describe('CloudBackend (Supabase / PostgREST)', () => {
     expect(JSON.parse(seen[0].init.body as string)).toMatchObject({ id: lesson(1).id, created_at: lesson(1).createdAt })
     expect(seen[0].init.headers).toMatchObject({ prefer: 'resolution=ignore-duplicates' })
     await b.addLearning(lesson(1), true)
-    expect(seen[1].init.headers).toMatchObject({ prefer: 'resolution=merge-duplicates' })
+    // Replacing changes only the columns the project key may change.
+    expect(seen[2].init.method).toBe('PATCH')
+    expect(JSON.parse(seen[2].init.body as string)).toEqual({ text: lesson(1).text, status: null })
     await b.upsertPresence([presence('a', { user: 'Dana' })])
-    expect(JSON.parse(seen[2].init.body as string)[0]).toMatchObject({ user_name: 'Dana', updated_at: '2026-01-01T00:00:00.000Z' })
+    expect(JSON.parse(seen[3].init.body as string)[0]).toMatchObject({ user_name: 'Dana', updated_at: '2026-01-01T00:00:00.000Z' })
   })
 
   it('does not call the server to publish or withdraw nothing', async () => {

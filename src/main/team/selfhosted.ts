@@ -1,3 +1,4 @@
+import type { AgentDef } from '../../shared/agents'
 import type { OldVersion, ContextEntry, ContextSet, Decision, Learning, Member, Presence, SharedTool, SkillFile, TeamInfo, TeamSkill, ToolDraft } from '../../shared/types'
 import type { Person, QueueReply, SharedQueue, SharedQueueDraft } from '../../shared/sharedqueue'
 import { http, type AddResult, type Claim, type TeamBackend } from './backend'
@@ -61,6 +62,19 @@ export class SelfHostedBackend implements TeamBackend {
 
   async setMemberRole(id: string, role: 'admin' | 'member'): Promise<void> {
     await this.call('/v1/members/role', 'POST', { id, role })
+  }
+
+  /** Your own agents this server keeps a private copy of. */
+  listAgents(): Promise<unknown[]> {
+    return this.call('/v1/agents')
+  }
+
+  saveAgent(agent: AgentDef): Promise<unknown> {
+    return this.call('/v1/agents', 'PUT', agent)
+  }
+
+  removeAgent(id: string): Promise<unknown> {
+    return this.call('/v1/agents/remove', 'POST', { id })
   }
 
   listSkills(): Promise<TeamSkill[]> {

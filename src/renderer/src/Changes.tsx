@@ -63,7 +63,7 @@ export function Changes({ session, onError }: { session: Session; onError: (m: s
     <div className="changes">
       <div className="commit-bar">
         <input value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Commit message" />
-        <button className="primary" disabled={!message.trim() || (pending.length > 0 && !chosen.length)} onClick={commit}>
+        <button className="primary" disabled={!message.trim() || !chosen.length} onClick={commit}>
           <Icon name="commit" size={14} />
           {chosen.length === pending.length ? 'Commit all' : `Commit ${chosen.length} of ${pending.length}`}
         </button>

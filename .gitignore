@@ -4,3 +4,5 @@ dist/
 .DS_Store
 scripts/team-test/.out.mjs
 coverage/
+# Team database backups (server/backup.sh)
+server/agentdeck-team-*.sql*

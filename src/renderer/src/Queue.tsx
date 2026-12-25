@@ -62,6 +62,7 @@ export function Queue({ sessions, onOpen, compact, prefill, onPrefilled, openPla
   const proposals = queue.tasks.filter((t) => t.status === 'proposed').length
   const fold = () => (localStorage.setItem('agentdeck.queue', shown ? 'closed' : 'open'), setShown(!shown))
   const overBudget = !!settings?.queueTokenBudget && queue.spentTokens >= settings.queueTokenBudget
+  const finished = queue.tasks.filter((t) => t.status === 'done')
   return (
     <section className={compact ? 'queue compact' : 'panel queue'} aria-label="Task queue">
       <div className="queue-head">
@@ -103,7 +104,7 @@ export function Queue({ sessions, onOpen, compact, prefill, onPrefilled, openPla
                 <span className="queue-title" title={t.title}>{t.title}</span>
               )}
               {(t.status === 'proposed' || t.status === 'failed') && <button className="queue-act" onClick={() => then(window.api.queueApprove(t.id))}>{t.status === 'failed' ? 'Retry' : 'Approve'}</button>}
-              <button className="queue-remove" aria-label={`Remove ${t.title}`} onClick={() => then(window.api.queueRemove(t.id))}>
+              <button className="queue-remove" aria-label={`Remove ${t.title}`} title={t.status === 'proposed' ? 'Reject: take it off the queue' : 'Take it off the queue'} onClick={() => then(window.api.queueRemove(t.id))}>
                 <Icon name="close" size={11} />
               </button>
             </div>
@@ -112,6 +113,11 @@ export function Queue({ sessions, onOpen, compact, prefill, onPrefilled, openPla
           </li>
         ))}
       </ul>
+      {finished.length > 0 && (
+        <button type="button" className="link queue-clear" title="Takes finished tasks off this list. Their sessions stay." onClick={() => then(Promise.all(finished.map((t) => window.api.queueRemove(t.id))))}>
+          Clear {finished.length} finished
+        </button>
+      )}
       </>)}
       {adding && settings && (
         <AddTasks

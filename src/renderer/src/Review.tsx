@@ -1,3 +1,4 @@
+import { useDialog } from './dialog'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Icon } from './Icon'
 import { agentLabel, similarLessons } from '../../shared/review'
@@ -101,8 +102,9 @@ export function ReviewDialog({ onClose, onChanged, inline }: { onClose: () => vo
 
   const similar = useMemo(() => similarLessons(view?.suggested ?? [], [...(view?.suggested ?? []), ...(view?.approved ?? [])]), [view])
 
+  const dialog = useDialog(onClose)
   const body = (
-      <div className={`modal review ${inline ? 'inline' : ''}`} role={inline ? 'region' : 'dialog'} aria-modal={inline ? undefined : true} aria-labelledby="review-title" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => !inline && e.key === 'Escape' && onClose()}>
+      <div className={`modal review ${inline ? 'inline' : ''}`} role={inline ? 'region' : 'dialog'} aria-modal={inline ? undefined : true} aria-labelledby="review-title" onClick={(e) => e.stopPropagation()} ref={inline ? undefined : dialog}>
         <h2 id="review-title"><Icon name="bulb" size={16} />Review lessons</h2>
         <p className="muted">Lessons an AI agent writes wait here until a person approves them. No session reads one before that.</p>
 

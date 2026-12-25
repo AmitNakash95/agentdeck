@@ -1,8 +1,10 @@
+import { useDialog } from './dialog'
 import { useEffect, useState } from 'react'
 import type { ImportPreview, LoginSupport, Settings, UpdateStatus } from '../../shared/types'
 import { ImportFlow, LessonsSection } from './Lessons'
 import { Icon } from './Icon'
 import { GithubSection } from './GithubSection'
+import { RecoverySection } from './Recovery'
 import { KnowledgeSection } from './Knowledge'
 import { LinearSection } from './Linear'
 
@@ -14,7 +16,7 @@ const TABS: { id: TabId; label: string; icon: 'gear' | 'bell' | 'link' | 'archiv
   { id: 'general', label: 'General', icon: 'gear' },
   { id: 'notifications', label: 'Notifications', icon: 'bell' },
   { id: 'connections', label: 'Connections', icon: 'link' },
-  { id: 'data', label: 'Backup', icon: 'archive' },
+  { id: 'data', label: 'Backup & recovery', icon: 'archive' },
   { id: 'appearance', label: 'Appearance', icon: 'appearance' },
   { id: 'accessibility', label: 'Accessibility', icon: 'accessibility' }
 ]
@@ -25,17 +27,14 @@ export function SettingsDialog({ settings, initialTab, onClose }: { settings: Se
   const [importing, setImporting] = useState<ImportPreview | null>(null)
   const [tab, setTab] = useState<TabId>(initialTab ?? 'general')
   useEffect(() => void window.api.settings().then((r) => setLogin(r.login)), [])
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  const dialog = useDialog(onClose)
   const set = (patch: Partial<Settings>) => void window.api.setSettings(patch)
   const trayName = isMac ? 'menu bar' : 'tray'
 
   return (
     <div className="modal-bg" onClick={onClose}>
       <div
+        ref={dialog}
         className="modal wide settings"
         role="dialog"
         aria-modal="true"
@@ -129,7 +128,12 @@ export function SettingsDialog({ settings, initialTab, onClose }: { settings: Se
                   </>
                 )}
 
-                {tab === 'data' && <LessonsSection settings={settings} set={set} onImport={setImporting} />}
+                {tab === 'data' && (
+                  <>
+                    <RecoverySection />
+                    <LessonsSection settings={settings} set={set} onImport={setImporting} />
+                  </>
+                )}
 
                 {tab === 'appearance' && (
                   <section aria-label="Appearance">

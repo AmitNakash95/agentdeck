@@ -1,2 +1,4 @@
 # A test fixture, not a secret: the test checks that findSecret() recognises a made-up API_KEY=... line (src/main/knowledge/note.test.ts).
 4f641a64c3ddcf4d6cb49a6243b3f0ab700aa205:src/main/knowledge/note.test.ts:generic-api-key:87
+# A made-up invite token in a test (src/main/hardening.test.ts): not a secret.
+745313eb4b3329bf80efae36a875322dfe0aff32:src/main/hardening.test.ts:generic-api-key:207

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { closeSync, fchmodSync, fstatSync, mkdirSync, openSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { planImport, readBackup, writeBackup, type Backup, type BackupSkill } from '../shared/lessons'
+import type { AgentDef } from '../shared/agents'
 import type { BackupStatus, ImportPreview, ImportReview, Learning, Settings, TeamTool } from '../shared/types'
 import type { Teams } from './team/registry'
 
@@ -22,6 +23,12 @@ export function setSkillSource(fn: typeof skillSource): void {
   skillSource = fn
 }
 
+let agentSource: (() => AgentDef[]) | undefined
+/** Where backups get your own agents (the app's AgentHub). */
+export function setAgentSource(fn: typeof agentSource): void {
+  agentSource = fn
+}
+
 /** Every lesson of every team you are in, and your tools, newest file format. Teams that cannot be reached use their last copy. */
 export async function collect(teams: Teams): Promise<Backup> {
   const list = teams.all()
@@ -38,7 +45,7 @@ export async function collect(teams: Teams): Promise<Backup> {
   const skills = skillSource ? await skillSource().catch(() => []) : []
   // The decision history of every team, whole: it is append-only, so a backup is a faithful copy.
   const decisions = (await Promise.all(list.map(async (t) => (await t.decisions('all').catch(() => [])).map((d) => ({ ...d, teamId: t.id }))))).flat()
-  return { exportedAt: new Date().toISOString(), teams: all, ...(toolSource ? { tools: toolSource() } : {}), ...(skills.length ? { skills } : {}), ...(decisions.length ? { decisions } : {}) }
+  return { exportedAt: new Date().toISOString(), teams: all, ...(toolSource ? { tools: toolSource() } : {}), ...(skills.length ? { skills } : {}), ...(agentSource?.().length ? { agents: agentSource() } : {}), ...(decisions.length ? { decisions } : {}) }
 }
 
 export const count = (b: Backup) => b.teams.reduce((n, t) => n + t.lessons.length, 0)
@@ -71,6 +78,7 @@ export function preview(file: string): ImportPreview {
       count: t.lessons.length
     })),
     tools: b.tools?.accepted.length ?? 0,
+    agents: (b.agents ?? []).map((a) => ({ id: a.id, title: a.title, when: a.when, items: a.checklist.length })),
     skills: (b.skills ?? []).map((s, i) => ({ key: i, teamId: s.teamId, teamName: s.teamName, name: s.name, description: s.description, author: s.author, files: s.files }))
   }
 }

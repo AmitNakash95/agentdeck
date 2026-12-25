@@ -63,13 +63,22 @@ export async function baseRef(repo: string, name: string): Promise<string> {
 export async function removeWorktree(repo: string, path: string, branch: string, deleteBranch: boolean): Promise<void> {
   // Windows can hold files open for a moment after a process exits: retry, then clean up whatever is left.
   for (let attempt = 0; attempt < 5; attempt++) {
-    const ok = await git(repo, ['worktree', 'remove', '--force', path]).then(() => true, () => false)
-    if (ok || !existsSync(path)) break
+    const failure = await git(repo, ['worktree', 'remove', '--force', path]).then(() => '', (e: Error) => e.message)
+    // Someone locked it on purpose: that is not the Windows case below.
+    if (/locked working tree/i.test(failure)) throw new Error(`${path} is locked (git worktree lock). Unlock it to archive this session.`)
+    if (!failure || !existsSync(path)) break
     await new Promise((r) => setTimeout(r, 400 * (attempt + 1)))
   }
   if (existsSync(path)) rmSync(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 })
   await git(repo, ['worktree', 'prune']).catch(() => undefined)
   if (deleteBranch) await git(repo, ['branch', '-D', branch]).catch(() => undefined)
+}
+
+/** What removing a worktree would lose: files not committed, and commits its base does not have. */
+export async function unsaved(path: string, base: string): Promise<{ files: number; commits: number }> {
+  const files = await git(path, ['status', '--porcelain']).then((o) => o.split('\n').filter(Boolean).length, () => 0)
+  const commits = await git(path, ['rev-list', '--count', `${await baseRef(path, base)}..HEAD`]).then((o) => Number(o.trim()) || 0, () => 0)
+  return { files, commits }
 }
 
 /** Like git(), with text on its standard input. */

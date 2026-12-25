@@ -1,5 +1,88 @@
 # Changelog
 
+## Unreleased
+
+### Your own agents
+
+**Update the team server** if you want private copies of them there.
+
+- **Tools → Agents:** make reusable reviewers and helpers with a checklist, instructions, a model, the tools they may use
+  and a scope. **Draft with AI** writes one from your description; nothing is saved without your click.
+- **Call one in a session** from the Agent button, the session menu or New session. Claude Code, Gemini CLI and Codex get
+  it as their own kind of subagent, kept out of git, without overwriting anything you or the repository have.
+- **Every run reports each checklist item** as passed, failed or not checked, with evidence. A skipped item or a missing
+  report is never shown as complete. Codex and Gemini reports are passed on by the session's agent, and the app says so.
+- **Kept on your computer;** per agent, off by default, also on a team server where only you can read it. Not on
+  Supabase teams. Included in backup export and import.
+
+### Security
+
+Found by attacking 0.7.0 twice; fixes come with regression tests. **Update the app and the team server.** On Supabase,
+also run `supabase/schema.sql` again: until then the project key can rewrite who wrote a lesson.
+
+- **A team server could write any file on a member's computer** through the name of an initial context file or a team tool.
+  Both are now checked by the app itself, not only by the server.
+- **One request without a token stopped the team server**, and so did a database restart. Bad values now get a 400 instead
+  of a 500.
+- **Shared plans ran text you had not approved:** a task the server said you had claimed, free tasks changed while you were
+  reading them, and the plan's name.
+- **A repository could redirect what AgentDeck writes** with a committed link (the session, board and report files,
+  `.gemini/settings.json`, `.worktreeinclude` copies).
+- **Windows: ticket or task text could run PowerShell commands** through curly quotes. Quoting is also right in fish.
+- **Team skills can no longer act by themselves.** Their hooks, `allowed-tools` and inline commands are removed on your
+  computer, so the agent asks you as usual.
+- **Trusting a team command now covers its name and project too.** Commands you trusted before ask once more.
+- Also: names and titles from teammates stay on one line; two approvals at once no longer leave two approved versions; a
+  queued task cannot pass a command-line flag as its model; joining with an invite keeps its SSH tunnel; developer switches
+  are ignored by the packaged app; importing skills reads only the backup file you picked.
+- **One member can no longer take the team server down or crowd others out:** an oversized answer fails instead of
+  crashing it, and each member has a limit of 200 listed sessions and ticket claims, 50 proposals awaiting review and 50
+  shared queues.
+- **A release publishes no server image unless its build and tests pass.** Deploying the same commit to AWS again works.
+
+### Added
+
+- **Recovery.** A damaged settings, sessions, queue or team file is replaced by its last good copy, and AgentDeck tells
+  you. Settings → Backup & recovery brings back lost sessions and restores uncommitted files and commits that Archive
+  removed.
+- **Team server backup and restore** (`server/backup.sh`, `server/restore.sh`).
+
+### Fixed
+
+- **Work could be lost or counted as done when it was not.** Archiving now says what uncommitted files and commits would
+  go, never deletes a branch that existed before the session, and leaves a locked worktree alone. A task whose session you
+  stopped, or that was running when AgentDeck closed, is no longer marked done.
+- **Damaged files are no longer written over.** An unreadable settings, sessions, queue or team file is set aside as
+  `.unreadable-<time>`, and one cut-off line no longer hides a project's other Personal lessons.
+- **Git backups** retry a commit or push that failed, do not push a repository's unrelated commits, and wait when GitHub
+  cannot say whether the repository is private.
+- **The notes vault** no longer writes over your own file with the same name as an index, or edits lines in a note's body;
+  a linked inbox is ignored; a note goes only to the team it names.
+- Sessions from a detached HEAD show their changes; opening a session from a notification works after closing a split;
+  a stopped session shows one screen, not two; a repository with no commits or a non-git folder says so; dialogs keep what
+  you typed when you click outside; Escape closes New session, and only the project name row inside Add tasks.
+
+### Menus and keyboard
+
+- **A Session menu in the menu bar** with the actions for the session on screen, plus Next and Previous Session. The same
+  actions, in the same order, are in the sidebar's right-click menu and behind a new **More** button in the session header.
+- **New menu items and shortcuts:** Add Tasks to the Queue (⇧⌘A), Your Teams, Sessions (⇧⌘S), Tools (⇧⌘T), Search
+  Sessions (⌘K), Notifications (⇧⌘B), Check for Updates, Copy Diagnostics, Open Log Folder. Ctrl on Windows and Linux.
+- **In the sidebar:** Shift+F10 opens a session's menu, F2 renames it, the arrow keys move between sessions. Arrow keys
+  also move across tabs and segmented controls.
+- **The tray menu** lists working sessions too, under their own heading, and says when there are more.
+- Split view can be closed from the menu, and is no longer offered for the session already on screen.
+
+### Usability fixes
+
+- **Dialogs and popovers take the keyboard.** Typing no longer goes on to the agent's terminal behind a dialog, Escape
+  closes the top one (the team dialog and notifications included), Tab stays inside, and focus returns where it was. The
+  menu bar no longer stacks a second dialog on an open one.
+- **The Overview no longer covers the session's buttons** in windows 1280 px wide or less.
+- **Tools → Team tools and Skills** explain themselves and offer to add a team, instead of showing a blank page.
+- Deleting a shared plan, and removing a tool you use, ask first.
+- Recovery is in **Settings → Backup & recovery**. Finished queue tasks can be cleared in one click.
+
 ## 0.7.0
 
 ### Security

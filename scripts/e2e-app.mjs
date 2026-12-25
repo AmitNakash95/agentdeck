@@ -26,9 +26,13 @@ const driver = `(async () => {
   const $ = (sel) => document.querySelector(sel)
   const byText = (sel, text) => [...document.querySelectorAll(sel)].find((e) => e.textContent.trim() === text)
   await until(() => $('button[aria-label="Settings"]'), 'the main window did not render')
+  // The page cannot make the app read a file the user never chose in the file picker.
+  const refused = await window.api.importSkills('/etc/hosts', []).then(() => 'read it', (e) => e.message)
+  if (!refused.includes('Choose the backup file again')) throw new Error('E2E-FAIL: skills import took an unpicked file: ' + refused)
+  console.log('E2E-OK import-needs-picker')
   $('button[aria-label="Settings"]').click()
   await until(() => $('[role=dialog][aria-labelledby=settings-title]'), 'Settings did not open')
-  const tabs = ['General', 'Notifications', 'Connections', 'Backup', 'Appearance', 'Accessibility']
+  const tabs = ['General', 'Notifications', 'Connections', 'Backup & recovery', 'Appearance', 'Accessibility']
   const seen = []
   for (const t of tabs) {
     const b = await until(() => byText('[role=tab]', t), 'settings tab ' + t + ' is missing')
@@ -65,6 +69,11 @@ const driver = `(async () => {
   const catalog = await until(() => [...document.querySelectorAll('.panel-body')].map((e) => e.textContent).join(' ').includes('Commands: ad-pr'), 'the saver catalog is not listed', 100)
   const on = [...document.querySelectorAll('input[role=switch]')].filter((i) => i.checked).length
   console.log('E2E-OK savers catalog=' + !!catalog + ' switchedOn=' + on)
+  // An agent saved through the real window and main process.
+  await window.api.saveAgent({ title: 'QA agent', when: 'Before done', checklist: ['Tests cover it'], instructions: 'Read the diff first.', model: '', tools: ['Read'], project: null })
+  ;(await until(() => byText('[role=tab]', 'Agents'), 'the Agents tab is missing')).click()
+  await until(() => byText('h2', 'QA agent'), 'the saved agent is not listed')
+  console.log('E2E-OK agent-listed')
 })()`
 
 const out = []
@@ -82,11 +91,12 @@ const log = out.join('')
 
 check(code === 0, `the app starts and exits cleanly after the screenshot (exit ${code})`)
 check(existsSync(shot) && statSync(shot).size > 10_000 && readFileSync(shot).subarray(1, 4).toString() === 'PNG', 'the window rendered a screenshot')
-check(/E2E-OK tabs=General,Notifications,Connections,Backup,Appearance,Accessibility look=sage/.test(log), 'Settings opens, shows all six tabs and applies the Sage style')
+check(/E2E-OK tabs=General,Notifications,Connections,Backup & recovery,Appearance,Accessibility look=sage/.test(log), 'Settings opens, shows all six tabs and applies the Sage style')
 check(/E2E-OK closed/.test(log), 'Escape closes Settings')
 check(/E2E-OK diagnostics/.test(log), 'Settings copies diagnostics (the whole path through the main process)')
 check(/E2E-OK new-session-dialog/.test(log) && /E2E-OK new-session-closed/.test(log), 'New session opens its dialog and closes again')
 check(/E2E-OK savers catalog=true switchedOn=0/.test(log), 'Tools → Token savers lists the savers, all off on a fresh install')
+check(/E2E-OK agent-listed/.test(log) && existsSync(join(home, 'agents.json')), 'Tools → Agents lists an agent saved through the real app')
 check(!/E2E-FAIL/.test(log), 'no step of the walkthrough failed')
 const saved = existsSync(join(home, 'settings.json')) ? JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')) : {}
 check(saved.look === 'sage', 'the chosen style is saved to settings.json')

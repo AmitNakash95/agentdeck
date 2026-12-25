@@ -163,6 +163,8 @@ jobs:
 
   # The team server as a container image, for people who would rather pull it than build it (server/docker-compose.yml builds it).
   server-image:
+    # Nothing is published from a tag whose build or tests fail.
+    needs: build
     name: Team server image (GitHub Container Registry)
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest

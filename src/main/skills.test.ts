@@ -153,7 +153,7 @@ describe('checking skills', () => {
     expect(readFileSync(notes, 'utf8')).toBe('edited here')
     writeTeamSkills(root, [skill({ id: 's9', files: [{ path: 'SKILL.md', content: md }] })])
     expect(existsSync(notes)).toBe(false)
-    expect(readFileSync(join(root, 'release-notes', '.agentdeck-skill'), 'utf8')).toBe('s9')
+    expect(readFileSync(join(root, 'release-notes', '.agentdeck-skill'), 'utf8')).toBe('3:s9')
     // A name that is not a skill name is never written.
     expect(writeTeamSkills(root, [skill({ name: '../escape' })])).toEqual([])
   })

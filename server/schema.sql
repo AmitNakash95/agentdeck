@@ -211,3 +211,13 @@ create table if not exists agent_tokens (
   name       text not null default '',
   created_at timestamptz not null default now()
 );
+
+-- A person's own agents (name, checklist, instructions), kept only when they switch backup on. Private to the owner:
+-- the server's routes never return another owner's rows.
+create table if not exists agent_defs (
+  owner       text not null,
+  id          text not null,
+  def         jsonb not null,
+  updated_at  timestamptz not null default now(),
+  primary key (owner, id)
+);

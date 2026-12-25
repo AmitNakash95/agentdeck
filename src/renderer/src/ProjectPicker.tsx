@@ -83,7 +83,11 @@ export function ProjectPicker({ id, value, projects, recent = [], teamId, onChan
             autoFocus
             spellCheck={false}
             onChange={(e) => setName(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), name.trim() && void create())}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') (e.preventDefault(), name.trim() && void create())
+              // Closes this row only, not the dialog around it and everything typed there.
+              if (e.key === 'Escape') (e.stopPropagation(), setMode(''))
+            }}
           />
           <button type="button" disabled={!name.trim() || busy} onClick={() => void create()}>Choose where…</button>
         </div>

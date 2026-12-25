@@ -397,6 +397,7 @@ export function ImportFlow({ preview, onDone }: { preview: ImportPreview; onDone
       {skillTargets && preview.skills.length > 0 && (
         <SkillsImport skills={preview.skills} teams={skillTeams} targets={skillTargets} setTargets={setSkillTargets} />
       )}
+      <AgentsImport key={preview.file} file={preview.file} agents={preview.agents ?? []} />
       {error && <div className="error">{error}</div>}
       <div className="row end">
         <button onClick={() => setReviews(null)}>Back</button>
@@ -519,6 +520,35 @@ function ToolsImport({
 }
 
 /** The backup's skills: where each goes (a team server; its admin approves as usual), or skip. Files are shown. */
+function AgentsImport({ file, agents }: { file: string; agents: NonNullable<ImportPreview['agents']> }) {
+  const [picked, setPicked] = useState<string[]>([])
+  const [done, setDone] = useState('')
+  if (!agents.length) return null
+  return (
+    <fieldset className="agent-import">
+      <legend>Your agents in this backup</legend>
+      {agents.map((a) => (
+        <label key={a.id} className="check-row">
+          <input type="checkbox" checked={picked.includes(a.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, a.id] : picked.filter((x) => x !== a.id))} />
+          {a.title} <span className="optional">{a.items} checks</span>
+        </label>
+      ))}
+      <button
+        disabled={!picked.length}
+        onClick={() =>
+          void window.api.importAgents(file, picked).then(
+            (n) => setDone(`Restored ${n} agent${n === 1 ? '' : 's'}.${n < picked.length ? ' One whose name you already use was left out.' : ''}`),
+            (e: Error) => setDone(e.message)
+          )
+        }
+      >
+        Restore agents
+      </button>
+      {done && <p className="muted">{done}</p>}
+    </fieldset>
+  )
+}
+
 function SkillsImport({
   skills,
   teams,

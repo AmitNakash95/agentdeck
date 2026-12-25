@@ -24,7 +24,19 @@ export function shellArgs(command?: string): string[] {
 
 /** Quotes one argument for userShell(). */
 export function quoteArg(s: string): string {
-  return `'${isWindows ? s.replace(/'/g, "''") : s.replace(/'/g, `'\\''`)}'`
+  // PowerShell also ends a single-quoted string at the curly quotes, so those are doubled too.
+  if (isWindows) return `'${s.replace(/['\u2018-\u201B]/g, '$&$&')}'`
+  // Fish, unlike the other shells, reads a backslash inside single quotes.
+  if (/(^|\/)fish$/.test(userShell())) return `'${s.replace(/[\\']/g, '\\$&')}'`
+  return `'${s.replace(/'/g, `'\\''`)}'`
+}
+
+/**
+ * Quotes words written by people (a task, a ticket, a teammate's prompt). Windows PowerShell hands a double quote to a
+ * program unescaped, which would end the argument there, so it is sent as a curly one.
+ */
+export function quoteText(s: string): string {
+  return quoteArg(isWindows ? s.replace(/"/g, '\u201D') : s)
 }
 
 /** A command line that runs a program at `path` (PowerShell needs `&` to call a quoted path). */

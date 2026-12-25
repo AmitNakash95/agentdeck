@@ -1,3 +1,5 @@
+import { useDialog } from './dialog'
+import { ConfirmDialog } from './Confirm'
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { holderOf, isAsked, type Consent, type SharedQueueView, type TeamQueues } from '../../shared/sharedqueue'
@@ -88,11 +90,8 @@ function PlanDialog({ team, queue: q, projects, onProjects, onEdit, onChanged, o
   const [folder, setFolder] = useState('')
   const [consent, setConsent] = useState<Consent>(q.consent)
   const [error, setError] = useState('')
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
-    window.addEventListener('keydown', esc)
-    return () => window.removeEventListener('keydown', esc)
-  }, [onClose])
+  const dialog = useDialog(onClose)
+  const [deleting, setDeleting] = useState(false)
   const copy = folder || projects.find((p) => p.key === q.repo)?.path || ''
   const mine = q.tasks.filter((t) => holderOf(q, t) === team.me)
   const free = q.tasks.filter((t) => !holderOf(q, t))
@@ -108,7 +107,7 @@ function PlanDialog({ team, queue: q, projects, onProjects, onEdit, onChanged, o
 
   return createPortal(
     <div className="modal-bg" onClick={onClose}>
-      <div className="modal wide plan" role="dialog" aria-label={q.name} onClick={(e) => e.stopPropagation()}>
+      <div ref={dialog} className="modal wide plan" role="dialog" aria-modal="true" aria-label={q.name} onClick={(e) => e.stopPropagation()}>
         <h2>{q.name}</h2>
         <div className="muted small">{q.repo} · {team.teamName} · {owner ? 'your plan' : `from ${name(q.owner)}`} · {q.started ? 'running' : 'not started'}</div>
         {people.map((id) => (
@@ -163,18 +162,29 @@ function PlanDialog({ team, queue: q, projects, onProjects, onEdit, onChanged, o
         )}
         {error && <div className="warn" role="alert">{error}</div>}
         <div className="row end">
-          {owner && <button type="button" onClick={() => act(window.api.sharedQueueRemove(team.teamId, q.id), onClose)}>Delete</button>}
+          {owner && <button type="button" className="danger" onClick={() => setDeleting(true)}>Delete…</button>}
           {owner && <button type="button" onClick={onEdit}>Edit</button>}
           {!owner && q.mine !== 'declined' && <button type="button" onClick={() => act(window.api.sharedQueueDecline(team.teamId, q.id))}>{q.mine === 'approved' ? 'Withdraw' : 'Decline'}</button>}
           <button type="button" onClick={onClose}>Close</button>
           {owner && <button type="button" className={q.started ? '' : 'primary'} onClick={() => go(!q.started)}>{q.started ? 'Stop' : 'Go'}</button>}
           {!owner && (mine.length > 0 || claimable) && q.mine !== 'approved' && (
-            <button type="button" className="primary" disabled={!copy || (!mine.length && !consent.claim)} title="Lets these tasks, exactly as shown, run on your computer once the plan is started" onClick={() => act(window.api.sharedQueueApprove(team.teamId, q.id, q.hash, copy, consent))}>
+            <button type="button" className="primary" disabled={!copy || (!mine.length && !consent.claim)} title="Lets these tasks, exactly as shown, run on your computer once the plan is started" onClick={() => act(window.api.sharedQueueApprove(team.teamId, q.id, consent.claim ? q.claimHash : q.hash, copy, consent))}>
               {mine.length ? `Approve my ${mine.length} ${mine.length === 1 ? 'task' : 'tasks'}` : 'Join and claim'}
             </button>
           )}
         </div>
       </div>
+      {deleting && (
+        <ConfirmDialog
+          title={`Delete “${q.name}”?`}
+          confirmLabel="Delete plan"
+          danger
+          onCancel={() => setDeleting(false)}
+          onConfirm={() => (setDeleting(false), act(window.api.sharedQueueRemove(team.teamId, q.id), onClose))}
+        >
+          <p>The plan is removed for everyone in {team.teamName}, with its {q.tasks.length === 1 ? 'task' : `${q.tasks.length} tasks`} and reports. Sessions already started keep running.</p>
+        </ConfirmDialog>
+      )}
     </div>,
     document.body
   )

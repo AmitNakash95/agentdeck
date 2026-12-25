@@ -1,4 +1,5 @@
-import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync } from 'node:fs'
+import { readSaved, writeWhole } from './safe-write'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { Session } from '../shared/types'
@@ -28,7 +29,7 @@ export function contextSlug(repoKey: string): string {
 
 export function loadSessions(): Session[] {
   try {
-    const data = JSON.parse(readFileSync(STATE, 'utf8')) as { sessions: Session[] }
+    const data = readSaved<{ sessions: Session[] }>(STATE, { sessions: [] })
     // Processes do not survive an app restart.
     return data.sessions.map((s) => ({ ...s, status: 'exited' as const }))
   } catch {
@@ -37,7 +38,5 @@ export function loadSessions(): Session[] {
 }
 
 export function saveSessions(sessions: Session[]): void {
-  const tmp = `${STATE}.tmp`
-  writeFileSync(tmp, JSON.stringify({ sessions }, null, 2))
-  renameSync(tmp, STATE)
+  writeWhole(STATE, JSON.stringify({ sessions }, null, 2))
 }

@@ -1,3 +1,4 @@
+import type { AgentDef, AgentHubView, AgentInput, AgentRun, AgentView, DraftReply } from './agents'
 import type { Consent, Person, SharedQueueDraft, SupervisorConfig, TeamQueues } from './sharedqueue'
 export type AgentId = 'claude' | 'codex' | 'gemini' | 'ollama' | 'shell'
 
@@ -14,7 +15,7 @@ export const AGENTS: Record<AgentId, { label: string; command: string }> = {
 export const usesClaude = (a: AgentId): boolean => a === 'claude' || a === 'ollama'
 
 /** A model name an agent CLI accepts: opus, gpt-5-codex, qwen3-coder:30b, hf.co/org/model:Q4_K_M. */
-export const MODEL_NAME = /^[\w.:/@-]{1,100}$/
+export const MODEL_NAME = /^\w[\w.:/@-]{0,99}$/
 
 /**
  * What a session means for you, from its process status and what it said last:
@@ -47,6 +48,8 @@ export interface Session {
   agent: AgentId
   repo: string
   branch: string
+  /** The branch existed before this session (opened from a branch or pull request). */
+  borrowed?: boolean
   baseBranch: string
   /** Stable id for the repo across machines: the normalized origin URL, else the folder name. */
   repoKey: string
@@ -93,6 +96,8 @@ export interface Session {
   /** The Linear ticket or GitHub issue this session works on. */
   ticket?: { identifier: string; title: string; url: string }
   /** Further tickets the same session works through after `ticket`. */
+  /** One of your agents, chosen when the session was made; runId once it was set up. */
+  reviewAgent?: { id: string; runId?: string }
   moreTickets?: { identifier: string; title: string; url: string }[]
   /** The model the agent runs (empty: the agent's own default). */
   model?: string
@@ -499,6 +504,8 @@ export interface NewSessionInput {
   setup?: string
   /** Claude Code only: start with Remote Control (missing: the setting). */
   remoteControl?: boolean
+  /** One of your agents: put into the session, for its agent to call before it says the work is done. */
+  reviewAgent?: string
 }
 
 export interface Overlap {
@@ -717,7 +724,8 @@ export interface LoginSupport {
 /** Things the menu bar / tray (or the app menu) asks the window to do. */
 export type AppCommand =
   | { type: 'session-action'; id: string; action: 'rename' | 'learning' | 'archived' | 'split' }
-  | { type: 'open-session'; id: string } | { type: 'new-session' } | { type: 'tickets' } | { type: 'overview' } | { type: 'toggle-overview' } | { type: 'tools' } | { type: 'review' } | { type: 'sessions' } | { type: 'settings' } | { type: 'open-plan'; key: string }
+  | { type: 'open-session'; id: string } | { type: 'new-session' } | { type: 'tickets' } | { type: 'overview' } | { type: 'toggle-overview' } | { type: 'tools' } | { type: 'agents' } | { type: 'review' } | { type: 'sessions' } | { type: 'settings'; tab?: 'general' | 'data' }
+  | { type: 'add-tasks' } | { type: 'teams' } | { type: 'search' } | { type: 'notifications' } | { type: 'step-session'; by: 1 | -1 } | { type: 'open-plan'; key: string }
 
 /** One team found in a backup file, and the lessons it holds. */
 export interface BackupFileTeam {
@@ -732,6 +740,8 @@ export interface ImportPreview {
   teams: BackupFileTeam[]
   /** Tools in the backup (none in a backup from before tools were saved). */
   tools: number
+  /** Your agents in the backup. */
+  agents?: { id: string; title: string; when: string; items: number }[]
   /** Skills in the backup; key is its place in the file, for importSkills. */
   skills: { key: number; teamId: string; teamName: string; name: string; description: string; author: string; files: SkillFile[] }[]
 }
@@ -763,6 +773,19 @@ export interface BackupStatus {
 }
 
 export interface Api {
+  agentHub(): Promise<AgentHubView>
+  agentsForRepo(repo: string): Promise<AgentView[]>
+  saveAgent(input: AgentInput & { projectPath?: string }): Promise<AgentHubView>
+  removeAgent(id: string): Promise<AgentHubView>
+  draftAgent(description: string, answers: { question: string; answer: string }[]): Promise<DraftReply>
+  /** Agents a team's server holds that are missing on this computer or differ. */
+  agentServerCopies(teamId: string): Promise<AgentDef[]>
+  restoreAgents(teamId: string, ids: string[]): Promise<AgentHubView>
+  importAgents(file: string, ids: string[]): Promise<number>
+  callAgent(sessionId: string, agentId: string): Promise<void>
+  agentRuns(sessionId: string): Promise<AgentRun[]>
+  /** The native menu of your agents for a session. */
+  agentMenu(sessionId: string): void
   /** Saves every lesson in every team to a Markdown backup chosen in a save dialog. null when cancelled. */
   exportLessons(): Promise<{ file: string; lessons: number; tools: number; incomplete: string[] } | null>
   /** Picks a backup file and lists the teams in it. null when cancelled. */
@@ -854,6 +877,11 @@ export interface Api {
   diff(id: string): Promise<DiffResult>
   commit(id: string, message: string, files?: string[]): Promise<string>
   archive(id: string, deleteBranch: boolean): Promise<void>
+  /** What can be brought back: work kept when sessions were archived, and worktrees with no session. */
+  recovery(): Promise<Recovery>
+  recoverSessions(): Promise<number>
+  /** Returns the name of the new branch holding the restored work. */
+  restoreArchived(id: string): Promise<string>
   addLearning(id: string, text: string): Promise<string>
   /** Turns, tool calls and tokens from the agent's transcript; null for agents without one. */
   sessionMetrics(id: string): Promise<SessionMetrics | null>
@@ -893,6 +921,8 @@ export interface Api {
   askArchive(id: string): Promise<boolean>
   /** Shows the session's right-click menu. */
   sessionMenu(id: string): void
+  /** Which session the window shows (and the one beside it), for the Session menu in the menu bar. */
+  sessionShown?(id: string | null, split: string | null): void
   /** Searches what you asked, what agents answered and what terminals show, across your sessions. */
   searchSessions(query: string): Promise<SearchHit[]>
   /** Pushes the branch and opens a pull request (or GitHub's compare page). Returns its URL. */
@@ -1222,4 +1252,9 @@ export interface Notice {
   command: AppCommand
   at: number
   read: boolean
+}
+
+export interface Recovery {
+  archived: { id: string; repo: string; title: string; at: number; files: number }[]
+  lost: { worktree: string; title: string; branch: string }[]
 }

@@ -1,3 +1,4 @@
+import { useDialog } from './dialog'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { Notice, NoticeKind } from '../../shared/types'
@@ -29,12 +30,13 @@ export function Notifications({ onOpen }: { onOpen: (n: Notice) => void }) {
     void window.api.notices()?.then(setItems, () => undefined)
     return window.api.onNotices(setItems)
   }, [])
+  const panel = useDialog(() => setOpen(false))
+  // The menu bar's Notifications item (and its shortcut).
   useEffect(() => {
-    if (!open) return
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
-    window.addEventListener('keydown', esc)
-    return () => window.removeEventListener('keydown', esc)
-  }, [open])
+    const toggle = () => setOpen((o) => !o)
+    window.addEventListener('agentdeck:notifications', toggle)
+    return () => window.removeEventListener('agentdeck:notifications', toggle)
+  }, [])
 
   const unread = items.filter((n) => !n.read).length
   // The ones waiting on you stand out from the ones that only tell you something.
@@ -55,7 +57,7 @@ export function Notifications({ onOpen }: { onOpen: (n: Notice) => void }) {
       {open &&
         createPortal(
           <div className="bell-back" onClick={() => setOpen(false)}>
-            <div className="bell-panel" role="dialog" aria-label="Notifications" onClick={(e) => e.stopPropagation()}>
+            <div ref={panel} className="bell-panel" role="dialog" aria-label="Notifications" onClick={(e) => e.stopPropagation()}>
               <div className="bell-head">
                 <h2>Notifications</h2>
                 {unread > 0 && <button type="button" className="link" onClick={() => void window.api.noticeRead()}>Mark all read</button>}

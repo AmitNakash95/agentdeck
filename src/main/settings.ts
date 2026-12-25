@@ -1,4 +1,5 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { readSaved, writeWhole } from './safe-write'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { AGENTS, DEFAULT_SETTINGS, MODEL_NAME, type AgentId, type Settings } from '../shared/types'
@@ -8,16 +9,13 @@ const FILE = join(HOME, 'settings.json')
 
 /** Reads settings, falling back to defaults for anything missing or invalid (an older or hand-edited file). */
 export function loadSettings(file = FILE): Settings {
-  try {
-    return sanitize(JSON.parse(readFileSync(file, 'utf8')))
-  } catch {
-    return { ...DEFAULT_SETTINGS }
-  }
+  const saved = readSaved<unknown>(file, null)
+  return saved === null ? { ...DEFAULT_SETTINGS } : sanitize(saved)
 }
 
 export function saveSettings(s: Settings, file = FILE): void {
   mkdirSync(dirname(file), { recursive: true })
-  writeFileSync(file, JSON.stringify(s, null, 2))
+  writeWhole(file, JSON.stringify(s, null, 2))
 }
 
 export function sanitize(raw: unknown): Settings {

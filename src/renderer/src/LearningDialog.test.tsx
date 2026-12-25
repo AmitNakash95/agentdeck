@@ -75,9 +75,22 @@ describe('Save learning dialog', () => {
     await userEvent.type(box(), 'draft')
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
+    expect(onClose).toHaveBeenCalledTimes(2)
+    await userEvent.clear(box())
     await userEvent.click(document.querySelector('.modal-bg')!)
     expect(onClose).toHaveBeenCalledTimes(3)
     expect(addLearning).not.toHaveBeenCalled()
+  })
+
+  it('keeps what was typed when the click lands outside, or a selection ends there', async () => {
+    const { onClose, box } = open()
+    const outside = () => document.querySelector('.modal-bg')!
+    await userEvent.type(box(), 'draft')
+    await userEvent.click(outside())
+    await userEvent.clear(box())
+    fireEvent.mouseDown(box())
+    fireEvent.click(outside())
+    expect(onClose).not.toHaveBeenCalled()
   })
 
   it('accepts a very long learning as typed (the server decides the limit)', async () => {

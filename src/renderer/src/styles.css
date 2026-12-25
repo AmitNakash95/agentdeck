@@ -564,7 +564,7 @@ h2 > .icon, h3 > .icon { color: var(--muted); }
 .toolbar .meta .meta-rest { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .toolbar .meta .meta-hidden { flex: none; margin-inline: 0.5ch; }
 .toolbar .tabs, .toolbar .actions { flex: none; }
-@container session (max-width: 900px) {
+@container session (max-width: 1040px) {
   .actions .act { padding-inline: 8px; }
   .actions .act-label { display: none; }
 }
@@ -865,6 +865,13 @@ button.news-item:active:not(:disabled) { transform: none; box-shadow: none; }
   .overview-panel { position: fixed; top: 10px; bottom: 10px; right: 10px; width: 360px; z-index: 5; background: linear-gradient(var(--glass), var(--glass)), var(--backdrop); background-attachment: fixed; }
 }
 .overview-panel .row-item.change .bar { display: none; }
+/* Narrow windows: the Overview floats over the right of the window, so what you act on makes room for it instead of
+   hiding under it. The terminal keeps its width. */
+@media (max-width: 1280px) {
+  .app.with-panel .split:not(.on) .toolbar, .app.with-panel .split:not(.on) .next-step, .app.with-panel .split:not(.on) .session-stats { padding-inline-end: 368px; }
+  .app.with-panel .split:not(.on) .toolbar { flex-wrap: wrap; }
+  .app.with-panel .split.on, .app.with-panel .main > .dash { padding-inline-end: 368px; }
+}
 .panel-bar .icon-button { height: 26px; width: 30px; flex: none; }
 
 /* Changes: one collapsible diff per file. */
@@ -908,6 +915,7 @@ div.queue-row:hover { background: rgba(var(--ink), 0.07); }
 .queue .queue-act { padding: 1px 8px; font-size: 11px; }
 .queue .queue-remove { background: none; border-color: transparent; box-shadow: none; padding: 2px; color: var(--muted); opacity: 0; }
 .queue-row:hover .queue-remove, .queue-remove:focus-visible { opacity: 1; }
+.queue-clear { align-self: flex-start; font-size: 12px; margin-top: 4px; }
 .queue-meta { flex: none; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .session.queue-row { display: flex; }
 .session.queue-row .session-title { flex: 1; text-align: start; font-size: 12.5px; }
@@ -1089,3 +1097,34 @@ pre.old-version { margin: 4px 0 6px; padding: 8px 10px; max-height: 200px; overf
   content: ''; display: inline-block; width: 1.15em; height: 1.15em; margin-inline-end: 0.45em; vertical-align: -0.2em;
   background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4 2.8 19.5h18.4L12 4Z M12 10v4.5 M12 17.2v.1'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4 2.8 19.5h18.4L12 4Z M12 10v4.5 M12 17.2v.1'/%3E%3C/svg%3E") center / contain no-repeat;
 }
+.tools-empty > button { justify-self: start; align-self: flex-start; }
+
+/* Your agents, and what they reported */
+.agents { display: flex; flex-direction: column; gap: 12px; max-width: 860px; }
+.agents-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.agent-card h2 { display: flex; align-items: center; gap: 8px; }
+.agent-card > header.has-action { padding-bottom: 14px; }
+.agent-card .row { flex: none; }
+.check-line { align-items: center; flex-wrap: nowrap !important; }
+.check-line input { flex: 1; }
+.check-line > span { width: 2em; text-align: end; }
+.agent-tools, .agent-import { border: 1px solid var(--line); border-radius: var(--r-l); margin: 10px 0 0; padding: 4px 12px 10px; }
+.agent-tools .check-row, .agent-import .check-row { margin-top: 6px; }
+.agent-runs { display: flex; flex-direction: column; gap: 2px; padding: 4px 16px; border-bottom: 1px solid var(--line); max-height: 40vh; overflow-y: auto; flex: none; }
+.agent-run .sub-head { display: flex; gap: 8px; align-items: center; }
+.run-state { color: var(--muted); }
+.agent-run.passed .run-state { color: var(--t-green); }
+.agent-run.failed .run-state { color: var(--t-red); }
+.agent-run.incomplete .run-state, .agent-run.missing .run-state { color: var(--t-amber); }
+.run-detail { padding: 0 0 6px 22px; font-size: 12px; }
+.run-detail ol { list-style: none; margin: 4px 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.run-detail li { display: flex; gap: 8px; }
+.run-mark { width: 1em; font-weight: 700; flex: none; }
+li.passed .run-mark { color: var(--t-green); }
+li.failed .run-mark { color: var(--t-red); }
+li.not_checked .run-mark { color: var(--t-amber); }
+.run-note { display: block; white-space: pre-wrap; user-select: text; }
+.run-warning { color: var(--t-amber); margin: 2px 0; }
+/* The long agent editor scrolls; its boxes keep their height. */
+.modal.wide > textarea, .modal.wide > input, .modal.wide > select { flex-shrink: 0; }
+.check-line .icon-button { flex: none; width: 30px; height: 30px; }

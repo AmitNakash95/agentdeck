@@ -4,6 +4,9 @@ import './styles.css'
 import { App } from './App'
 import { ErrorBoundary } from './ErrorBoundary'
 import { OverviewWindow } from './OverviewWindow'
+import { arrowKeys } from './arrows'
+
+window.addEventListener('keydown', arrowKeys)
 
 window.addEventListener('error', (e) => window.api.reportError(String(e.error?.stack ?? e.message)))
 window.addEventListener('unhandledrejection', (e) => window.api.reportError(String(e.reason?.stack ?? e.reason)))

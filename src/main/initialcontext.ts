@@ -36,7 +36,16 @@ export class InitialContext {
   entries(teamId: string): ContextEntry[] {
     try {
       const raw = JSON.parse(readFileSync(this.file(teamId), 'utf8')) as { entries?: ContextEntry[] }
-      return Array.isArray(raw.entries) ? raw.entries.filter((e) => e && typeof e.scope === 'string' && typeof e.prompt === 'string' && Array.isArray(e.files)) : []
+      if (!Array.isArray(raw.entries)) return []
+      // Checked on every read: the copy of a team server's sets is only as trustworthy as that server.
+      return raw.entries.flatMap((e) => {
+        if (!e || typeof e.scope !== 'string' || typeof e.prompt !== 'string' || !Array.isArray(e.files)) return []
+        try {
+          return [{ ...e, ...cleanSet(e) }]
+        } catch {
+          return []
+        }
+      })
     } catch {
       return []
     }

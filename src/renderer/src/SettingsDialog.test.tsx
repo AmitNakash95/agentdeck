@@ -30,7 +30,7 @@ const tab = (name: string) => screen.getByRole('tab', { name })
 describe('Settings dialog', () => {
   it('has six tabs and starts on General', () => {
     open()
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['General', 'Notifications', 'Connections', 'Backup', 'Appearance', 'Accessibility'])
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['General', 'Notifications', 'Connections', 'Backup & recovery', 'Appearance', 'Accessibility'])
     expect(tab('General').getAttribute('aria-selected')).toBe('true')
     expect(screen.getByRole('tabpanel').getAttribute('aria-labelledby')).toBe('tab-general')
   })
@@ -50,7 +50,7 @@ describe('Settings dialog', () => {
     }
     await userEvent.click(tab('Connections'))
     expect(screen.getByRole('tabpanel').textContent).toBeTruthy()
-    await userEvent.click(tab('Backup'))
+    await userEvent.click(tab('Backup & recovery'))
     expect(screen.getByRole('tabpanel').textContent).toMatch(/backup/i)
   })
 
