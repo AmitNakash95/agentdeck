@@ -15,6 +15,8 @@
 ### Documentation
 
 - README, security notes, comparison, test figures, website and screenshots match the current app.
+- The website now shows the app itself, gives your own agents and team work their own places, has section links and takes
+  less scrolling.
 
 ## 0.8.0
 
