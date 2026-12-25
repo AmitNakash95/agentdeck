@@ -1141,6 +1141,8 @@ function sessionActions(s: Session): SessionMenuActions {
     learning: () => command({ type: 'session-action', id, action: 'learning' }),
     callAgent: (agentId) => void callAgent(id, agentId).catch(fail),
     manageAgents: () => command({ type: 'agents' }),
+    agentMenu: () => popAgentMenu(s, win ?? undefined),
+    changes: () => command({ type: 'session-action', id, action: 'changes' }),
     resolve: (on) => sessions.resolve(id, on),
     remote: (on) => void sessions.setRemoteControl(id, on).catch(fail),
     hidden: (on) => sessions.setHidden(id, on),
@@ -1215,9 +1217,11 @@ ipcMain.on('sessions:shown', (_e, id: unknown, split: unknown) => {
 // The session header's Agent button.
 ipcMain.on('sessions:agentMenu', (e, id: string) => {
   const s = sessions.list().find((x) => x.id === id)
-  if (!s || s.agent === 'shell') return
-  Menu.buildFromTemplate(agentItems(agentsFor(s), sessionActions(s))).popup({ window: BrowserWindow.fromWebContents(e.sender) ?? undefined })
+  if (s) popAgentMenu(s, BrowserWindow.fromWebContents(e.sender) ?? undefined)
 })
+function popAgentMenu(s: Session, window?: BrowserWindow): void {
+  if (s.agent !== 'shell') Menu.buildFromTemplate(agentItems(agentsFor(s), sessionActions(s))).popup({ window })
+}
 
 // Right-click on a session in the sidebar, or More in its header: the session's actions, in a native menu.
 ipcMain.on('sessions:menu', (e, id: string) => {

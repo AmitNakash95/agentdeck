@@ -7,20 +7,18 @@ Scope is what the unit tests are meant to reach: `src/main/**`, `src/shared/**` 
 `npm run smoke`, `npm run smoke:app` and `npm run test:team` instead and are excluded
 (`main/index.ts`, `menu.ts`, `tray.ts`, `sessions.ts`, `kit.ts`, `agents.ts`, `team/ssh.ts`, `team/setup.ts`, `knowledge/mcp-main.ts`).
 
-| | Before | After |
-|---|---|---|
-| Tests | 327 | 597 |
-| Lines | 96.9% | 99.7% |
-| Statements | 93.9% | 98.6% |
-| Functions | 93.2% | 98.4% |
-| Branches | 83.1% | 89.8% |
+| | Now (0.8.1) |
+|---|---|
+| Tests | 1061 |
+| Lines | 99.2% |
+| Statements | 98.0% |
+| Functions | 98.1% |
+| Branches | 90.7% |
 
 Thresholds in `vitest.config.mts` now fail the run below 98% lines, statements and functions and 88% branches.
 
-Measured over all of `src` (including the files above), the honest figure before was 47.5% statements. Not covered by
-unit tests, only by the smoke and Docker suites: `main/index.ts`, `sessions.ts`, `App.tsx` and most renderer screens,
-`team/ssh.ts`, `team/setup.ts`. Not tested at all: the sign-in rate limit (429) on the team server, and the slow retry
-path of `removeWorktree`.
+Not covered by unit tests, only by the smoke and Docker suites: `main/index.ts`, `sessions.ts`, `App.tsx`,
+`team/ssh.ts`, `team/setup.ts`.
 
 New suites: settings (the `look` setting, hostile files), Confirm (type-to-confirm), Save learning dialog,
 Settings tabs, Team dialog (creator, admin, member), team backends and the offline outbox (300 sessions, huge and
@@ -41,6 +39,8 @@ Suggested lessons add a "review" block there: the creator can let every member a
 
 ## Fresh-install run
 
+An early run, kept as a record. CI now builds and tests on macOS, Linux and Windows for every pull request.
+
 Clean `git clone`, no `node_modules`, Node 22.24 through `npx -p node@22`, npm 11.19, throwaway `AGENTDECK_HOME`.
 
 | Step | Result |
@@ -54,6 +54,4 @@ Clean `git clone`, no `node_modules`, Node 22.24 through `npx -p node@22`, npm 1
 | Create team, join as creator, invite, join with the code, make admin, demote | OK after the invite fix above |
 | `npm audit` | Was 12 findings, all in dev-only build tooling (`tar`, `glob`, `minimatch`). Now 0: npm `overrides` in `package.json` move `tar` and `node-gyp` (together: tar 8 alone breaks node-gyp on Linux), the electron-builder `minimatch` edges, and `@electron/asar` (which brings a patched `glob`) to fixed versions. Verified by building on macOS and in a clean Linux container. CI audits production dependencies |
 
-Needs the owner: GitHub Actions fails on a billing error before any step runs (CI is verified locally with
-`dk ci-local`); a signed and notarized macOS build needs a Developer ID certificate; Windows and Linux installers were
-not built here.
+Still needs the owner: a signed and notarized macOS build needs a Developer ID certificate, and a signed Windows build a code-signing certificate.

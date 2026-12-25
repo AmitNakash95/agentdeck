@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## 0.8.1
+
+### A shorter session header
+
+- **The header shows Terminal / Changes, Agent and More.** Resume appears when a session is stopped and **Remote on** while
+  remote control is on. Restart, Open folder, Save learning and Archive are under **More**, on the sidebar's right-click and
+  in the **Session** menu.
+- **A shortcut for every session action** (Ctrl for ⌘ on Windows and Linux): `⇧⌘E` call an agent, `⇧⌘D` terminal or
+  changes, `⇧⌘↩` restart or resume, `⌘.` stop, `⇧⌘H` hand off, `⇧⌘M` remote control, `⇧⌘P` pull request, `⇧⌘⌫` archive.
+
+### Documentation
+
+- README, security notes, comparison, test figures, website and screenshots match the current app.
+
 ## 0.8.0
 
 ### Your own agents

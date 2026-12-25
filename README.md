@@ -32,7 +32,7 @@
   </picture>
 </p>
 
-> **Status: 0.8.0, an early release.** Expect rough edges, and please [open an issue](https://github.com/AmitNakash95/agentdeck/issues). Builds are not yet signed with a Developer ID, so macOS blocks the first launch: open AgentDeck once, then go to **System Settings → Privacy & Security** and click **Open Anyway** (macOS 14 and earlier: right-click the app → **Open**), and Windows may show a SmartScreen notice (**More info → Run anyway**). Each release lists SHA-256 checksums and a build provenance attestation so you can verify what you downloaded. Works with the agent CLIs `claude`, `codex` and `gemini` and local Ollama models, on current macOS, Windows and Linux desktops.
+> **Status: 0.8.1, an early release.** Expect rough edges, and please [open an issue](https://github.com/AmitNakash95/agentdeck/issues). Builds are not yet signed with a Developer ID, so macOS blocks the first launch: open AgentDeck once, then go to **System Settings → Privacy & Security** and click **Open Anyway** (macOS 14 and earlier: right-click the app → **Open**), and Windows may show a SmartScreen notice (**More info → Run anyway**). Each release lists SHA-256 checksums and a build provenance attestation so you can verify what you downloaded. Works with the agent CLIs `claude`, `codex` and `gemini` and local Ollama models, on current macOS, Windows and Linux desktops.
 
 ## Download
 
@@ -76,9 +76,9 @@ Shared plans need a team server: see [Start a team](#start-a-team-about-two-minu
 
 ## Start a team (about two minutes)
 
-1. **Create.** Click **Team** (bottom left) → **Create a team** and pick a home for it. The app checks your tools and tells you how to fix anything missing.
+1. **Create.** Click **Team** (bottom left) → **Add a team** → **Create a team** and pick a home for it. The app checks your tools and tells you how to fix anything missing.
 2. **Invite.** As admin, type a teammate's name and send them the `adk1_…` code it makes.
-3. **Join.** They click **Team → Join a team** and paste it. No URLs, no tokens.
+3. **Join.** They click **Team → Add a team → Join a team** and paste it. No URLs, no tokens.
 
 Everyone has their own code, so **Remove** locks out one person without touching the rest.
 
@@ -111,6 +111,7 @@ AgentDeck starts from the team, then gives each agent its own hand:
 |---|---|---|
 | 👥 **Teams** | "Is anyone on the checkout bug?" | Teammates' live sessions show up next to yours, grouped by team and project. Be in as many teams as you like |
 | 🧠 **Lessons** | Lost when the chat ends | "Save learning" once and every future session, yours or a teammate's, starts with it. What an AI agent learns is kept as a *suggestion* until you approve it, and every decision is logged per project. Always stored in your primary store: this computer, or your team's server or cloud |
+| 🧪 **Your own reviewers** | Retype "now check the tests, the errors, the edge cases" every time | Make a QA or UX agent once, call it from any session, and see every checklist item reported as passed, failed or not checked |
 | 🌐 **Remote agents** | Cloud and CI agents are invisible and start from zero | Over MCP they register sessions that show up in everyone's sidebar, read and save lessons, and see who is on what |
 | 📊 **Overview** | Status meetings and Slack pings | One screen: what waits for you and since when, what changed and needs review, who is on which project, what the team just learned |
 | 🃏 **Parallel agents** | They edit the same checkout and collide | Each session gets its own git worktree and branch, automatically |
@@ -254,9 +255,9 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 - **Branches and pull requests**: start a session on a new branch, an existing one, or a pull request (`#12` or its link). Each session reads its PR's state, checks, review and conflicts every two minutes, follows its base, tells the agent in `.agentdeck-session.md`, and offers the one step that fits: push, fix the checks, resolve conflicts, answer the review, or archive once merged.
 - **Open a pull request** from a session: AgentDeck pushes the branch and creates it with `gh`, or opens GitHub's compare page. The Linear ticket goes in the description.
 - **Search** (`⌘K` / `Ctrl+K`) across session names, branches and tickets, then what you asked, what agents answered and what terminals show.
-- **Split view**: two sessions side by side. **Session actions** (rename, mark resolved, restart, stop, hand off, pull request, open folder, archive and more) are on a right-click in the sidebar, behind **More** in the session header, and in the **Session** menu of the menu bar. From the keyboard, Shift+F10 opens a session's menu and F2 renames it.
+- **Split view**: two sessions side by side. The session header stays short: **Terminal / Changes**, **Agent** and **More** (plus **Resume** when a session is stopped, and **Remote on** while remote control is on). **Session actions** (rename, mark resolved, restart, stop, hand off, pull request, save learning, open folder, archive and more) are behind **More**, on a right-click in the sidebar and in the **Session** menu of the menu bar, each with its [shortcut](#shortcuts). From the keyboard, Shift+F10 opens a session's menu and F2 renames it.
 - A **Changes** tab lists every file changed since the branch began, each with a collapsible diff; commit everything, or only the files you tick.
-- **Remote control** (Claude Code sessions): switch it on in the session header, the right-click menu or New session, and steer the session from claude.ai or the Claude app. **Settings → General** turns it on for every new session. Switched while the agent works, it applies when the turn ends; switching it off restarts the agent and resumes its conversation. It is Claude Code's own [Remote Control](https://code.claude.com/docs/en/remote-control): it needs a claude.ai sign-in (not an API key or a local model), Team and Enterprise owners have to allow it, and the session's conversation then goes through your claude.ai account.
+- **Remote control** (Claude Code sessions): switch it on under **More**, with `⇧⌘M` or in New session, and steer the session from claude.ai or the Claude app. **Settings → General** turns it on for every new session. Switched while the agent works, it applies when the turn ends; switching it off restarts the agent and resumes its conversation. It is Claude Code's own [Remote Control](https://code.claude.com/docs/en/remote-control): it needs a claude.ai sign-in (not an API key or a local model), Team and Enterprise owners have to allow it, and the session's conversation then goes through your claude.ai account.
 - **Ready to run**: a new worktree gets the git-ignored files (such as `.env`) that the repository lists in `.worktreeinclude`, and an optional setup command of your own (`npm install`) runs before the agent. The command is remembered on your computer only; it is never read from the repository.
 - **First run** checks git, the agent CLIs and `gh`, and shows the command that fixes what is missing. A window error offers Reload instead of a blank screen, and errors are logged (**Settings → General → Open log folder**, secrets blanked).
 - **Resume** after a restart (`claude --continue`, `codex resume --last`); **Archive** removes the worktree and, if you want, the branch; it first says what uncommitted files or commits would be lost, and keeps a branch that existed before the session.
@@ -292,7 +293,7 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 
 **Your own agents**
 - Tools → **Agents**: reusable reviewers and helpers of your own ("my QA agent", "my UX reviewer"), each with when to use it, a checklist of what it must check, instructions, a model, the tools it may use, and a scope (every project, or one). Write one yourself or press **Draft with AI**: describe it in your words, answer the short questions, and edit the draft. Nothing is saved until you press Save.
-- **Call one in a session** from the header's **Agent** button or the session's menu, or choose it in New session. Claude Code (and Ollama) gets it as a subagent in `.claude/agents/`, Gemini CLI in `.gemini/agents/`, Codex in `.codex/agents/`, all in the session's worktree and kept out of git. A file your repository or you already have there is never overwritten.
+- **Call one in a session** from the header's **Agent** button (`⇧⌘E`) or the session's menu, or choose it in New session. Claude Code (and Ollama) gets it as a subagent in `.claude/agents/`, Gemini CLI in `.gemini/agents/`, Codex in `.codex/agents/`, all in the session's worktree and kept out of git. A file your repository or you already have there is never overwritten.
 - **Every run answers the whole checklist**: each item is shown as passed, failed or not checked, with the evidence or the reason. A run with a skipped item is shown as incomplete, one without a report as having none; an item claimed without evidence counts as not checked. It is what the agent reported, not a guarantee that nothing was missed: check the evidence for what matters.
 - How far the report can be trusted differs by CLI. With Claude Code it is read from the subagent's own transcript, and its tools are limited to the ones you allowed. Codex and Gemini CLI replies cannot be read by AgentDeck, so the session's agent passes the report on in a file (the run says so); Codex also cannot limit one agent's tools.
 - Kept on this computer. Per agent, off by default, you can **also back it up to a team server**, where only you can read it through the server (whoever runs the database can, as with anything on it); the team's server needs updating first. Not offered on Supabase teams: everyone there uses the same project key, so a copy could not be private. Agents are part of backup export and import.
@@ -314,7 +315,26 @@ An agent can only change its own sessions. Give a shared or CI agent its own inv
 - **Liquid-glass design** that follows your theme: light, dark or system, terminals and logo included. It falls back to solid surfaces with reduced transparency or increased contrast.
 - **Quiet styles**: prefer calm over glass? Pick Graphite, Slate, Sage or Sand in Settings → Appearance for solid colors with no blur or gradients, each in light and dark.
 - **Accessibility**: text size for the whole window (terminals too), reduced motion, increased contrast, always-visible focus rings, and real switches and radio groups for screen readers.
-- **Shortcuts**: `⌘N` / `Ctrl+N` new session, `⇧⌘N` / `Ctrl+Shift+N` new session from a ticket or issue, `⌘1`–`⌘9` / `Ctrl+1`–`9` switch session, `⌘0` / `Ctrl+0` show or hide the Overview, `⌘K` / `Ctrl+K` search, `⌘,` / `Ctrl+,` Settings, `⌘+` / `⌘−` text size, `⇧⌘A` add tasks, `⇧⌘S` sessions, `⇧⌘T` Tools, `⇧⌘B` notifications, `⇧⌘]` / `⇧⌘[` next and previous session, `⇧⌘\` split view, `⇧⌘R` rename, `⇧⌘L` save a learning, `⇧⌘O` open the session's folder (Ctrl for ⌘ on Windows and Linux). The arrow keys move between sessions and across tabs.
+- **Shortcuts**: every session action has one, [listed below](#shortcuts). The arrow keys move between sessions and across tabs.
+
+## Shortcuts
+
+On Windows and Linux use Ctrl for ⌘ (and Ctrl+Shift for ⇧⌘).
+
+| In a session | | Anywhere | |
+|---|---|---|---|
+| Call one of your agents | `⇧⌘E` | New session | `⌘N` |
+| Terminal ↔ Changes | `⇧⌘D` | New session from a ticket | `⇧⌘N` |
+| Restart, or Resume when stopped | `⇧⌘↩` | Add tasks to the queue | `⇧⌘A` |
+| Stop the agent | `⌘.` | Switch to session 1–9 | `⌘1`–`⌘9` |
+| Hand off to a fresh conversation | `⇧⌘H` | Next / previous session | `⇧⌘]` / `⇧⌘[` |
+| Remote control (Claude Code) | `⇧⌘M` | Sessions / Tools | `⇧⌘S` / `⇧⌘T` |
+| Pull request | `⇧⌘P` | Show or hide the Overview | `⌘0` |
+| Save a learning | `⇧⌘L` | Search | `⌘K` |
+| Open folder | `⇧⌘O` | Notifications | `⇧⌘B` |
+| Rename | `⇧⌘R` | Settings | `⌘,` |
+| Split view | `⇧⌘\` | Text size | `⌘+` / `⌘−` |
+| Archive | `⇧⌘⌫` | | |
 
 ## Trust and security
 

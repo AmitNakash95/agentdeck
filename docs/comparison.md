@@ -44,7 +44,7 @@ several sessions, or more than one person does.
 Emdash (open source, macOS, Windows and Linux), Conductor, Crystal (now Nimbalyst), Claude Squad and Vibe Kanban also run several agents in separate git worktrees, with
 different trade-offs in platform, supported agents and price. Where AgentDeck is different:
 
-- **Memory and teams are the point**, not an extra: lessons, a notes vault, shared tools and skills, live team presence, remote agents over MCP.
+- **Memory and teams are the point**, not an extra: your own review agents with a checklist report, lessons, a notes vault, shared tools and skills, live team presence, remote agents over MCP.
 - **Your data stays yours**: no account, no telemetry; team storage is a server you run (this computer, a remote machine over SSH,
   Railway, Google Cloud, AWS) or Supabase, and the code never leaves git.
 - **Every major platform and several agents**, including local models, in one app.

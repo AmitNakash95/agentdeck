@@ -723,7 +723,7 @@ export interface LoginSupport {
 
 /** Things the menu bar / tray (or the app menu) asks the window to do. */
 export type AppCommand =
-  | { type: 'session-action'; id: string; action: 'rename' | 'learning' | 'archived' | 'split' }
+  | { type: 'session-action'; id: string; action: 'rename' | 'learning' | 'changes' | 'archived' | 'split' }
   | { type: 'open-session'; id: string } | { type: 'new-session' } | { type: 'tickets' } | { type: 'overview' } | { type: 'toggle-overview' } | { type: 'tools' } | { type: 'agents' } | { type: 'review' } | { type: 'sessions' } | { type: 'settings'; tab?: 'general' | 'data' }
   | { type: 'add-tasks' } | { type: 'teams' } | { type: 'search' } | { type: 'notifications' } | { type: 'step-session'; by: 1 | -1 } | { type: 'open-plan'; key: string }
 

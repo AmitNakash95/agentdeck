@@ -1,6 +1,6 @@
 # Design: a knowledge vault (lessons, fixes and ideas → an Obsidian vault)
 
-Status: approved 2026-12-20; all three slices built on `feature/obsidian-knowledge`
+Status: approved 2026-12-20; all three slices built and released
 
 ## Problem
 

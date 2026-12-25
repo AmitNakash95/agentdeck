@@ -564,7 +564,7 @@ h2 > .icon, h3 > .icon { color: var(--muted); }
 .toolbar .meta .meta-rest { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .toolbar .meta .meta-hidden { flex: none; margin-inline: 0.5ch; }
 .toolbar .tabs, .toolbar .actions { flex: none; }
-@container session (max-width: 1040px) {
+@container session (max-width: 760px) {
   .actions .act { padding-inline: 8px; }
   .actions .act-label { display: none; }
 }

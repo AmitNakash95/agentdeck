@@ -24,6 +24,10 @@ export interface SessionMenuActions {
   resolve(resolved: boolean): void
   learning(): void
   callAgent(agentId: string): void
+  /** The list of your agents, as its own menu (for the shortcut). */
+  agentMenu(): void
+  /** Between the terminal and the changes. */
+  changes(): void
   manageAgents(): void
   remote(on: boolean): void
   hidden(on: boolean): void
@@ -73,13 +77,20 @@ export function sessionItems(s: Session, state: SessionMenuState, act: SessionMe
     ],
     [
       { label: 'Rename…', icon: menuIcon('pencil'), ...key('CmdOrCtrl+Shift+R'), click: () => act.rename() },
+      { label: 'Show Changes or Terminal', icon: menuIcon('changes'), ...key('CmdOrCtrl+Shift+D'), click: () => act.changes() },
       s.resolved
         ? { label: 'Reopen', icon: menuIcon('restart'), click: () => act.resolve(false) }
         : { label: 'Mark Resolved', icon: menuIcon('check'), toolTip: 'Done with it: it moves to the end of its project', click: () => act.resolve(true) },
-      ...(s.agent === 'shell' ? [] : [{ label: 'Call an Agent', icon: menuIcon('agent'), submenu: agentItems(state.agents ?? [], act) }]),
+      ...(s.agent === 'shell'
+        ? []
+        : [
+            { label: 'Call an Agent', icon: menuIcon('agent'), submenu: agentItems(state.agents ?? [], act) },
+            // A submenu cannot take a shortcut, so the menu bar carries it on an item of its own.
+            ...(bar ? [{ label: 'Call an Agent…', visible: false, acceleratorWorksWhenHidden: true, ...key('CmdOrCtrl+Shift+E'), click: () => act.agentMenu() }] : [])
+          ]),
       { label: 'Save Learning…', icon: menuIcon('bulb'), ...key('CmdOrCtrl+Shift+L'), click: () => act.learning() },
       ...(s.agent === 'claude'
-        ? [{ label: 'Remote Control', icon: menuIcon('phone'), type: 'checkbox' as const, checked: !!s.remoteControl, click: () => act.remote(!s.remoteControl) }]
+        ? [{ label: 'Remote Control', icon: menuIcon('phone'), type: 'checkbox' as const, checked: !!s.remoteControl, ...key('CmdOrCtrl+Shift+M'), click: () => act.remote(!s.remoteControl) }]
         : []),
       ...(state.team
         ? [{ label: 'Hidden from Teammates', icon: menuIcon('eyeOff'), type: 'checkbox' as const, checked: !!s.hidden, click: () => act.hidden(!s.hidden) }]
@@ -88,18 +99,18 @@ export function sessionItems(s: Session, state: SessionMenuState, act: SessionMe
     [
       ...(state.live
         ? [
-            { label: 'Restart', icon: menuIcon('restart'), toolTip: 'Start the agent again and resume the conversation', click: () => act.restart() },
-            { label: 'Stop', icon: menuIcon('stop'), toolTip: 'Stop the agent; Resume continues it', click: () => act.stop() }
+            { label: 'Restart', icon: menuIcon('restart'), toolTip: 'Start the agent again and resume the conversation', ...key('CmdOrCtrl+Shift+Enter'), click: () => act.restart() },
+            { label: 'Stop', icon: menuIcon('stop'), toolTip: 'Stop the agent; Resume continues it', ...key('CmdOrCtrl+.'), click: () => act.stop() }
           ]
-        : [{ label: s.ran ? 'Resume' : 'Start', icon: menuIcon('play'), click: () => act.resume() }]),
-      ...(s.agent === 'shell' ? [] : [{ label: 'Hand Off to a Fresh Conversation…', icon: menuIcon('repeat'), click: () => act.handoff() }])
+        : [{ label: s.ran ? 'Resume' : 'Start', icon: menuIcon('play'), ...key('CmdOrCtrl+Shift+Enter'), click: () => act.resume() }]),
+      ...(s.agent === 'shell' ? [] : [{ label: 'Hand Off to a Fresh Conversation…', icon: menuIcon('repeat'), ...key('CmdOrCtrl+Shift+H'), click: () => act.handoff() }])
     ],
     [
       // Opening and viewing the pull request have their own item below.
       ...(next && next.kind !== 'open-pr' && next.kind !== 'closed'
         ? [{ label: next.label, icon: menuIcon(next.kind === 'push' ? 'upload' : next.kind === 'merged' ? 'check' : 'pr'), toolTip: next.hint, click: () => act.next() }]
         : []),
-      { label: s.pr ? 'View Pull Request' : 'Open Pull Request', icon: menuIcon('pr'), click: () => act.pr() },
+      { label: s.pr ? 'View Pull Request' : 'Open Pull Request', icon: menuIcon('pr'), ...key('CmdOrCtrl+Shift+P'), click: () => act.pr() },
       ...(s.ticket?.url
         ? [{ label: `Open ${s.ticket.identifier} ${s.ticket.url.startsWith('https://github.com/') ? 'on GitHub' : 'in Linear'}`, icon: menuIcon('ticket'), click: () => act.ticket() }]
         : []),
@@ -107,7 +118,7 @@ export function sessionItems(s: Session, state: SessionMenuState, act: SessionMe
       { label: 'Refresh Branch and Pull Request', icon: menuIcon('refresh'), click: () => act.refresh() },
       { label: 'Open Folder', icon: menuIcon('folder'), ...key('CmdOrCtrl+Shift+O'), click: () => act.folder() }
     ],
-    [{ label: 'Archive…', icon: menuIcon('archive'), click: () => act.archive() }]
+    [{ label: 'Archive…', icon: menuIcon('archive'), ...key('CmdOrCtrl+Shift+Backspace'), click: () => act.archive() }]
   ]
   return groups.filter((g) => g.length).flatMap((g, i) => (i ? [{ type: 'separator' as const }, ...g] : g))
 }
