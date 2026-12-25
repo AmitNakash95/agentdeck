@@ -10,6 +10,7 @@ import { queueRoutes } from './queues.mjs'
 import { TICKET, work } from './work.mjs'
 import { ContextError, TEAM_SCOPE, contextInput, contextRow } from './context.mjs'
 import { decisionRow, norm, record, verdict } from './review.mjs'
+import { badValue, oneLine, pathsClash, requestUrl } from './input.mjs'
 
 const { DATABASE_URL, TEAM_TOKEN, PORT = '8787' } = process.env
 if (!DATABASE_URL || !TEAM_TOKEN) {
@@ -26,6 +27,11 @@ if (!tokens.length) {
 // 'verify' = encrypted and the server certificate checked against the system CAs.
 const ssl = { require: { rejectUnauthorized: false }, verify: { rejectUnauthorized: true } }[process.env.DATABASE_SSL ?? '']
 const pool = new pg.Pool({ connectionString: DATABASE_URL, max: Number(process.env.DATABASE_POOL ?? 10), ssl })
+// A lost connection (the database restarting, a network drop) is logged, and the pool opens a new one: without these
+// listeners Node treats it as an unhandled error and stops the server.
+const lost = (e) => console.error('database connection lost:', e.message)
+pool.on('error', lost)
+pool.on('connect', (client) => client.on('error', lost))
 await pool.query(readFileSync(new URL('./schema.sql', import.meta.url), 'utf8'))
 const repoRules = new RepoRules(pool)
 /** Refuses a repository this team does not accept (403). */
@@ -65,7 +71,7 @@ const sha256 = (t) => createHash('sha256').update(t).digest('hex')
 
 /**
  * Failed sign-ins per client address: after 30 in a minute, further requests from it are refused for the rest of
- * that minute without touching the database. (Behind a proxy every client shares the proxy's address; the limit
+ * that minute. A valid token is still accepted, so this slows noise rather than guessing: tokens are long and random. (Behind a proxy every client shares the proxy's address; the limit
  * is generous enough for a team.)
  */
 const failures = new Map()
@@ -128,17 +134,23 @@ async function body(req) {
     if (size > MAX_BODY) throw new HttpError(413, 'body too large')
     chunks.push(c)
   }
+  let data
   try {
-    return JSON.parse(Buffer.concat(chunks).toString('utf8'))
+    data = JSON.parse(Buffer.concat(chunks).toString('utf8'))
   } catch {
     throw new HttpError(400, 'invalid JSON')
   }
+  // Every route takes an object or a list.
+  if (data === null || typeof data !== 'object') throw new HttpError(400, 'invalid JSON')
+  return data
 }
 
 const str = (v, name, max = 500) => {
   if (typeof v !== 'string' || !v.trim() || v.length > max) throw new HttpError(400, `invalid ${name}`)
   return v
 }
+/** A name or title, kept on one line. */
+const line = (v, name, max = 500) => str(oneLine(str(v, name, max)), name, max)
 /** An id the database stores as a uuid: anything else is the caller's mistake (400), never a database error (500). */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const uid = (v, name = 'id') => {
@@ -152,7 +164,7 @@ const oneOf = (v, set, name) => {
   return v
 }
 const time = (v, name) => {
-  if (Number.isNaN(Date.parse(v))) throw new HttpError(400, `invalid ${name}`)
+  if (typeof v !== 'string' || Number.isNaN(Date.parse(v))) throw new HttpError(400, `invalid ${name}`)
   return v
 }
 
@@ -190,19 +202,19 @@ const SKILL_MAX_CHARS = 400_000
 function skillInput(s) {
   const name = str(s?.name, 'name', 64)
   if (!SKILL_NAME.test(name)) throw new HttpError(400, 'name: lowercase letters, digits and dashes')
-  const description = str(s?.description ?? '', 'description', 500)
+  const description = line(s?.description ?? '', 'description', 500)
   if (!Array.isArray(s?.files) || !s.files.length || s.files.length > SKILL_MAX_FILES) throw new HttpError(400, `files: 1 to ${SKILL_MAX_FILES}`)
   let chars = 0
   const files = s.files.map((f) => {
     const path = str(f?.path, 'path', 200)
-    if (!SKILL_PATH.test(path) || path.split('/').some((p) => p === '..' || p === '.')) throw new HttpError(400, `bad file path ${path}`)
+    if (!SKILL_PATH.test(path) || path.split('/').some((p) => p.startsWith('.'))) throw new HttpError(400, `bad file path ${path}`)
     if (typeof f.content !== 'string') throw new HttpError(400, 'file content must be text')
     chars += f.content.length
     return { path, content: f.content }
   })
   if (chars > SKILL_MAX_CHARS) throw new HttpError(400, 'skill too large')
   if (!files.some((f) => f.path === 'SKILL.md')) throw new HttpError(400, 'a skill needs a SKILL.md')
-  if (new Set(files.map((f) => f.path)).size !== files.length) throw new HttpError(400, 'duplicate file paths')
+  if (pathsClash(files.map((f) => f.path))) throw new HttpError(400, 'duplicate file paths')
   return { name, description, files }
 }
 
@@ -233,9 +245,9 @@ function toolInput(t) {
     type,
     name,
     content,
-    description: str(t?.description ?? '', 'description', 500),
+    description: line(t?.description ?? '', 'description', 500),
     repoKey: str(t?.repoKey, 'repoKey', 300),
-    repoName: str(t?.repoName ?? '', 'repoName', 200)
+    repoName: line(t?.repoName ?? '', 'repoName', 200)
   }
 }
 
@@ -255,11 +267,15 @@ const toolRow = (r, who) => ({
   mine: r.author_id === ownerOf(who)
 })
 
+/** Two approvals at once would each miss the other's row and both stay approved: the second waits for the first. */
+const oneAtATime = (c, what) => c.query('select pg_advisory_xact_lock(hashtext($1))', [`agentdeck:approve:${what}`])
+
 /** Approving a tool replaces the approved one of the same name on that project, in one transaction. */
 async function approveTool(id, by) {
   const c = await pool.connect()
   try {
     await c.query('begin')
+    await oneAtATime(c, 'tool')
     const { rows } = await c.query("update team_tools set status = 'approved', decided_by = $2, decided_at = now() where id = $1 returning repo_key, name", [id, by])
     if (!rows[0]) throw new HttpError(404, 'no such tool')
     await c.query("update team_tools set status = 'superseded' where repo_key = $1 and name = $2 and status = 'approved' and id <> $3", [rows[0].repo_key, rows[0].name, id])
@@ -277,6 +293,7 @@ async function approveContext(id, by) {
   const c = await pool.connect()
   try {
     await c.query('begin')
+    await oneAtATime(c, 'set')
     const { rows } = await c.query("update initial_context set status = 'approved', decided_by = $2, decided_at = now() where id = $1 returning scope", [id, by])
     if (!rows[0]) throw new HttpError(404, 'no such set')
     await c.query("update initial_context set status = 'superseded' where scope = $1 and status = 'approved' and id <> $2", [rows[0].scope, id])
@@ -294,6 +311,7 @@ async function approveSkill(id, by) {
   const c = await pool.connect()
   try {
     await c.query('begin')
+    await oneAtATime(c, 'skill')
     const { rows } = await c.query("update skills set status = 'approved', decided_by = $2, decided_at = now() where id = $1 returning name", [id, by])
     if (!rows[0]) throw new HttpError(404, 'no such skill')
     await c.query("update skills set status = 'superseded' where name = $1 and status = 'approved' and id <> $2", [rows[0].name, id])
@@ -328,7 +346,7 @@ const routes = {
     const { name } = await body(req)
     const token = `${AGENT_PREFIX}${randomBytes(24).toString('base64url')}`
     const adminHash = who.id ? null : sha256((req.headers.authorization ?? '').replace(/^Bearer\s+/i, '').trim())
-    await pool.query('insert into agent_tokens (token_hash, member_id, admin_hash, name) values ($1, $2, $3, $4)', [sha256(token), who.id ?? null, adminHash, who.id ? '' : str(name || 'admin', 'name')])
+    await pool.query('insert into agent_tokens (token_hash, member_id, admin_hash, name) values ($1, $2, $3, $4)', [sha256(token), who.id ?? null, adminHash, who.id ? '' : line(name || 'admin', 'name')])
     // The newest twenty per person stay.
     await pool.query('delete from agent_tokens where member_id is not distinct from $1 and token_hash not in (select token_hash from agent_tokens where member_id is not distinct from $1 order by created_at desc limit 20)', [who.id ?? null])
     return { token }
@@ -538,8 +556,9 @@ const routes = {
     const { name } = await body(req)
     const token = `adm_${randomBytes(24).toString('base64url')}`
     const id = randomUUID()
-    await pool.query('insert into members (id, name, token_hash) values ($1, $2, $3)', [id, str(name, 'name', 200), sha256(token)])
-    return { id, name, token }
+    const clean = line(name, 'name', 200)
+    await pool.query('insert into members (id, name, token_hash) values ($1, $2, $3)', [id, clean, sha256(token)])
+    return { id, name: clean, token }
   },
 
   'GET /v1/members': async (_req, _url, who) => {
@@ -603,7 +622,7 @@ const routes = {
     await acceptRepo(str(l.repo, 'repo'))
     // A member's lessons carry their own name; only the admin restoring a backup keeps the names in it. No dates
     // in the future (they would outrank newer lessons).
-    const author = who.role === 'admin' ? str(l.author, 'author', 200) : who.name
+    const author = who.role === 'admin' ? line(l.author, 'author', 200) : who.name
     // Suggested: kept, but no session reads it until an admin approves. Only a restore may bring back a rejected one.
     const status = l.status === undefined || l.status === null ? null : oneOf(l.status, new Set(l.replace === true ? ['suggested', 'rejected'] : ['suggested']), 'status')
     const lesson = {
@@ -611,7 +630,7 @@ const routes = {
       repo: str(l.repo, 'repo'),
       text: str(l.text, 'text', 4000),
       author,
-      session: str(l.session, 'session'),
+      session: line(l.session, 'session'),
       agent: oneOf(l.agent, AGENTS, 'agent'),
       createdAt: time(l.createdAt, 'createdAt')
     }
@@ -709,10 +728,10 @@ const routes = {
       subject: str(d.subject, 'subject', 200),
       text: typeof d.text === 'string' ? str(d.text, 'text', 4000) : '',
       before: d.before === undefined ? undefined : str(d.before, 'before', 4000),
-      actor: who.role === 'admin' ? str(d.actor, 'actor', 200) : who.name,
+      actor: who.role === 'admin' ? line(d.actor, 'actor', 200) : who.name,
       by: oneOf(d.by, new Set(['person', 'agent']), 'by'),
-      agent: d.agent === undefined ? undefined : str(d.agent, 'agent', 40),
-      session: d.session === undefined ? undefined : str(d.session, 'session'),
+      agent: d.agent === undefined ? undefined : line(d.agent, 'agent', 40),
+      session: d.session === undefined ? undefined : line(d.session, 'session'),
       at: time(d.at, 'at')
     })
     return { ok: true }
@@ -725,8 +744,8 @@ const routes = {
     for (const p of rows) {
       const s = {
         session: str(p.id, 'id', 64),
-        repo: str(p.repo, 'repo'),
-        user: who.role === 'admin' ? str(p.user, 'user', 200) : who.name,
+        repo: line(p.repo, 'repo'),
+        user: who.role === 'admin' ? line(p.user, 'user', 200) : who.name,
         agent: oneOf(p.agent, AGENTS, 'agent'),
         status: oneOf(p.status, STATUSES, 'status'),
         tickets: tickets(p.tickets),
@@ -744,7 +763,7 @@ const routes = {
          on conflict (id) do update set repo = $2, user_name = $3, machine = $4, title = $5, branch = $6,
            agent = $7, status = $8, updated_at = now() + make_interval(mins => $12 - 1), tickets = $11
          where presence.owner = $9 or presence.owner is null or $10`,
-        [s.session, s.repo, s.user, str(p.machine, 'machine', 200), str(p.title, 'title'), str(p.branch, 'branch'), s.agent, s.status, s.member, who.role === 'admin', s.tickets, ttl]
+        [s.session, s.repo, s.user, line(p.machine, 'machine', 200), line(p.title, 'title'), line(p.branch, 'branch'), s.agent, s.status, s.member, who.role === 'admin', s.tickets, ttl]
       )
       if (rowCount) await log.seen(s, before)
     }
@@ -814,12 +833,13 @@ const handleMcp = mcp({
 })
 
 createServer(async (req, res) => {
-  const url = new URL(req.url, 'http://x')
+  const url = requestUrl(req.url)
   const send = (status, data) => {
     res.writeHead(status, { 'content-type': 'application/json' })
     res.end(JSON.stringify(data))
   }
   try {
+    if (!url) return send(400, { error: 'bad request' })
     if (url.pathname === '/health') return send(200, { ok: true })
     if (url.pathname === '/mcp') {
       // Streamable HTTP without server-sent streams: POST in, JSON out. GET (a stream) is not offered.
@@ -847,6 +867,7 @@ createServer(async (req, res) => {
     send(200, await route(req, url, who))
   } catch (e) {
     if (e instanceof HttpError) return send(e.status, { error: e.message })
+    if (badValue(e)) return send(400, { error: 'invalid value' })
     console.error(e)
     send(500, { error: 'internal error' })
   }

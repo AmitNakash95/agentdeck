@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+### Security
+
+Found by attacking 0.7.0; each has a regression test. **Update the app and the team server.**
+
+- **A team server could write any file on a member's computer** through the name of an initial context file or a team tool.
+  Both are now checked by the app itself, not only by the server.
+- **One request without a token stopped the team server**, and so did a database restart. Bad values now get a 400 instead
+  of a 500.
+- **Shared plans ran text you had not approved:** a task the server said you had claimed, free tasks changed while you were
+  reading them, and the plan's name.
+- **A repository could redirect what AgentDeck writes** with a committed link (the session, board and report files,
+  `.gemini/settings.json`, `.worktreeinclude` copies).
+- **Windows: ticket or task text could run PowerShell commands** through curly quotes. Quoting is also right in fish.
+- **Team skills can no longer act by themselves.** Their hooks, `allowed-tools` and inline commands are removed on your
+  computer, so the agent asks you as usual.
+- **Trusting a team command now covers its name and project too.** Commands you trusted before ask once more.
+- Also: names and titles from teammates stay on one line; two approvals at once no longer leave two approved versions; a
+  queued task cannot pass a command-line flag as its model; joining with an invite keeps its SSH tunnel; developer switches
+  are ignored by the packaged app; importing skills reads only the backup file you picked.
+
 ## 0.7.0
 
 ### Security

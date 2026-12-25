@@ -6,6 +6,7 @@
 //   claude mcp add --transport http agentdeck https://<server>/mcp --header "Authorization: Bearer <token>"
 
 import { TICKET } from './work.mjs'
+import { oneLine } from './input.mjs'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { record, verdict } from './review.mjs'
 
@@ -16,7 +17,7 @@ const AGENT_IDS = new Set(['claude', 'codex', 'gemini', 'shell'])
 
 /** Same repo keys as the app: host/owner/name, lowercase, from any git remote URL. */
 export function normalizeRepo(input) {
-  let u = String(input ?? '').trim().replace(/\.git\/?$/, '')
+  let u = oneLine(input ?? '').replace(/\.git\/?$/, '')
   const scp = /^[\w.-]+@([^:/]+):(.+)$/.exec(u)
   if (scp) u = `${scp[1]}/${scp[2]}`
   else u = u.replace(/^[a-z+]+:\/\//i, '').replace(/^[^@/]+@/, '').replace(/:\d+(?=\/)/, '')
@@ -147,6 +148,9 @@ const need = (v, name, max = 500) => {
   return v.trim()
 }
 const optional = (v, name, max = 500) => (v === undefined || v === null || v === '' ? undefined : need(v, name, max))
+/** A name or title, kept on one line. */
+const line = (v, name, max = 500) => need(oneLine(need(v, name, max)), name, max)
+const optionalLine = (v, name, max = 500) => (v === undefined || v === null || v === '' ? undefined : line(v, name, max))
 const minutes = (v) => Math.min(240, Math.max(1, Math.round(Number(v)) || 30))
 const day = (d) => new Date(d).toISOString().slice(0, 10)
 
@@ -236,13 +240,13 @@ export function mcp({ pool, log, teamName, version, kind = 'selfhosted', publicU
       await pool.query(
         `insert into presence (id, repo, user_name, machine, title, branch, agent, status, updated_at, owner, tickets)
          values ($2, $3, $4, $5, $6, $7, $8, $9, ${stamp}, $10, $11)`,
-        [mins, id, key, who.name, `remote · ${client}`, need(a.title, 'title'), optional(a.branch, 'branch') ?? '', agent, status, who.id ?? 'admin', ticket ? [ticket] : []]
+        [mins, id, key, who.name, `remote · ${oneLine(client)}`, line(a.title, 'title'), optionalLine(a.branch, 'branch') ?? '', agent, status, who.id ?? 'admin', ticket ? [ticket] : []]
       )
       await log.seen({ session: id, repo: key, user: who.name, agent, status, tickets: ticket ? [ticket] : [], member: who.id ?? 'admin' })
       const holder = ticket && (await log.claims(who.id ?? 'admin')).find((c) => c.ticket === ticket && !c.mine)
       if (holder) return ok(`Registered (session_id ${id}), but ${holder.user} already has ${ticket}. Tell your person before doing the work.`, { session_id: id, repo: key, ttl_minutes: mins, held_by: holder.user })
       return ok(
-        `Registered "${a.title.trim()}" on ${key} (session_id ${id}). Teammates see it now. Call update_session within ${mins} minutes to keep it listed, and end_session when done.`,
+        `Registered "${oneLine(a.title)}" on ${key} (session_id ${id}). Teammates see it now. Call update_session within ${mins} minutes to keep it listed, and end_session when done.`,
         { session_id: id, repo: key, ttl_minutes: mins }
       )
     },
@@ -254,8 +258,8 @@ export function mcp({ pool, log, teamName, version, kind = 'selfhosted', publicU
       await pool.query(`update presence set status = $2, title = $3, branch = $4, updated_at = ${stamp} where id = $5`, [
         mins,
         status,
-        optional(a.title, 'title') ?? row.title,
-        a.branch === undefined ? row.branch : (optional(a.branch, 'branch') ?? ''),
+        optionalLine(a.title, 'title') ?? row.title,
+        a.branch === undefined ? row.branch : (optionalLine(a.branch, 'branch') ?? ''),
         row.id
       ])
       await log.seen({ session: row.id, repo: row.repo, user: row.user_name, agent: row.agent, status, tickets: row.tickets, member: who.id ?? 'admin' }, row)
@@ -285,7 +289,7 @@ export function mcp({ pool, log, teamName, version, kind = 'selfhosted', publicU
     async save_lesson(a, who, client) {
       const key = await accepted(normalizeRepo(need(a.repo, 'repo')))
       // An agent's lesson is a suggestion: kept and visible, but no session reads it until an admin approves it.
-      const lesson = { id: randomUUID(), repo: key, text: need(a.text, 'text', 4000), author: who.name, agent: 'mcp', session: `${optional(a.task, 'task') ?? 'remote agent'} via ${client}` }
+      const lesson = { id: randomUUID(), repo: key, text: need(a.text, 'text', 4000), author: who.name, agent: 'mcp', session: `${optionalLine(a.task, 'task') ?? 'remote agent'} via ${oneLine(client)}` }
       const v = await verdict(pool, lesson)
       if (v === 'rejected') return ok('Not saved: a person already rejected this lesson. Do not suggest it again.')
       if (v === 'duplicate') return ok('Not saved: this lesson is already saved or waiting for review.')
@@ -299,7 +303,7 @@ export function mcp({ pool, log, teamName, version, kind = 'selfhosted', publicU
 
     async invite_member(a, who, _client, headers) {
       if (!isAdmin(who)) throw new ToolError('Only the team admin can invite members.')
-      const name = need(a.name, 'name', 200)
+      const name = line(a.name, 'name', 200)
       const token = `adm_${randomBytes(24).toString('base64url')}`
       const id = randomUUID()
       await pool.query('insert into members (id, name, token_hash) values ($1, $2, $3)', [id, name, sha256(token)])
@@ -316,6 +320,7 @@ export function mcp({ pool, log, teamName, version, kind = 'selfhosted', publicU
     async remove_member(a, who) {
       if (!isAdmin(who)) throw new ToolError('Only the team admin can remove members.')
       const target = need(a.member_id, 'member_id', 64)
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(target)) return ok('No active member with that id.')
       const found = await pool.query('select role from members where id = $1 and revoked_at is null', [target])
       if (found.rows[0]?.role === 'admin' && !who.owner) throw new ToolError("Only the team's creator can remove an admin.")
       const { rowCount } = await pool.query('update members set revoked_at = now() where id = $1 and revoked_at is null', [target])
@@ -324,7 +329,8 @@ export function mcp({ pool, log, teamName, version, kind = 'selfhosted', publicU
   }
 
   async function handle(msg, who, state, headers) {
-    const { id, method, params = {} } = msg ?? {}
+    const { id, method } = msg ?? {}
+    const params = msg?.params ?? {}
     const reply = (result) => ({ jsonrpc: '2.0', id, result })
     const fail = (code, message) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } })
     if (msg?.jsonrpc !== '2.0' || typeof method !== 'string') return fail(-32600, 'Invalid request')

@@ -17,6 +17,7 @@ import type { KnowledgeService } from './knowledge/service'
 import type { LessonsService } from './team/lessons'
 import { Team } from './team'
 import { NewsTracker, newsNote } from './lessonnews'
+import { writeOwnFile } from './safe-write'
 import { linkDir, shellArgs, unlinkDir, userShell, quoteArg, which } from './platform'
 import { PERSONAL, type Teams } from './team/registry'
 import type { InitialContext } from './initialcontext'
@@ -457,7 +458,7 @@ export class SessionManager extends EventEmitter {
     } catch {
       /* not written yet */
     }
-    if (current !== text) writeFileSync(file, text)
+    if (current !== text) writeOwnFile(file, text)
     const same = (a?: BranchState) => JSON.stringify({ ...a, checkedAt: 0 }) === JSON.stringify({ ...state, checkedAt: 0 })
     if (!same(prev)) {
       this.emit('branch', s, prev, state)

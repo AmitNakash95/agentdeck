@@ -169,7 +169,7 @@ function PlanDialog({ team, queue: q, projects, onProjects, onEdit, onChanged, o
           <button type="button" onClick={onClose}>Close</button>
           {owner && <button type="button" className={q.started ? '' : 'primary'} onClick={() => go(!q.started)}>{q.started ? 'Stop' : 'Go'}</button>}
           {!owner && (mine.length > 0 || claimable) && q.mine !== 'approved' && (
-            <button type="button" className="primary" disabled={!copy || (!mine.length && !consent.claim)} title="Lets these tasks, exactly as shown, run on your computer once the plan is started" onClick={() => act(window.api.sharedQueueApprove(team.teamId, q.id, q.hash, copy, consent))}>
+            <button type="button" className="primary" disabled={!copy || (!mine.length && !consent.claim)} title="Lets these tasks, exactly as shown, run on your computer once the plan is started" onClick={() => act(window.api.sharedQueueApprove(team.teamId, q.id, consent.claim ? q.claimHash : q.hash, copy, consent))}>
               {mine.length ? `Approve my ${mine.length} ${mine.length === 1 ? 'task' : 'tasks'}` : 'Join and claim'}
             </button>
           )}

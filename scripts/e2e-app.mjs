@@ -26,6 +26,10 @@ const driver = `(async () => {
   const $ = (sel) => document.querySelector(sel)
   const byText = (sel, text) => [...document.querySelectorAll(sel)].find((e) => e.textContent.trim() === text)
   await until(() => $('button[aria-label="Settings"]'), 'the main window did not render')
+  // The page cannot make the app read a file the user never chose in the file picker.
+  const refused = await window.api.importSkills('/etc/hosts', []).then(() => 'read it', (e) => e.message)
+  if (!refused.includes('Choose the backup file again')) throw new Error('E2E-FAIL: skills import took an unpicked file: ' + refused)
+  console.log('E2E-OK import-needs-picker')
   $('button[aria-label="Settings"]').click()
   await until(() => $('[role=dialog][aria-labelledby=settings-title]'), 'Settings did not open')
   const tabs = ['General', 'Notifications', 'Connections', 'Backup', 'Appearance', 'Accessibility']

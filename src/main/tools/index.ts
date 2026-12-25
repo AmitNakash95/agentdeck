@@ -69,6 +69,10 @@ exit $code
 `
 
 const NAME = TOOL_NAME
+/** A team tool's name is a file name in bin/: the team server's own rule, checked again here. */
+const TEAM_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/
+/** What trusting a team command covers: where it runs, what it is called and what it says. */
+const pinOf = (t: SharedTool) => sha256(JSON.stringify([t.repoKey, t.type, t.name, t.sha256]))
 
 export class ToolFinder {
   private state: State
@@ -214,8 +218,8 @@ export class ToolFinder {
   trust(id: string, hash: string): void {
     const t = [...this.team.values()].flat().find((x) => x.id === id)
     if (!t) throw new Error('That tool is gone from the team.')
-    if (sha256(t.content) !== t.sha256 || hash !== t.sha256) throw new Error('This tool changed since you read it. Read it again.')
-    this.state.trusted = { ...this.state.trusted, [id]: hash }
+    if (sha256(t.content) !== t.sha256 || hash !== t.sha256 || !TEAM_NAME.test(t.name)) throw new Error('This tool changed since you read it. Read it again.')
+    this.state.trusted = { ...this.state.trusted, [id]: pinOf(t) }
     this.save()
     this.deliver(t.repoKey)
   }
@@ -232,8 +236,8 @@ export class ToolFinder {
   teamView(teamId: string): TeamToolsView['tools'] {
     const trusted = this.state.trusted ?? {}
     return (this.team.get(teamId) ?? []).map((t) => {
-      const tampered = sha256(t.content) !== t.sha256
-      return { ...t, tampered, trusted: !tampered && trusted[t.id] === t.sha256, changed: !!trusted[t.id] && trusted[t.id] !== t.sha256 }
+      const tampered = sha256(t.content) !== t.sha256 || !TEAM_NAME.test(t.name) || (t.type !== 'command' && t.type !== 'note')
+      return { ...t, tampered, trusted: !tampered && trusted[t.id] === pinOf(t), changed: !!trusted[t.id] && trusted[t.id] !== pinOf(t) }
     })
   }
 
@@ -241,7 +245,7 @@ export class ToolFinder {
   teamToolsFor(teamId: string, repoKey: string): TeamTool[] {
     return this.teamView(teamId)
       .filter((t) => t.repoKey === repoKey && t.status === 'approved' && !t.tampered && (t.type === 'note' || t.trusted))
-      .map((t) => ({ id: t.id, pattern: 'sequence' as const, repoKey, repoName: t.repoName, type: t.type, name: t.name, description: t.description, content: t.content, acceptedAt: Date.parse(t.createdAt) || 0 }))
+      .map((t) => ({ id: t.id, pattern: 'sequence' as const, repoKey, repoName: t.repoName, type: t.type, name: t.name, description: String(t.description).replace(/\s+/g, ' '), content: t.content, acceptedAt: Date.parse(t.createdAt) || 0 }))
   }
 
   /**

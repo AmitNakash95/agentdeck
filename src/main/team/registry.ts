@@ -157,7 +157,7 @@ export class Teams {
 
   async join(code: string, user: string): Promise<Team> {
     const i = decodeInvite(code)
-    return this.add({ backend: i.kind, url: i.url, token: i.token, team: i.team, user: user.trim() || this.registry.user })
+    return this.add({ backend: i.kind, url: i.url, token: i.token, team: i.team, user: user.trim() || this.registry.user, ...(i.ssh ? { ssh: i.ssh } : {}) })
   }
 
   /** Forgets a team on this computer (the server and its data are untouched). */
