@@ -204,7 +204,7 @@ describe('other ways in', () => {
     const teams = new Teams(temp())
     const add = vi.spyOn(teams, 'add').mockResolvedValue({} as never)
     const ssh = { host: 'box.example.com', port: 22, remotePort: 8787 }
-    await teams.join(encodeInvite({ url: 'http://127.0.0.1:8787', token: 'adm_0123456789abcdef', kind: 'selfhosted', team: 'T', ssh }), 'Dana')
+    await teams.join(encodeInvite({ url: 'http://127.0.0.1:8787', token: 'x'.repeat(24), kind: 'selfhosted', team: 'T', ssh }), 'Dana')
     expect(add).toHaveBeenCalledWith(expect.objectContaining({ ssh: expect.objectContaining({ host: 'box.example.com' }) }))
   })
 
