@@ -562,7 +562,12 @@ export class SessionManager extends EventEmitter {
    */
   private async applyProfile(s: Session): Promise<ProfileLaunch | undefined | null> {
     if (!s.profile || !this.profiles || !usesClaude(s.agent)) return undefined
+    delete s.profile.problem
+    const problems: string[] = []
     const say = (text: string) => {
+      // Kept on the session: the agent's screen soon covers the terminal line.
+      problems.push(text)
+      s.profile = { ...s.profile!, problem: problems.join(' ') }
       const note = `\x1b[33m${text}\x1b[0m\r\n`
       this.notes.set(s.id, (this.notes.get(s.id) ?? '') + note)
       this.emit('data', s.id, note)
@@ -673,7 +678,7 @@ export class SessionManager extends EventEmitter {
         PATH: [join(session.worktree, '.agentdeck', 'bin'), ...(launch?.bin ? [launch.bin] : []), process.env.PATH ?? ''].join(delimiter)
       } as Record<string, string>
     })
-    const live: Live = { proc, backlog: '', said: '', lastOutput: Date.now(), cols: 120, rows: 32 }
+    const live: Live = { proc, backlog: session.profile?.problem ? `\x1b[33m${session.profile.problem}\x1b[0m\r\n` : '', said: '', lastOutput: Date.now(), cols: 120, rows: 32 }
     this.live.set(session.id, live)
     session.status = 'running'
     delete session.exitCode

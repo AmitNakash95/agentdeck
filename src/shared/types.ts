@@ -98,7 +98,7 @@ export interface Session {
   ticket?: { identifier: string; title: string; url: string }
   /** Further tickets the same session works through after `ticket`. */
   /** The profile it was started with: applied again on every start. */
-  profile?: { id: string; name: string }
+  profile?: { id: string; name: string; problem?: string }
   /** Its profile's "done" check, used instead of the repository's. */
   profileCheck?: string
   /** One of your agents, chosen when the session was made; runId once it was set up. */
@@ -528,6 +528,8 @@ export interface TaskProposal {
 
 export interface QueueTask extends TaskProposal {
   id: string
+  /** The profile its session starts with (Claude Code and Ollama). */
+  profile?: string
   /** proposed: an agent suggested it and a person has not approved it. */
   status: 'proposed' | 'queued' | 'running' | 'done' | 'failed'
   repo: string
@@ -833,7 +835,7 @@ export interface Api {
   diagnostics(): Promise<string>
   environment(): Promise<EnvironmentCheck[]>
   queue(): Promise<QueueState>
-  queueAdd(tasks: Pick<QueueTask, 'repo' | 'agent' | 'model' | 'title' | 'prompt' | 'ticket' | 'startTicket' | 'moreTickets'>[]): Promise<void>
+  queueAdd(tasks: Pick<QueueTask, 'repo' | 'agent' | 'model' | 'profile' | 'title' | 'prompt' | 'ticket' | 'startTicket' | 'moreTickets'>[]): Promise<void>
   projects(): Promise<Project[]>
   /** Asks where to put it, then creates a folder with a git repository. null: cancelled. */
   createProject(name: string, teamId?: string): Promise<string | null>

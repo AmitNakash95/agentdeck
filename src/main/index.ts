@@ -107,7 +107,7 @@ ipcMain.handle('queue:add', (_e, tasks: unknown) => {
   orchestrator.add(
     (Array.isArray(tasks) ? tasks : [])
       .filter((t) => known.has(t?.repo) && t.agent in AGENTS && (!t.model || MODEL_NAME.test(t.model)))
-      .map((t) => ({ repo: String(t.repo), agent: t.agent, model: t.model ? String(t.model) : undefined, title: String(t.title).slice(0, 120), prompt: String(t.prompt).slice(0, 4000), ...(typeof t.ticket === 'string' && TICKET_ID.test(t.ticket) && { ticket: t.ticket, startTicket: t.startTicket === true, ...(Array.isArray(t.moreTickets) && { moreTickets: t.moreTickets.filter((x: unknown): x is string => typeof x === 'string' && TICKET_ID.test(x)).slice(0, 9) }) }) }))
+      .map((t) => ({ repo: String(t.repo), agent: t.agent, model: t.model ? String(t.model) : undefined, ...(typeof t.profile === 'string' && profileHub.find(t.profile) && { profile: t.profile }), title: String(t.title).slice(0, 120), prompt: String(t.prompt).slice(0, 4000), ...(typeof t.ticket === 'string' && TICKET_ID.test(t.ticket) && { ticket: t.ticket, startTicket: t.startTicket === true, ...(Array.isArray(t.moreTickets) && { moreTickets: t.moreTickets.filter((x: unknown): x is string => typeof x === 'string' && TICKET_ID.test(x)).slice(0, 9) }) }) }))
   )
 })
 const supervisor = new Supervisor(join(HOME, 'supervisor.json'), {

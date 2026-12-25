@@ -1,5 +1,6 @@
 import type { SupervisorConfig } from '../../shared/sharedqueue'
 import { ModelPicker } from './ModelPicker'
+import { RivalModelTip } from './RivalModelTip'
 
 /** The optional supervising agent: which one, and which model. */
 export function SupervisorBox({ value, tasks, onChange }: { value?: SupervisorConfig; tasks: number; onChange: (config?: SupervisorConfig) => void }) {
@@ -18,6 +19,7 @@ export function SupervisorBox({ value, tasks, onChange }: { value?: SupervisorCo
           <ModelPicker agent={value.agent} value={value.model ?? ''} onChange={(model) => onChange({ agent: value.agent, ...(model && { model }) })} />
         </div>
       )}
+      {value && <RivalModelTip />}
     </>
   )
 }

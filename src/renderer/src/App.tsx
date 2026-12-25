@@ -24,7 +24,8 @@ import { ToolsPanel, type ToolsTab } from './Tools'
 import { AgentRuns } from './AgentRuns'
 import type { AgentView } from '../../shared/agents'
 import type { ProfileView } from '../../shared/profiles'
-import { profileSummary } from './Profiles'
+import { ProfilePicker } from './Profiles'
+import { RivalModelTip } from './RivalModelTip'
 import { TeamDialog } from './TeamDialog'
 import { ContextNote } from './InitialContext'
 import { SettingsDialog } from './SettingsDialog'
@@ -548,6 +549,7 @@ export function App() {
           initialTicket={startOn}
           onOpenSession={(id) => (setShowNew(false), setStartOn(null), openSession(id))}
           onPlan={(p) => (setShowNew(false), setNewTeam(undefined), setView('sessions'), setPlan(p))}
+          onManageProfiles={() => (setShowNew(false), setNewTeam(undefined), openTools('profiles'))}
           teams={teams}
           initialTeam={newTeam}
           onClose={() => (setShowNew(false), setNewTeam(undefined), setStartOn(null))}
@@ -685,7 +687,8 @@ function SessionView({
             <span className="meta-rest">
               {' · '}
               {AGENTS[session.agent].label}
-              {session.model ? ` (${session.model})` : ''} · {STATE_LABEL[sessionState(session)]}
+              {session.model ? ` (${session.model})` : ''}{session.profile ? ` · Profile: ${session.profile.name}` : ''}
+              {session.profile?.problem && <span className="warn" title={session.profile.problem}>Profile problem</span>} · {STATE_LABEL[sessionState(session)]}
               {session.exitCode !== undefined && session.exitCode !== 0 && ` (${session.exitCode})`}
             </span>
           </div>
@@ -776,7 +779,8 @@ function NewSession({
   initialTeam,
   onClose,
   onCreated,
-  onPlan
+  onPlan,
+  onManageProfiles
 }: {
   sources: TicketSource[]
   sessions: Session[]
@@ -789,6 +793,7 @@ function NewSession({
   onClose: () => void
   onCreated: (s: Session) => void
   onPlan: (p: Prefill) => void
+  onManageProfiles: () => void
 }) {
   const [queued, setQueued] = useState('')
   const [parallel, setParallel] = useState(true)
@@ -941,7 +946,7 @@ function NewSession({
       if (extra.length && agent !== 'shell') {
         await window.api.setSettings({ maxParallel: parallel ? atOnce : 1 })
         const chosen = model.trim() || defaults[agent]
-        await window.api.queueAdd(extra.map((l) => ({ repo: s.repo, agent, ...(chosen && { model: chosen }), title: l.slice(0, 120), prompt: l })))
+        await window.api.queueAdd(extra.map((l) => ({ repo: s.repo, agent, ...(chosen && { model: chosen }), ...(profile && { profile: profile.id }), title: l.slice(0, 120), prompt: l })))
       }
       if (check.trim() !== (checks[repo] ?? '')) void window.api.setSettings({ repoCheck: { ...checks, [repo]: check.trim() } })
       if (setup.trim() !== (setups[repo] ?? '')) void window.api.setSettings({ repoSetup: { ...setups, [repo]: setup.trim() } })
@@ -972,7 +977,7 @@ function NewSession({
         <p className="modal-sub">One agent, working on its own branch of your project.</p>
         <div className="tabs" role="group" aria-label="What to start">
           <button type="button" className="on" aria-pressed="true"><Icon name="terminal" size={14} />One session</button>
-          <button type="button" aria-pressed="false" onClick={() => onPlan({ repo, agent, model: model.trim(), text: title, solo: true })}><Icon name="list" size={14} />Several tasks</button>
+          <button type="button" aria-pressed="false" onClick={() => onPlan({ repo, agent, model: model.trim(), profile: profile?.id, text: title, solo: true })}><Icon name="list" size={14} />Several tasks</button>
           {sources.length > 0 && <button type="button" aria-pressed="false" onClick={() => setChoosing(true)}><Icon name="ticket" size={14} />From a ticket</button>}
         </div>
         <section className="form-step" aria-label="Where">
@@ -1045,24 +1050,8 @@ function NewSession({
             {favorite === agent ? '★ Default' : '☆ Make default'}
           </button>
         </div>
-        {(agent === 'claude' || agent === 'ollama') && profiles.length > 0 && (
-          <>
-            <label htmlFor="ns-profile">
-              Profile <span className="optional">optional · your instructions, tools and guardrails</span>
-            </label>
-            <select id="ns-profile" value={profile?.id ?? ''} onChange={(e) => setProfileId(e.target.value)}>
-              <option value="">None</option>
-              {profiles.map((p) => (
-                <option key={p.id} value={p.id}>{p.title}</option>
-              ))}
-            </select>
-            {profile && (
-              <p className="muted">
-                {profileSummary(profile)}
-                {(profile.setup || profile.check) && '. Its setup and check commands replace the ones under More options.'}
-              </p>
-            )}
-          </>
+        {(agent === 'claude' || agent === 'ollama') && (
+          <ProfilePicker id="ns-profile" profiles={profiles} value={profileId} onChange={setProfileId} onManage={onManageProfiles} />
         )}
         {agent !== 'shell' && myAgents.length > 0 && (
           <>
@@ -1075,6 +1064,7 @@ function NewSession({
                 <option key={a.id} value={a.id}>{a.title}</option>
               ))}
             </select>
+            {(reviewAgent || profile?.reviewer) && <RivalModelTip claudeOnly />}
           </>
         )}
         </section>
@@ -1182,7 +1172,7 @@ function NewSession({
                 <input type="checkbox" checked={parallel} onChange={(e) => setParallel(e.target.checked)} />
                 Run in parallel
               </label>
-              <button type="button" className="fit" disabled={!repo} onClick={() => onPlan({ repo, agent, model: model.trim(), text: queued })}>Plan it with teammates…</button>
+              <button type="button" className="fit" disabled={!repo} onClick={() => onPlan({ repo, agent, model: model.trim(), profile: profile?.id, text: queued })}>Plan it with teammates…</button>
             </div>
           </details>
         )}

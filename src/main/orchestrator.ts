@@ -193,7 +193,7 @@ export class Orchestrator {
         const parent = sessions.find((s) => s.id === sessionId)
         if (!parent) continue
         this.add(
-          tasks.map((t) => ({ ...t, repo: parent.repo, agent: parent.agent, model: parent.model, teamId: parent.teamId, baseBranch: parent.branch, parent: parent.id })),
+          tasks.map((t) => ({ ...t, repo: parent.repo, agent: parent.agent, model: parent.model, ...(parent.profile && { profile: parent.profile.id }), teamId: parent.teamId, baseBranch: parent.branch, parent: parent.id })),
           'proposed'
         )
       }
@@ -228,7 +228,7 @@ export class Orchestrator {
             writeOwnFile(join(s.worktree, CHECK_LOG), `$ ${command}\n${output}`)
             const n = attempts + 1
             s.check = { state: n >= MAX_CHECK_ATTEMPTS ? 'gave-up' : 'failed', attempts: n }
-            if (this.host.canTell(s)) await this.host.tell(s.id, `The check this repository requires failed (attempt ${n} of ${MAX_CHECK_ATTEMPTS}). Its output is in ${CHECK_LOG}. Fix the cause; do not weaken the check.`)
+            if (this.host.canTell(s)) await this.host.tell(s.id, `The check ${s.profileCheck ? 'your profile' : 'this repository'} requires failed (attempt ${n} of ${MAX_CHECK_ATTEMPTS}). Its output is in ${CHECK_LOG}. Fix the cause; do not weaken the check.`)
             else this.checked.delete(s.id)
           }
           this.host.changed()
@@ -284,7 +284,7 @@ export class Orchestrator {
       if (t.status !== 'queued') continue
       try {
         const s = await this.host.create(
-          { repo: t.repo, agent: t.agent, title: t.title, ...(!t.ticket && { privateTitle: true }), model: t.model, teamId: t.teamId, baseBranch: t.baseBranch, setup: this.settings().repoSetup[t.repo], ...(t.ticket && { ticket: t.ticket, startTicket: t.startTicket, moreTickets: t.moreTickets }) },
+          { repo: t.repo, agent: t.agent, title: t.title, ...(!t.ticket && { privateTitle: true }), model: t.model, profile: t.profile, teamId: t.teamId, baseBranch: t.baseBranch, setup: this.settings().repoSetup[t.repo], ...(t.ticket && { ticket: t.ticket, startTicket: t.startTicket, moreTickets: t.moreTickets }) },
           // A ticket's first message is written from the ticket as it is when the session starts.
           t.ticket ? undefined : { prompt: t.prompt }
         )

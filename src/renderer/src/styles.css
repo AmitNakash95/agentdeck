@@ -1134,3 +1134,23 @@ li.not_checked .run-mark { color: var(--t-amber); }
 .profile-skill { align-items: center; justify-content: space-between; }
 .profile-skill > span { flex: 1; min-width: 0; }
 .profile-skill > .icon-button { flex: none; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0; }
+.tag { font-size: 11px; line-height: 1; padding: 3px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+.profile-tabs { margin: 12px 0 0; flex-shrink: 0; align-self: flex-start; }
+.profile-tabs .tag { margin-inline-start: 6px; }
+.profile-panel { display: flex; flex-direction: column; gap: 6px; min-height: 340px; flex-shrink: 0; }
+.profile-panel h3 { margin-bottom: 0; }
+.modal .profile-server { flex-wrap: nowrap; align-items: center; }
+.modal .profile-server > input { min-width: 0; width: auto; }
+.modal .profile-server > input:first-child { flex: 0 0 30%; }
+.modal .profile-server > input:nth-child(2) { flex: 1; }
+.profile-server > .icon-button, .profile-skill > .icon-button { flex: none; width: 30px; height: 30px; }
+.link.quiet { color: var(--muted); }
+.profile-more { display: flex; flex-direction: column; margin-top: 8px; }
+.profile-more > summary { cursor: pointer; }
+.profile-more > label { display: block; }
+.profile-more > textarea, .profile-more > input { width: 100%; }
+.profile-foot { position: sticky; bottom: -20px; background: var(--glass-strong); backdrop-filter: blur(20px); margin: 8px -8px -8px; padding: 8px; border-top: 1px solid var(--line); flex-shrink: 0; }
+.profile-foot .row.end { margin-top: 8px; }
+.profile-panel .nowrap { white-space: nowrap; flex: none; }
+.profile-more > summary .optional { margin-inline-start: 8px; }

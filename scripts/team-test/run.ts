@@ -133,6 +133,17 @@ if (process.env.SKIP_DOCKER) {
         check(!(await held(boss)) && (await held(mine)), 'agents: the admin can neither read nor remove it')
         await mine.removeAgent(id)
         check(!(await held(mine)), 'agents: its owner removes it')
+
+        // Profiles: the same private copy. The server keeps what it is given, so secrets never get that far.
+        const profile = { id: `${id}-profile`, title: 'Backend', instructions: 'Test first.', deny: ['WebSearch'], check: 'npm test' }
+        await mine.saveProfile(profile as never)
+        await mine.saveProfile({ ...profile, instructions: 'Second version.' } as never)
+        const copies = async (b: typeof mine) => ((await b.listProfiles()) as { id: string; instructions: string }[]).filter((p) => p.id === profile.id)
+        check((await copies(mine)).map((p) => p.instructions).join() === 'Second version.', 'profiles: Dana gets their own profile back, as last saved')
+        await boss.removeProfile(profile.id)
+        check(!(await copies(boss)).length && (await copies(mine)).length === 1, 'profiles: the admin can neither read nor remove it')
+        await mine.removeProfile(profile.id)
+        check(!(await copies(mine)).length, 'profiles: its owner removes it')
       }
       // Backups: list every lesson; only the admin may overwrite one on restore.
       const all = await admin.allLearnings()

@@ -1,7 +1,7 @@
 # Design: profiles (your own named setup on top of an agent)
 
 Status: agreed 2026-12-25; first version built. Team tools were left out of a profile: they already reach every session of
-their team. Queued tasks do not take a profile yet.
+their team. Queued tasks take one; task plans shared with teammates do not.
 
 ## Problem
 
