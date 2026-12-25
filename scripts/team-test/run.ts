@@ -374,6 +374,38 @@ if (process.env.SKIP_DOCKER) {
         check(!String(compose('logs', 'server')).includes('Node.js v'), 'hostile: it never crashed')
       }
 
+      // Disaster recovery: the database is destroyed, and a backup brings it back.
+      {
+        const { mkdtempSync, writeFileSync, statSync } = await import('node:fs')
+        const owner = 'test-team-token-0123456789'
+        const dir = mkdtempSync(join((await import('node:os')).tmpdir(), 'adk-server-backup-'))
+        const env = { ...process.env, COMPOSE_FILE: join(import.meta.dirname, 'docker-compose.yml'), AGENTDECK_PROJECT: String(JSON.parse(String(compose('config', '--format', 'json'))).name) }
+        const script = (name: string, file: string) => execFileSync(join(import.meta.dirname, '../../server', name), [file], { env, stdio: 'pipe' })
+        const count = () => String(compose('exec', '-T', 'db', 'psql', '-U', 'agentdeck', '-d', 'agentdeck', '-Atc', 'select (select count(*) from learnings) || \',\' || (select count(*) from members) || \',\' || (select count(*) from decisions)')).trim()
+        const sql = (q: string) => compose('exec', '-T', 'db', 'psql', '-U', 'agentdeck', '-d', 'agentdeck', '-c', q)
+        const up = async () => {
+          for (let i = 0; i < 60; i++) {
+            if (await fetch(`${server}/v1/whoami`, { headers: { authorization: `Bearer ${owner}` } }).then((r) => r.ok, () => false)) return true
+            await new Promise((r) => setTimeout(r, 500))
+          }
+          return false
+        }
+        const before = count()
+        const file = join(dir, 'team.sql')
+        script('backup.sh', file)
+        check(before !== '0,0,0' && (statSync(file).mode & 0o077) === 0, `disaster: the team database is saved to a private file (${before})`)
+        sql('drop schema public cascade; create schema public')
+        script('restore.sh', file)
+        check((await up()) && count() === before, `disaster: a destroyed database comes back whole (${count()})`)
+        const half = join(dir, 'half.sql')
+        const text = String(await (await import('node:fs/promises')).readFile(file, 'utf8'))
+        writeFileSync(half, text.slice(0, text.length / 2))
+        const bad = join(dir, 'bad.sql')
+        writeFileSync(bad, `${text}\nnot sql;\n`)
+        const refused = [half, bad].map((f) => { try { script('restore.sh', f); return false } catch { return true } })
+        check(refused.every(Boolean) && (await up()) && count() === before, 'disaster: a cut-off or broken backup changes nothing')
+      }
+
       // Skills: a member's share waits for the admin; approving replaces the old version; members cannot approve.
       {
         const files = (v: string) => [{ path: 'SKILL.md', content: `---\nname: notes\ndescription: ${v}\n---\n` }]

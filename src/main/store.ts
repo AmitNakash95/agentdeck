@@ -1,5 +1,5 @@
-import { chmodSync, mkdirSync, renameSync, writeFileSync } from 'node:fs'
-import { readSaved } from './safe-write'
+import { chmodSync, mkdirSync } from 'node:fs'
+import { readSaved, writeWhole } from './safe-write'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { Session } from '../shared/types'
@@ -38,7 +38,5 @@ export function loadSessions(): Session[] {
 }
 
 export function saveSessions(sessions: Session[]): void {
-  const tmp = `${STATE}.tmp`
-  writeFileSync(tmp, JSON.stringify({ sessions }, null, 2))
-  renameSync(tmp, STATE)
+  writeWhole(STATE, JSON.stringify({ sessions }, null, 2))
 }

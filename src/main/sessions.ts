@@ -12,7 +12,8 @@ import { HANDOFF_PHASE, onlyDecoration, quietReason, stopAgent, type HandoffPhas
 import { readSubagents } from './subagents'
 import { claudeFiles } from './tools/reader'
 import { INSTALL_HINT, resolveAgent } from './agents'
-import { CONTEXT, WORKTREES, contextSlug, loadSessions, saveSessions } from './store'
+import { keepWork, lostSessions, type LostSession } from './recovery'
+import { CONTEXT, HOME, WORKTREES, contextSlug, loadSessions, saveSessions } from './store'
 import type { KnowledgeService } from './knowledge/service'
 import type { LessonsService } from './team/lessons'
 import { Team } from './team'
@@ -1003,6 +1004,9 @@ export class SessionManager extends EventEmitter {
   async archive(id: string, deleteBranch: boolean): Promise<void> {
     const s = this.get(id)
     await this.stop(id)
+    // A copy of what is about to go, first: it can be brought back from Settings.
+    const risk = deleteBranch && !s.borrowed ? (await g.unsaved(s.worktree, s.baseBranch)).commits : 0
+    await keepWork(HOME, s, risk)
     // Remove the link to the shared context first, so deleting the worktree can never reach into it.
     unlinkDir(join(s.worktree, '.agentdeck'))
     // A branch that was here before the session is never deleted with it.
@@ -1010,6 +1014,40 @@ export class SessionManager extends EventEmitter {
     this.sessions = this.sessions.filter((x) => x.id !== id)
     this.changed()
     if (s.ticket) void this.teams.get(s.teamId).releaseClaims(s.id)
+  }
+
+  /** Worktrees that hold work but have no session, as after the session list was lost. */
+  lost(): Promise<LostSession[]> {
+    return lostSessions(WORKTREES, this.sessions.map((s) => s.worktree))
+  }
+
+  /** Makes each lost worktree a session again, stopped, ready to resume. Returns how many. */
+  async recoverLost(): Promise<number> {
+    const found = await this.lost()
+    for (const l of found) {
+      if (this.sessions.some((s) => s.worktree === l.worktree)) continue
+      const key = await g.repoKey(l.repo)
+      const baseBranch = (await g.listBranches(l.repo)).includes('main') ? 'main' : await g.currentBranch(l.repo)
+      this.sessions.push({
+        id: this.sessions.some((s) => s.id === l.id) ? randomBytes(4).toString('hex') : l.id,
+        title: l.title,
+        privateTitle: true,
+        agent: 'claude',
+        repo: l.repo,
+        branch: l.branch,
+        // A branch AgentDeck did not name is never deleted with the session.
+        ...(!l.branch.startsWith('agent/') && { borrowed: true }),
+        baseBranch,
+        repoKey: key,
+        teamId: this.teams.teamFor(key, true),
+        worktree: l.worktree,
+        createdAt: Date.now(),
+        status: 'exited',
+        ran: true
+      })
+    }
+    if (found.length) this.changed()
+    return found.length
   }
 
   /** Ends a session's process and waits for it to exit (Windows keeps the folder locked until then). */

@@ -27,6 +27,13 @@ also run `supabase/schema.sql` again: until then the project key can rewrite who
   shared queues.
 - **A release publishes no server image unless its build and tests pass.** Deploying the same commit to AWS again works.
 
+### Added
+
+- **Recovery.** A damaged settings, sessions, queue or team file is replaced by its last good copy, and AgentDeck tells
+  you. Settings → General → Recovery brings back lost sessions and restores uncommitted files and commits that Archive
+  removed.
+- **Team server backup and restore** (`server/backup.sh`, `server/restore.sh`).
+
 ### Fixed
 
 - **Work could be lost or counted as done when it was not.** Archiving now says what uncommitted files and commits would

@@ -3,6 +3,7 @@ import type { ImportPreview, LoginSupport, Settings, UpdateStatus } from '../../
 import { ImportFlow, LessonsSection } from './Lessons'
 import { Icon } from './Icon'
 import { GithubSection } from './GithubSection'
+import { RecoverySection } from './Recovery'
 import { KnowledgeSection } from './Knowledge'
 import { LinearSection } from './Linear'
 
@@ -88,6 +89,7 @@ export function SettingsDialog({ settings, initialTab, onClose }: { settings: Se
                         onChange={(v) => set({ tray: v })}
                       />
                     </section>
+                    <RecoverySection />
                     <section aria-label="Claude Code">
                       <Toggle
                         label="Remote control for every new session"

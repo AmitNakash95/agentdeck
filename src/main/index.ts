@@ -1,4 +1,5 @@
 import { TEAMWORK_FILE, BOARD_FILE } from './orchestrator'
+import { archived, restoreArchived } from './recovery'
 import { resolveAgent } from './agents'
 import { AGENTS, MODEL_NAME, type PublishTarget } from '../shared/types'
 import { mkdirSync } from 'node:fs'
@@ -26,7 +27,7 @@ import { openPr } from './pr'
 import { searchSessions } from './search'
 import { cleanSkill, linkSkills, localSkills, skillsIndex, writeTeamSkills } from './skills'
 import { existsSync, rmSync, writeFileSync } from 'node:fs'
-import { writeOwnFile } from './safe-write'
+import { damaged, writeOwnFile } from './safe-write'
 import { devEnv } from './dev-env'
 import { LinearClient, LinearKeys, status as linearStatus, ticketsPrompt } from './linear'
 import { ZOOM, linuxAutostart, loadSettings, sanitize, saveSettings } from './settings'
@@ -857,6 +858,20 @@ ipcMain.handle('updates:install', async () => {
   if (updates!.status.state === 'ready') await updates!.install()
 })
 ipcMain.handle('sessions:list', () => sessions.list())
+ipcMain.handle('recovery:list', async () => ({ archived: archived(HOME), lost: await sessions.lost() }))
+ipcMain.handle('recovery:sessions', () => sessions.recoverLost())
+ipcMain.handle('recovery:restore', (_e, id: string) => restoreArchived(HOME, String(id)))
+
+/** Says when a saved file was damaged, and what AgentDeck did about it. */
+function reportDamage(): void {
+  if (!damaged.length) return
+  const lines = damaged.splice(0).map((d) => `${basename(d.file)}: ${d.restored ? 'restored from the last good copy' : 'no earlier copy, so it starts empty'}. The damaged file is kept as ${d.kept}`)
+  void dialog.showMessageBox({
+    type: 'warning',
+    message: 'AgentDeck found damaged files',
+    detail: `${lines.join('\n\n')}\n\nIf a session is missing, open Settings and use Find lost sessions.`
+  })
+}
 ipcMain.handle('agents', () => agentAvailability())
 ipcMain.handle('agents:models', (_e, agent: AgentId) => (agent === 'ollama' ? ollamaModels() : agent === 'claude' ? CLAUDE_MODELS : []))
 /** After any change to the set of teams: sync, and rebuild every session's LEARNINGS.md. */
@@ -1030,7 +1045,7 @@ async function askArchive(id: string): Promise<boolean> {
     message: `Archive "${s.title}"?`,
     detail: [
       `The agent stops and its worktree is removed. Branch ${s.branch} can stay for later.`,
-      lost.files && `${n(lost.files, 'uncommitted file')} will be lost.`,
+      lost.files && `${n(lost.files, 'uncommitted file')} will leave the worktree. A copy is kept; restore it in Settings.`,
       lost.commits && !s.borrowed && `Deleting the branch also drops ${n(lost.commits, 'commit')} not in ${s.baseBranch}.`
     ].filter(Boolean).join('\n\n'),
     buttons,
@@ -1168,6 +1183,7 @@ ipcMain.handle('repo:pick', async () => {
 })
 
 app.whenReady().then(() => {
+  reportDamage()
   // The OS is the source of truth for the login item (the user may have changed it in System Settings).
   if (loginSupport().supported && process.platform !== 'linux') settings.openAtLogin = app.getLoginItemSettings().openAtLogin
   apply(null, settings)

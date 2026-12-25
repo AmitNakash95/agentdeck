@@ -856,6 +856,11 @@ export interface Api {
   diff(id: string): Promise<DiffResult>
   commit(id: string, message: string, files?: string[]): Promise<string>
   archive(id: string, deleteBranch: boolean): Promise<void>
+  /** What can be brought back: work kept when sessions were archived, and worktrees with no session. */
+  recovery(): Promise<Recovery>
+  recoverSessions(): Promise<number>
+  /** Returns the name of the new branch holding the restored work. */
+  restoreArchived(id: string): Promise<string>
   addLearning(id: string, text: string): Promise<string>
   /** Turns, tool calls and tokens from the agent's transcript; null for agents without one. */
   sessionMetrics(id: string): Promise<SessionMetrics | null>
@@ -1224,4 +1229,9 @@ export interface Notice {
   command: AppCommand
   at: number
   read: boolean
+}
+
+export interface Recovery {
+  archived: { id: string; repo: string; title: string; at: number; files: number }[]
+  lost: { worktree: string; title: string; branch: string }[]
 }

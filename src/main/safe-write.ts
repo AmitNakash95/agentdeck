@@ -1,4 +1,4 @@
-import { closeSync, constants, lstatSync, openSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { copyFileSync, closeSync, constants, lstatSync, openSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, sep } from 'node:path'
 
 /**
@@ -41,9 +41,25 @@ export function staysInside(root: string, path: string): boolean {
   return !isLink(path)
 }
 
+/** A damaged file found since the app started: where it was set aside, and whether an earlier copy took its place. */
+export interface Damaged {
+  file: string
+  kept: string
+  restored: boolean
+}
+export const damaged: Damaged[] = []
+
+const parsed = <T>(file: string): { value: T } | null => {
+  try {
+    return { value: JSON.parse(readFileSync(file, 'utf8')) as T }
+  } catch {
+    return null
+  }
+}
+
 /**
  * A saved JSON file, or `fallback` when there is none. A file that will not parse is set aside as `<file>.unreadable-<time>`
- * before anything writes over it, so what was in it can still be recovered.
+ * before anything writes over it, and the last good copy (`<file>.bak`, see writeWhole) is used in its place.
  */
 export function readSaved<T>(file: string, fallback: T): T {
   let text: string
@@ -55,17 +71,22 @@ export function readSaved<T>(file: string, fallback: T): T {
   try {
     return JSON.parse(text) as T
   } catch {
+    const kept = `${file}.unreadable-${Date.now()}`
     try {
-      renameSync(file, `${file}.unreadable-${Date.now()}`)
+      renameSync(file, kept)
     } catch {
-      /* gone meanwhile */
+      return fallback // gone meanwhile
     }
-    return fallback
+    const last = parsed<T>(`${file}.bak`)
+    if (last) copyFileSync(`${file}.bak`, file)
+    damaged.push({ file, kept, restored: !!last })
+    return last ? last.value : fallback
   }
 }
 
-/** Writes a whole file or nothing: a crash part-way leaves the old one. */
+/** Writes a whole file or nothing: a crash part-way leaves the old one. The last readable version is kept as `<file>.bak`. */
 export function writeWhole(file: string, text: string, mode?: number): void {
+  if (parsed(file)) copyFileSync(file, `${file}.bak`)
   const tmp = `${file}.tmp`
   writeFileSync(tmp, text, mode === undefined ? {} : { mode })
   renameSync(tmp, file)

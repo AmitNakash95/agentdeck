@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs'
+import { chmodSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
 import { readSaved, writeWhole } from '../safe-write'
 import { hostname, userInfo } from 'node:os'
 import { join } from 'node:path'
@@ -93,7 +93,9 @@ export class Team {
     this.config = config
     if (this.backend !== backend) this.backend.close?.()
     this.backend = backend
-    writeFileSync(this.configFile, JSON.stringify(config, null, 2))
+    writeWhole(this.configFile, JSON.stringify(config, null, 2), 0o600)
+    // A copy of the previous team's token is not something to keep.
+    rmSync(`${this.configFile}.bak`, { force: true })
     chmodSync(this.configFile, 0o600) // holds the token
     this.lastError = undefined
     if (old.kind !== backend.kind) this.published.clear()
@@ -185,7 +187,7 @@ export class Team {
     const team = (await this.backend.whoami().catch(() => null))?.team
     if (!team) return
     this.config = { ...this.config, team }
-    writeFileSync(this.configFile, JSON.stringify(this.config, null, 2))
+    writeWhole(this.configFile, JSON.stringify(this.config, null, 2), 0o600)
     chmodSync(this.configFile, 0o600)
   }
 
