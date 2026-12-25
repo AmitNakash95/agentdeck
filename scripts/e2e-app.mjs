@@ -69,6 +69,11 @@ const driver = `(async () => {
   const catalog = await until(() => [...document.querySelectorAll('.panel-body')].map((e) => e.textContent).join(' ').includes('Commands: ad-pr'), 'the saver catalog is not listed', 100)
   const on = [...document.querySelectorAll('input[role=switch]')].filter((i) => i.checked).length
   console.log('E2E-OK savers catalog=' + !!catalog + ' switchedOn=' + on)
+  // An agent saved through the real window and main process.
+  await window.api.saveAgent({ title: 'QA agent', when: 'Before done', checklist: ['Tests cover it'], instructions: 'Read the diff first.', model: '', tools: ['Read'], project: null })
+  ;(await until(() => byText('[role=tab]', 'Agents'), 'the Agents tab is missing')).click()
+  await until(() => byText('h2', 'QA agent'), 'the saved agent is not listed')
+  console.log('E2E-OK agent-listed')
 })()`
 
 const out = []
@@ -91,6 +96,7 @@ check(/E2E-OK closed/.test(log), 'Escape closes Settings')
 check(/E2E-OK diagnostics/.test(log), 'Settings copies diagnostics (the whole path through the main process)')
 check(/E2E-OK new-session-dialog/.test(log) && /E2E-OK new-session-closed/.test(log), 'New session opens its dialog and closes again')
 check(/E2E-OK savers catalog=true switchedOn=0/.test(log), 'Tools → Token savers lists the savers, all off on a fresh install')
+check(/E2E-OK agent-listed/.test(log) && existsSync(join(home, 'agents.json')), 'Tools → Agents lists an agent saved through the real app')
 check(!/E2E-FAIL/.test(log), 'no step of the walkthrough failed')
 const saved = existsSync(join(home, 'settings.json')) ? JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')) : {}
 check(saved.look === 'sage', 'the chosen style is saved to settings.json')

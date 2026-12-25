@@ -6,6 +6,7 @@ import { TeamSkills } from './Skills'
 import { InitialContextPanel } from './InitialContext'
 import { TeamTools } from './TeamTools'
 import { Savers } from './Savers'
+import { Agents } from './Agents'
 import { AGENTS, type ToolDraft, type ToolsView, type ToolSuggestion } from '../../shared/types'
 
 /** `code` spans in suggestion text. */
@@ -48,7 +49,7 @@ const ago = (t?: number) => {
   return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`
 }
 
-export type ToolsTab = 'ideas' | 'team' | 'savers' | 'skills' | 'context' | 'review'
+export type ToolsTab = 'ideas' | 'agents' | 'team' | 'savers' | 'skills' | 'context' | 'review'
 
 export function ToolsPanel({ tab = 'ideas', onAddTeam }: { tab?: ToolsTab; onAddTeam?: () => void }) {
   const waiting = useReviewCount()
@@ -88,6 +89,11 @@ export function ToolsPanel({ tab = 'ideas', onAddTeam }: { tab?: ToolsTab; onAdd
       <header className="dash-head">
         <div>
           <h1>Tools</h1>
+          {sub === 'agents' && (
+            <p className="muted">
+              Your own reviewers and helpers, kept on this computer. Each run reports every item on its checklist.
+            </p>
+          )}
           {sub === 'ideas' && (
             <p className="muted">
               Ideas from work your agents keep repeating, found in the sessions AgentDeck started (Claude Code and Codex). Read on this
@@ -111,6 +117,7 @@ export function ToolsPanel({ tab = 'ideas', onAddTeam }: { tab?: ToolsTab; onAdd
         {(
           [
             ['ideas', 'Ideas', 'sparkles'],
+            ['agents', 'Agents', 'agent'],
             ['team', 'Team tools', 'tools'],
             ['savers', 'Token savers', 'bolt'],
             ['skills', 'Skills', 'book'],
@@ -178,6 +185,7 @@ export function ToolsPanel({ tab = 'ideas', onAddTeam }: { tab?: ToolsTab; onAdd
       )}
         </>
       )}
+      {sub === 'agents' && <Agents />}
       {sub === 'team' && <TeamTools mine={view?.accepted ?? []} version={view?.accepted.length ?? 0} onAddTeam={onAddTeam} />}
       {sub === 'savers' && <Savers />}
       {sub === 'skills' && <TeamSkills onAddTeam={onAddTeam} />}

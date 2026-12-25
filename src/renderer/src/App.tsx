@@ -21,6 +21,8 @@ import { SessionStats } from './SessionStats'
 import { SearchBox, SearchResults } from './Search'
 import { Icon, type IconName } from './Icon'
 import { ToolsPanel, type ToolsTab } from './Tools'
+import { AgentRuns } from './AgentRuns'
+import type { AgentView } from '../../shared/agents'
 import { TeamDialog } from './TeamDialog'
 import { ContextNote } from './InitialContext'
 import { SettingsDialog } from './SettingsDialog'
@@ -129,6 +131,7 @@ export function App() {
         else if (c.type === 'overview') setPanel(true)
         else if (c.type === 'toggle-overview') toggleOverview()
         else if (c.type === 'tools') setView('tools')
+        else if (c.type === 'agents') openTools('agents')
         else if (c.type === 'review') openTools('review')
         else if (c.type === 'sessions') setView('sessions')
         else if (c.type === 'settings') (setSettingsTab(c.tab === 'data' ? 'data' : undefined), setShowSettings(true))
@@ -720,6 +723,9 @@ function SessionView({
               onClick={() => void run(window.api.setRemoteControl(session.id, !session.remoteControl))}
             />
           )}
+          {session.agent !== 'shell' && (
+            <Act icon="agent" label="Agent" title="Call one of your agents on this session" onClick={() => window.api.agentMenu(session.id)} />
+          )}
           <Act icon="bulb" label="Save learning" onClick={saveLearning} />
           <Act icon="archive" label="Archive" className="danger" onClick={archive} />
           <Act icon="more" label="More" title="More actions for this session" onClick={() => window.api.sessionMenu(session.id)} />
@@ -729,6 +735,7 @@ function SessionView({
       <NextStep session={session} onError={setError} />
       <NewLessons session={session} onError={setError} />
       <SubAgents session={session} />
+      <AgentRuns sessionId={session.id} />
       <SessionStats session={session} onError={setError} />
       {error && <div className="error" onClick={() => setError('')}>{error}</div>}
       <div className="term-wrap" style={{ display: tab === 'terminal' ? 'flex' : 'none' }}>
@@ -802,6 +809,9 @@ function NewSession({
   const [repo, setRepo] = useState(recentRepos()[0] ?? '')
   const [branches, setBranches] = useState<string[]>([])
   const [base, setBase] = useState('')
+  // Your agents for this project, and the one to set up with the session.
+  const [myAgents, setMyAgents] = useState<AgentView[]>([])
+  const [reviewAgent, setReviewAgent] = useState('')
   const [agent, setAgent] = useState<AgentId>((localStorage.getItem('agentdeck.agent') as AgentId) ?? 'claude')
   const [title, setTitle] = useState(initialTicket ? `${initialTicket.identifier} ${initialTicket.title}` : '')
   const [ticket, setTicket] = useState<Ticket | null>(initialTicket)
@@ -895,6 +905,13 @@ function NewSession({
       })
   }, [repo])
 
+  useEffect(() => {
+    let stale = false
+    setMyAgents([])
+    setReviewAgent('')
+    if (repo) void window.api.agentsForRepo?.(repo).then((a) => !stale && setMyAgents(a ?? []), () => {})
+    return () => void (stale = true)
+  }, [repo])
   useEffect(() => setSetup(setups[repo] ?? ''), [repo, setups])
   useEffect(() => setCheck(checks[repo] ?? ''), [repo, checks])
 
@@ -910,6 +927,7 @@ function NewSession({
         ...(from.trim() && { from: from.trim() }),
         ...(setup.trim() && { setup: setup.trim() }),
         ...(agent === 'claude' && { remoteControl: remote }),
+        ...(reviewAgent && agent !== 'shell' && { reviewAgent }),
         ...(hidden && (teamId || repoTeam) !== 'personal' && { hidden }),
         teamId: teamId || undefined,
         ...(ticket && { ticket: ticket.identifier, startTicket })
@@ -1026,6 +1044,19 @@ function NewSession({
             {favorite === agent ? '★ Default' : '☆ Make default'}
           </button>
         </div>
+        {agent !== 'shell' && myAgents.length > 0 && (
+          <>
+            <label htmlFor="ns-review">
+              Your agent <span className="optional">optional · it checks the work before the session calls it done</span>
+            </label>
+            <select id="ns-review" value={reviewAgent} onChange={(e) => setReviewAgent(e.target.value)}>
+              <option value="">None</option>
+              {myAgents.map((a) => (
+                <option key={a.id} value={a.id}>{a.title}</option>
+              ))}
+            </select>
+          </>
+        )}
         </section>
         <details className="more-options" open={more} onToggle={(e) => setMore(e.currentTarget.open)}>
           <summary>

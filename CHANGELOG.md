@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Your own agents
+
+**Update the team server** if you want private copies of them there.
+
+- **Tools → Agents:** make reusable reviewers and helpers with a checklist, instructions, a model, the tools they may use
+  and a scope. **Draft with AI** writes one from your description; nothing is saved without your click.
+- **Call one in a session** from the Agent button, the session menu or New session. Claude Code, Gemini CLI and Codex get
+  it as their own kind of subagent, kept out of git, without overwriting anything you or the repository have.
+- **Every run reports each checklist item** as passed, failed or not checked, with evidence. A skipped item or a missing
+  report is never shown as complete. Codex and Gemini reports are passed on by the session's agent, and the app says so.
+- **Kept on your computer;** per agent, off by default, also on a team server where only you can read it. Not on
+  Supabase teams. Included in backup export and import.
+
 ### Security
 
 Found by attacking 0.7.0 twice; fixes come with regression tests. **Update the app and the team server.** On Supabase,

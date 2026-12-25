@@ -1,3 +1,4 @@
+import type { AgentDef, AgentHubView, AgentInput, AgentRun, AgentView, DraftReply } from './agents'
 import type { Consent, Person, SharedQueueDraft, SupervisorConfig, TeamQueues } from './sharedqueue'
 export type AgentId = 'claude' | 'codex' | 'gemini' | 'ollama' | 'shell'
 
@@ -95,6 +96,8 @@ export interface Session {
   /** The Linear ticket or GitHub issue this session works on. */
   ticket?: { identifier: string; title: string; url: string }
   /** Further tickets the same session works through after `ticket`. */
+  /** One of your agents, chosen when the session was made; runId once it was set up. */
+  reviewAgent?: { id: string; runId?: string }
   moreTickets?: { identifier: string; title: string; url: string }[]
   /** The model the agent runs (empty: the agent's own default). */
   model?: string
@@ -501,6 +504,8 @@ export interface NewSessionInput {
   setup?: string
   /** Claude Code only: start with Remote Control (missing: the setting). */
   remoteControl?: boolean
+  /** One of your agents: put into the session, for its agent to call before it says the work is done. */
+  reviewAgent?: string
 }
 
 export interface Overlap {
@@ -719,7 +724,7 @@ export interface LoginSupport {
 /** Things the menu bar / tray (or the app menu) asks the window to do. */
 export type AppCommand =
   | { type: 'session-action'; id: string; action: 'rename' | 'learning' | 'archived' | 'split' }
-  | { type: 'open-session'; id: string } | { type: 'new-session' } | { type: 'tickets' } | { type: 'overview' } | { type: 'toggle-overview' } | { type: 'tools' } | { type: 'review' } | { type: 'sessions' } | { type: 'settings'; tab?: 'general' | 'data' }
+  | { type: 'open-session'; id: string } | { type: 'new-session' } | { type: 'tickets' } | { type: 'overview' } | { type: 'toggle-overview' } | { type: 'tools' } | { type: 'agents' } | { type: 'review' } | { type: 'sessions' } | { type: 'settings'; tab?: 'general' | 'data' }
   | { type: 'add-tasks' } | { type: 'teams' } | { type: 'search' } | { type: 'notifications' } | { type: 'step-session'; by: 1 | -1 } | { type: 'open-plan'; key: string }
 
 /** One team found in a backup file, and the lessons it holds. */
@@ -735,6 +740,8 @@ export interface ImportPreview {
   teams: BackupFileTeam[]
   /** Tools in the backup (none in a backup from before tools were saved). */
   tools: number
+  /** Your agents in the backup. */
+  agents?: { id: string; title: string; when: string; items: number }[]
   /** Skills in the backup; key is its place in the file, for importSkills. */
   skills: { key: number; teamId: string; teamName: string; name: string; description: string; author: string; files: SkillFile[] }[]
 }
@@ -766,6 +773,19 @@ export interface BackupStatus {
 }
 
 export interface Api {
+  agentHub(): Promise<AgentHubView>
+  agentsForRepo(repo: string): Promise<AgentView[]>
+  saveAgent(input: AgentInput & { projectPath?: string }): Promise<AgentHubView>
+  removeAgent(id: string): Promise<AgentHubView>
+  draftAgent(description: string, answers: { question: string; answer: string }[]): Promise<DraftReply>
+  /** Agents a team's server holds that are missing on this computer or differ. */
+  agentServerCopies(teamId: string): Promise<AgentDef[]>
+  restoreAgents(teamId: string, ids: string[]): Promise<AgentHubView>
+  importAgents(file: string, ids: string[]): Promise<number>
+  callAgent(sessionId: string, agentId: string): Promise<void>
+  agentRuns(sessionId: string): Promise<AgentRun[]>
+  /** The native menu of your agents for a session. */
+  agentMenu(sessionId: string): void
   /** Saves every lesson in every team to a Markdown backup chosen in a save dialog. null when cancelled. */
   exportLessons(): Promise<{ file: string; lessons: number; tools: number; incomplete: string[] } | null>
   /** Picks a backup file and lists the teams in it. null when cancelled. */

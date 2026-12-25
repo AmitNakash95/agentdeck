@@ -121,6 +121,19 @@ if (process.env.SKIP_DOCKER) {
       const repo = `github.com/acme/invite-${Date.now()}`
       await dana.addLearning({ repo, text: 'from Dana', session: 's', agent: 'claude' })
       check((await admin.learnings(repo)).some((l) => l.author === 'Dana'), "invites: Dana's lessons reach the team")
+      // Your own agents: a private copy. Not even the admin sees another person's.
+      {
+        const mine = dana.serverBackend()!
+        const boss = admin.serverBackend()!
+        const id = `agent-${Date.now()}`
+        await mine.saveAgent({ id, title: 'QA', checklist: ['one'] } as never)
+        const held = async (b: typeof mine) => ((await b.listAgents()) as { id: string }[]).some((a) => a.id === id)
+        check(await held(mine), 'agents: Dana gets their own agent back')
+        await boss.removeAgent(id)
+        check(!(await held(boss)) && (await held(mine)), 'agents: the admin can neither read nor remove it')
+        await mine.removeAgent(id)
+        check(!(await held(mine)), 'agents: its owner removes it')
+      }
       // Backups: list every lesson; only the admin may overwrite one on restore.
       const all = await admin.allLearnings()
       const danas = all.find((l) => l.repo === repo && l.author === 'Dana')!

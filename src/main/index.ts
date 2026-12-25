@@ -2,6 +2,7 @@ import { TEAMWORK_FILE, BOARD_FILE } from './orchestrator'
 import { archived, restoreArchived } from './recovery'
 import { resolveAgent } from './agents'
 import { AGENTS, MODEL_NAME, type PublishTarget } from '../shared/types'
+import type { AgentHubView, AgentInput } from '../shared/agents'
 import { mkdirSync } from 'node:fs'
 import { basename, isAbsolute, join, sep } from 'node:path'
 import { BrowserWindow, Menu, Notification, app, clipboard, dialog, ipcMain, safeStorage, shell, nativeTheme, screen } from 'electron'
@@ -25,6 +26,7 @@ import { which } from './platform'
 import { ActivityLog, diffActivity, type Snapshot } from './activity'
 import { openPr } from './pr'
 import { searchSessions } from './search'
+import { AgentHub } from './agent-hub'
 import { cleanSkill, linkSkills, localSkills, skillsIndex, writeTeamSkills } from './skills'
 import { existsSync, rmSync, writeFileSync } from 'node:fs'
 import { damaged, writeOwnFile } from './safe-write'
@@ -32,9 +34,9 @@ import { devEnv } from './dev-env'
 import { LinearClient, LinearKeys, status as linearStatus, ticketsPrompt } from './linear'
 import { ZOOM, linuxAutostart, loadSettings, sanitize, saveSettings } from './settings'
 import { AppTray } from './tray'
-import { sessionItems, sessionMenuKey, type SessionMenuActions, type SessionMenuState } from './session-menu'
+import { agentItems, sessionItems, sessionMenuKey, type SessionMenuActions, type SessionMenuState } from './session-menu'
 import { installMenu } from './menu'
-import { BackupScheduler, readBackupFile, setSkillSource, setToolSource, apply as applyImport, collect, count, incomplete, preview, review, snapshot, stamp, writePrivate } from './backup'
+import { BackupScheduler, readBackupFile, setAgentSource, setSkillSource, setToolSource, apply as applyImport, collect, count, incomplete, preview, review, snapshot, stamp, writePrivate } from './backup'
 import { writeBackup, type BackupSkill } from '../shared/lessons'
 import { NOTE_SETTING, TeamWatch, inviteNotes, prNote, sessionNote, toolNote, type Note } from './notify'
 import { ToolFinder } from './tools'
@@ -443,6 +445,77 @@ sessions.on('attention', (s: Session, why: 'waiting' | 'exited') => {
   if (why === 'exited') scanTools()
 })
 setInterval(() => scanTools(0), 10 * 60_000)
+
+// Your agents. The copy on this computer is the primary one; a team server keeps a private copy when you ask it to.
+const agentHub = new AgentHub(join(HOME, 'agents.json'), join(HOME, 'agent-runs.json'), {
+  server: (teamId) => (teams.has(teamId) ? teams.get(teamId).serverBackend() : null),
+  ask: async (prompt) => {
+    const claude = await resolveAgent('claude')
+    if (!claude) throw new Error('Drafting uses Claude Code, which is not installed. You can still fill in the form yourself.')
+    return askAgent(claude, undefined, prompt)
+  }
+})
+setAgentSource(() => agentHub.list().map(({ backupError: _, ...a }) => a))
+setTimeout(() => void agentHub.sync(), 15_000)
+const agentsFor = (s: Session) => agentHub.forRepo(s.repoKey).map((a) => ({ id: a.id, title: a.title }))
+const hubView = (): AgentHubView => ({
+  agents: agentHub.list(),
+  backupTeams: teams
+    .all()
+    .filter((t) => t.id !== PERSONAL)
+    .map((t) => ({
+      id: t.id,
+      name: t.name,
+      ...(!t.serverBackend() && { why: 'This team runs on Supabase, where everyone uses the same project key: a copy there could be read by the whole team.' })
+    }))
+})
+const agentsChanged = () => (refreshMenu(true), hubView())
+ipcMain.handle('agents:list', () => hubView())
+ipcMain.handle('agents:forRepo', async (_e, repo: string) => agentHub.forRepo(await repoKey(knownFolder(String(repo)))))
+ipcMain.handle('agents:save', async (_e, input: AgentInput & { projectPath?: string }) => {
+  const { projectPath, ...agent } = input
+  // The window names a folder AgentDeck already knows; the project is that repository.
+  if (projectPath) agent.project = { key: await repoKey(knownFolder(String(projectPath))), name: basename(String(projectPath)) }
+  await agentHub.save(agent)
+  return agentsChanged()
+})
+ipcMain.handle('agents:remove', async (_e, id: string) => (await agentHub.remove(String(id)), agentsChanged()))
+ipcMain.handle('agents:draft', (_e, description: string, answers: { question: string; answer: string }[]) => agentHub.draft(description, answers))
+ipcMain.handle('agents:serverCopies', (_e, teamId: string) => agentHub.serverCopies(String(teamId)))
+ipcMain.handle('agents:restore', async (_e, teamId: string, ids: string[]) => {
+  agentHub.restore((await agentHub.serverCopies(String(teamId))).filter((a) => ids.includes(a.id)), true)
+  return agentsChanged()
+})
+ipcMain.handle('agents:import', (_e, file: string, ids: string[]) => {
+  const n = agentHub.restore((readBackupFile(pickedBackup(file)).agents ?? []).filter((a) => ids.includes(a.id)), true)
+  refreshMenu(true)
+  return n
+})
+async function callAgent(sessionId: string, agentId: string): Promise<void> {
+  const s = sessions.list().find((x) => x.id === sessionId)
+  if (!s) throw new Error('No such session')
+  const why = sessions.blocked(s.id)
+  if (why) throw new Error(why)
+  const { run, message } = await agentHub.start(s, agentId)
+  try {
+    await sessions.ask(s.id, message)
+  } catch (e) {
+    agentHub.drop(run)
+    throw e
+  }
+}
+ipcMain.handle('agents:call', (_e, sessionId: string, agentId: string) => callAgent(String(sessionId), String(agentId)))
+ipcMain.handle('agents:runs', (_e, sessionId: string) => {
+  const s = sessions.list().find((x) => x.id === sessionId)
+  return s ? agentHub.refresh(s, sessions.isLive(s.id)) : []
+})
+sessions.reviewHint = async (s) => {
+  const chosen = s.reviewAgent!
+  const known = agentHub.runsFor(s.id).find((r) => r.id === chosen.runId)
+  const { run } = known ? { run: known } : await agentHub.start(s, chosen.id)
+  chosen.runId = run.id
+  return `The user chose their "${run.title}" agent for this work (${run.name}). When the work is ready, and before you call it done, run that agent on it with the run id ${run.id}, have it end with its report, and show the results unchanged.`
+}
 
 // Team skills: approved skills from each team server, kept on disk and linked into the team's worktrees.
 async function syncSkills(): Promise<void> {
@@ -1066,6 +1139,8 @@ function sessionActions(s: Session): SessionMenuActions {
     split: () => command({ type: 'session-action', id, action: 'split' }),
     rename: () => command({ type: 'session-action', id, action: 'rename' }),
     learning: () => command({ type: 'session-action', id, action: 'learning' }),
+    callAgent: (agentId) => void callAgent(id, agentId).catch(fail),
+    manageAgents: () => command({ type: 'agents' }),
     resolve: (on) => sessions.resolve(id, on),
     remote: (on) => void sessions.setRemoteControl(id, on).catch(fail),
     hidden: (on) => sessions.setHidden(id, on),
@@ -1106,7 +1181,8 @@ let onScreen: { id: string | null; split: string | null } = { id: null, split: n
 const menuState = (s: Session): SessionMenuState => ({
   live: sessions.isLive(s.id),
   team: sessions.teamOf(s) !== PERSONAL,
-  where: s.id === onScreen.split ? 'beside' : s.id === onScreen.id ? 'shown' : 'away'
+  where: s.id === onScreen.split ? 'beside' : s.id === onScreen.id ? 'shown' : 'away',
+  agents: agentsFor(s)
 })
 const shownSession = () => sessions.list().find((s) => s.id === onScreen.id)
 let menuKey = ''
@@ -1134,6 +1210,13 @@ function refreshMenu(force = false): void {
 ipcMain.on('sessions:shown', (_e, id: unknown, split: unknown) => {
   onScreen = { id: typeof id === 'string' ? id : null, split: typeof split === 'string' ? split : null }
   refreshMenu()
+})
+
+// The session header's Agent button.
+ipcMain.on('sessions:agentMenu', (e, id: string) => {
+  const s = sessions.list().find((x) => x.id === id)
+  if (!s || s.agent === 'shell') return
+  Menu.buildFromTemplate(agentItems(agentsFor(s), sessionActions(s))).popup({ window: BrowserWindow.fromWebContents(e.sender) ?? undefined })
 })
 
 // Right-click on a session in the sidebar, or More in its header: the session's actions, in a native menu.

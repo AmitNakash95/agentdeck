@@ -88,6 +88,9 @@ export class SessionManager extends EventEmitter {
   /** Every local session's own save_lesson / team_lessons, straight to its team's store. Always on; no setting gates it. */
   lessons?: LessonsService
 
+  /** Puts the session's chosen agent in place and returns the sentence that tells its CLI to use it. */
+  reviewHint?: (s: Session) => Promise<string>
+
   /** Initial context (preprompt and files) of teams and projects; delivered to every agent session when it starts. */
   initial?: InitialContext
 
@@ -383,6 +386,7 @@ export class SessionManager extends EventEmitter {
       ...(input.agent === 'claude' && (input.remoteControl ?? this.remoteDefault()) && { remoteControl: true }),
       ...(from?.ticket && { ticket: from.ticket }),
       ...(from?.moreTickets && { moreTickets: from.moreTickets }),
+      ...(input.reviewAgent && input.agent !== 'shell' && { reviewAgent: { id: input.reviewAgent } }),
       slot: freeSlot(this.sessions)
     }
     if (from) this.firstPrompt.set(id, from.prompt)
@@ -525,6 +529,15 @@ export class SessionManager extends EventEmitter {
     this.write(id, '\r')
   }
 
+  /** Why a message cannot be typed into the session's agent right now, or null. */
+  blocked(id: string): string | null {
+    const s = this.get(id)
+    if (s.agent === 'shell') return 'This is a shell session; there is no agent to ask.'
+    if (this.live.has(id) && s.status === 'waiting' && s.attention && s.attention !== 'done') return 'The agent is waiting for your answer. Answer it first, then try again.'
+    if (this.live.has(id) && this.news.hasDraft(id)) return 'There is unsent text in the terminal. Send or clear it first, then try again.'
+    return null
+  }
+
   /** Pushes the session's branch to origin (sets the upstream the first time). */
   async push(id: string): Promise<void> {
     const s = this.get(id)
@@ -554,7 +567,7 @@ export class SessionManager extends EventEmitter {
     delete session.newsQueued
     // The new process takes the switch as it is now.
     delete session.remotePending
-    const prompt = this.firstPrompt.get(session.id)
+    let prompt = this.firstPrompt.get(session.id)
     this.firstPrompt.delete(session.id)
     const team = session.agent === 'shell' ? undefined : this.teams.get(session.teamId)
     const extras =
@@ -570,7 +583,18 @@ export class SessionManager extends EventEmitter {
         : await this.lessons
             ?.extras({ sessionId: session.id, agent: session.agent, repoKey: session.repoKey, worktree: session.worktree, teamDir: team!.dir, teamId: team!.id, team: team! })
             .catch(() => null)
-    const merged = { flags: [extras?.flags, lessonExtras?.flags].filter(Boolean).join(' '), hint: [extras?.hint, lessonExtras?.hint].filter(Boolean).join(' ') }
+    let review = ''
+    if (session.reviewAgent && this.reviewHint) {
+      try {
+        review = await this.reviewHint(session)
+      } catch (e) {
+        const note = `\x1b[33mYour agent was not set up: ${(e as Error).message}\x1b[0m\r\n`
+        this.emit('data', session.id, note)
+      }
+    }
+    // Codex and Gemini take no system prompt: a new conversation is told in its first message.
+    if (review && !usesClaude(session.agent) && !(resume && session.ran)) prompt = prompt ? `${prompt}\n\n${review}` : `${review} Wait for my task.`
+    const merged = { flags: [extras?.flags, lessonExtras?.flags].filter(Boolean).join(' '), hint: [extras?.hint, lessonExtras?.hint, usesClaude(session.agent) ? review : ''].filter(Boolean).join(' ') }
     const initial = this.deliverInitial(session)
     const cmd =
       session.agent === 'shell' ? undefined : agentCommand(session.agent, bin, resume && !!session.ran, session.worktree, prompt, session.model, merged, initial, session.remoteControl ? session.title : undefined)

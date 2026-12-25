@@ -13,6 +13,8 @@ export interface SessionMenuState {
   team: boolean
   /** Where it is on screen: `beside` is the right half of a split view, `shown` is the only or left one. */
   where: 'beside' | 'shown' | 'away'
+  /** Your agents that can work on this session's project. */
+  agents?: { id: string; title: string }[]
 }
 
 export interface SessionMenuActions {
@@ -21,6 +23,8 @@ export interface SessionMenuActions {
   rename(): void
   resolve(resolved: boolean): void
   learning(): void
+  callAgent(agentId: string): void
+  manageAgents(): void
   remote(on: boolean): void
   hidden(on: boolean): void
   resume(): void
@@ -34,6 +38,16 @@ export interface SessionMenuActions {
   refresh(): void
   folder(): void
   archive(): void
+}
+
+/** Your agents, then the place to make them. Also the menu behind the session header's Agent button. */
+export function agentItems(agents: { id: string; title: string }[], act: Pick<SessionMenuActions, 'callAgent' | 'manageAgents'>): MenuItemConstructorOptions[] {
+  return [
+    // An ampersand would be read as a keyboard mnemonic.
+    ...agents.map((a) => ({ label: a.title.replace(/&/g, '&&'), click: () => act.callAgent(a.id) })),
+    ...(agents.length ? [{ type: 'separator' as const }] : []),
+    { label: agents.length ? 'Manage Agents…' : 'Create an Agent…', click: () => act.manageAgents() }
+  ]
 }
 
 /**
@@ -62,6 +76,7 @@ export function sessionItems(s: Session, state: SessionMenuState, act: SessionMe
       s.resolved
         ? { label: 'Reopen', icon: menuIcon('restart'), click: () => act.resolve(false) }
         : { label: 'Mark Resolved', icon: menuIcon('check'), toolTip: 'Done with it: it moves to the end of its project', click: () => act.resolve(true) },
+      ...(s.agent === 'shell' ? [] : [{ label: 'Call an Agent', icon: menuIcon('agent'), submenu: agentItems(state.agents ?? [], act) }]),
       { label: 'Save Learning…', icon: menuIcon('bulb'), ...key('CmdOrCtrl+Shift+L'), click: () => act.learning() },
       ...(s.agent === 'claude'
         ? [{ label: 'Remote Control', icon: menuIcon('phone'), type: 'checkbox' as const, checked: !!s.remoteControl, click: () => act.remote(!s.remoteControl) }]
