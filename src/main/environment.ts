@@ -4,7 +4,8 @@ import { INSTALL_HINT, resolveAgent } from './agents'
 import { invoke, runInShell, which } from './platform'
 
 const succeeds = (command: string) => runInShell(command).then(() => true, () => false)
-const printed = (command: string) =>
+/** What a command wrote, whether it succeeded or not. */
+export const printed = (command: string) =>
   runInShell(command).then(
     (r) => `${r.stdout}${r.stderr}`,
     (e: { stdout?: string; stderr?: string }) => `${e.stdout ?? ''}${e.stderr ?? ''}`
