@@ -232,6 +232,15 @@ describe('Team: who approves', () => {
     await team.setReviewBy('members')
     expect(calls).toEqual(['members'])
   })
+
+  it('asks for a second person only where there is a team server', async () => {
+    const { team } = fresh()
+    await expect(team.setSecondPerson(true)).rejects.toThrow(/Only a team server/)
+    const asked: boolean[] = []
+    ;(team as unknown as { server: () => unknown }).server = () => ({ setSecondPerson: async (on: boolean) => void asked.push(on) })
+    await team.setSecondPerson(true)
+    expect(asked).toEqual([true])
+  })
 })
 
 describe('Team: the decision history', () => {

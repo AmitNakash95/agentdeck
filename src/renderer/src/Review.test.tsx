@@ -280,3 +280,18 @@ describe('the scroll hint', () => {
     }
   })
 })
+
+describe('Lesson details', () => {
+  it('shows where a lesson came from, and lets a reviewer say a doubted one is right', async () => {
+    const approved = [item('c', { title: 'Exports', checkedOn: '2026-12-01', topics: ['export'], repos: ['github.com/acme/other'], source: 'https://x.test/1', wrong: 2 }), item('d', { wrong: 1, canReview: false })]
+    const { reviewDecide } = open(view({ approved }))
+    await screen.findByText('Lesson a')
+    await userEvent.click(screen.getByRole('tab', { name: /Approved/ }))
+    expect(screen.getByText(/Exports · checked 2026-12-01 · also github.com\/acme\/other · only for export/)).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Where it was learned' }).getAttribute('href')).toBe('https://x.test/1')
+    expect(screen.getByText('2 sessions said this is wrong.')).toBeTruthy()
+    expect(screen.getByText('A session said this is wrong.')).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'It is right' }))
+    expect(reviewDecide).toHaveBeenCalledWith('personal', 'github.com/acme/app', 'c', 'approve', undefined)
+  })
+})

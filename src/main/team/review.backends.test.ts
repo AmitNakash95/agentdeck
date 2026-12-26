@@ -135,6 +135,22 @@ describe('SelfHostedBackend: suggested lessons and the history', () => {
     expect(JSON.parse(seen[0].init.body as string)).toEqual({ reviewBy: 'members' })
   })
 
+  it('asks for a second person through the same route', async () => {
+    const seen = fakeFetch(() => ({ ok: true }))
+    await new SelfHostedBackend(server, 't').setSecondPerson(true)
+    expect(JSON.parse(seen[0].init.body as string)).toEqual({ secondPerson: true })
+  })
+
+  it('keeps a lesson’s details on Supabase, and reads them back', async () => {
+    const lesson = { id: id(9), repo: 'r', text: 't', author: 'a', session: 's', agent: 'claude' as const, createdAt: '2026-01-01T00:00:00.000Z', title: 'Name', topics: ['export'] }
+    let pages = 0
+    const seen = fakeFetch(() => pages++ > 1 ? [] : [{ id: id(9), repo: 'r', text: 't', author: 'a', session: 's', agent: 'claude', created_at: lesson.createdAt, meta: { title: 'Name' } }])
+    const b = new CloudBackend('https://p.supabase.co', 'k')
+    await b.addLearning(lesson)
+    expect(JSON.parse(seen[0].init.body as string).meta).toEqual({ title: 'Name', topics: ['export'] })
+    expect((await b.listLearnings('r'))[0]).toMatchObject({ title: 'Name' })
+  })
+
   it('approves and rejects through the decide route', async () => {
     const seen = fakeFetch(() => ({ ok: true }))
     const b = new SelfHostedBackend(server, 't')
