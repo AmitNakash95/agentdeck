@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Tells your team server what an agent running outside AgentDeck is doing: a hook script for Claude Code and Codex.
 // Set AGENTDECK_URL and AGENTDECK_TOKEN and register it as a hook (docs/events.md). It sends the repository, branch,
-// agent, state and ticket id, never your prompts, the agent's replies or your code. It never blocks the agent: whatever
+// agent, state and ticket id (only for sessions you named a ticket for, with AGENTDECK_ONLY_PICKED=1), never your prompts, the agent's replies or your code. It never blocks the agent: whatever
 // goes wrong, it exits quietly.
 import { execFileSync } from 'node:child_process'
 import { readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -41,8 +41,12 @@ const git = (cwd, ...args) => {
 export async function report(input, env, { agent = 'claude', request = fetch, gitOf = git, dir = tmpdir() } = {}) {
   // Sessions AgentDeck started report themselves.
   if (env.AGENTDECK_SESSION || !env.AGENTDECK_URL || !env.AGENTDECK_TOKEN || !input?.session_id) return
+  // AGENTDECK_ONLY_PICKED: say nothing about a session unless its person named its ticket.
+  if (env.AGENTDECK_ONLY_PICKED && !env.AGENTDECK_TICKET) return
   const event = input.hook_event_name
-  const id = `hook-${String(input.session_id).replace(/[^\w-]/g, '')}`.slice(0, 64)
+  // The id says how the ticket was chosen, so a reader of the feed can leave out guesses from a branch name.
+  const prefix = env.AGENTDECK_TICKET ? 'picked' : 'hook'
+  const id = `${prefix}-${String(input.session_id).replace(/[^\w-]/g, '')}`.slice(0, 64)
   const file = join(dir, `agentdeck-${id}.json`)
   const api = (path, method, body) =>
     request(`${env.AGENTDECK_URL.replace(/\/+$/, '')}${path}`, {

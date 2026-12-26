@@ -49,6 +49,16 @@ describe('the hook reporter', () => {
     expect(request).not.toHaveBeenCalled()
   })
 
+  it('marks a ticket the person named, and with ONLY_PICKED says nothing about any other session', async () => {
+    const { deps, request, sent } = setup()
+    const only = { ...env, AGENTDECK_ONLY_PICKED: '1' }
+    for (const e of ['SessionStart', 'UserPromptSubmit', 'SessionEnd']) await report(event(e), only, deps)
+    expect(request).not.toHaveBeenCalled()
+    await report(event('UserPromptSubmit'), { ...only, AGENTDECK_TICKET: 'ENG-9' }, deps)
+    await report(event('SessionEnd'), { ...only, AGENTDECK_TICKET: 'ENG-9' }, deps)
+    expect(sent()).toMatchObject([{ body: [{ id: 'picked-abc', tickets: ['ENG-9'] }] }, { method: 'DELETE', body: ['picked-abc'] }])
+  })
+
   it('reads repositories and tickets the way the app writes them', () => {
     expect(repoKey('https://user@github.com/Acme/App.git')).toBe('github.com/acme/app')
     expect(ticketOf('eng-7-thing', {})).toBe('ENG-7')
