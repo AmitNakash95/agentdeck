@@ -108,6 +108,12 @@ export function work({ pool, webhookUrl, webhookSecret, send = fetch }) {
     },
 
     /** Events after a number, oldest first; `ticket` narrows them to one ticket's history. */
+    /** The newest event's number: lower than a reader's own place means this is another, or restored, database. */
+    async latest() {
+      const { rows } = await pool.query('select coalesce(max(seq), 0) as seq from work_events')
+      return Number(rows[0].seq)
+    },
+
     async events({ after = 0, limit = 500, ticket }) {
       const { rows } = await pool.query(
         `select * from work_events where seq > $1 and ($2::text is null or $2 = any(tickets)) order by seq limit $3`,

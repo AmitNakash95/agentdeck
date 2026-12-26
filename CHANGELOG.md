@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+**Update the team server** to get the first two.
+
+- **A read-only token** for tools that follow the work: `POST /v1/feed-token` (admins) reads claims and events, nothing
+  else.
+- The event feed also returns `latest`, so a reader can tell that the database was restored or replaced.
+- **The hook reporter can report only the sessions you choose:** with `AGENTDECK_ONLY_PICKED=1` it says nothing unless
+  `AGENTDECK_TICKET` is set. Sessions with a named ticket now have ids starting `picked-`.
+
 ## 0.10.1
 
 - **Team server image:** a health check, so Docker shows whether the server answers.

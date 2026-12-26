@@ -11,9 +11,20 @@ A session started from a ticket claims it: one person per ticket, the first one 
 
 All requests take `Authorization: Bearer <token>`, the same member or admin token the app uses.
 
+### A read-only token for another tool
+
+A tool that only follows the work needs no member's token. An admin makes one that reads `GET /v1/claims` and `GET /v1/events` and nothing else, and can revoke every such token at once:
+
+```bash
+curl -X POST "$AGENTDECK_URL/v1/feed-token" -H "Authorization: Bearer $ADMIN_TOKEN" -d '{"name":"reports"}'
+curl -X DELETE "$AGENTDECK_URL/v1/feed-token" -H "Authorization: Bearer $ADMIN_TOKEN"
+```
+
+Like agent tokens, it stops working when the member who made it is removed, or the admin token it was made with is changed.
+
 ## Events
 
-`GET /v1/events?after=<seq>&limit=<1-1000>` returns `{"version": 1, "events": [...], "next": <seq>}`, oldest first. Keep `next` and pass it as `after`. Add `ticket=ENG-12` for one ticket's history.
+`GET /v1/events?after=<seq>&limit=<1-1000>` returns `{"version": 1, "events": [...], "next": <seq>, "latest": <seq>}`, oldest first. Keep `next` and pass it as `after`. `latest` is the newest number on the server: if it is below the one you kept, the database was restored or replaced, so start again from `after=0`. Add `ticket=ENG-12` for one ticket's history.
 
 | Field | |
 |---|---|
@@ -48,7 +59,8 @@ Set `AGENTDECK_TOKEN` to the token in the team screen's **Connect a remote agent
 | Variable | |
 |---|---|
 | `AGENTDECK_URL`, `AGENTDECK_TOKEN` | Your team server and an agent token. Without them it does nothing. |
-| `AGENTDECK_TICKET` | Optional. Otherwise a Linear id at the start of a branch name part (`dana/eng-12-fix`) is used. |
+| `AGENTDECK_TICKET` | Optional. Otherwise a Linear id at the start of a branch name part (`dana/eng-12-fix`) is used. A session with a ticket named here has an id that starts `picked-`; every other one starts `hook-`. |
+| `AGENTDECK_ONLY_PICKED` | Optional. Set to `1` to report only sessions with `AGENTDECK_TICKET` set. Nothing is sent about any other. |
 | `AGENTDECK_USER` | Only with the admin token: the name to show. |
 
 It sends the repository, branch, computer name, agent, state and ticket id. It never sends prompts, replies or code, and it does nothing inside sessions AgentDeck started. When a session starts on a ticket someone else has, the agent is told.

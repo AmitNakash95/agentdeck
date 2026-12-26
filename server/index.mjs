@@ -109,7 +109,7 @@ async function lookup(raw) {
   const given = Buffer.from(raw)
   if (tokens.some((t) => t.length === given.length && timingSafeEqual(t, given))) return { role: 'admin', name: 'admin', owner: true, adminHash: sha256(raw) }
   if (teamBoard.isKey(raw)) return teamBoard.identify(raw)
-  if (raw.startsWith(AGENT_PREFIX)) return agent(raw)
+  if (raw.startsWith(AGENT_PREFIX) || raw.startsWith(FEED_PREFIX)) return agent(raw)
   const { rows } = await pool.query('select id, name, role from members where token_hash = $1 and revoked_at is null', [sha256(raw)])
   return rows[0] ? { role: rows[0].role, name: rows[0].name, id: rows[0].id } : null
 }
@@ -120,13 +120,14 @@ async function lookup(raw) {
  */
 async function agent(raw) {
   const { rows } = await pool.query(
-    'select a.member_id, a.admin_hash, a.name as admin_name, m.name from agent_tokens a left join members m on m.id = a.member_id and m.revoked_at is null where a.token_hash = $1',
+    'select a.member_id, a.admin_hash, a.kind, a.name as admin_name, m.name from agent_tokens a left join members m on m.id = a.member_id and m.revoked_at is null where a.token_hash = $1',
     [sha256(raw)]
   )
   const a = rows[0]
   if (!a) return null
-  if (a.member_id) return a.name ? { role: 'member', name: a.name, id: a.member_id, agent: true } : null
-  return tokens.some((t) => sha256(t) === a.admin_hash) ? { role: 'member', name: a.admin_name, agent: true } : null
+  const scope = a.kind === 'feed' ? { feed: true } : { agent: true }
+  if (a.member_id) return a.name ? { role: 'member', name: a.name, id: a.member_id, ...scope } : null
+  return tokens.some((t) => sha256(t) === a.admin_hash) ? { role: 'member', name: a.admin_name, ...scope } : null
 }
 
 async function body(req) {
@@ -340,6 +341,7 @@ const tickets = (v) => {
 const log = work({ pool, webhookUrl: process.env.WEBHOOK_URL, webhookSecret: process.env.WEBHOOK_SECRET })
 
 const AGENT_PREFIX = 'agent_'
+const FEED_PREFIX = 'feed_'
 // Besides /mcp: what the hook reporter calls. Everything else, saving an approved lesson above all, needs a person's token.
 /** A member's proposals wait for an admin, and each can be large: a limit keeps the list readable and the database small. */
 async function roomToPropose(table, who) {
@@ -350,6 +352,7 @@ async function roomToPropose(table, who) {
 
 const BOARD_ROUTES = new Set(['GET /v1/board', 'GET /v1/events'])
 const AGENT_ROUTES = new Set(['PUT /v1/presence', 'DELETE /v1/presence', 'GET /v1/claims'])
+const FEED_ROUTES = new Set(['GET /v1/claims', 'GET /v1/events'])
 
 const teamBoard = board({ pool, log, body, HttpError, tokens: tokens.map(String), helpers: { line, str, oneOf, tickets, acceptRepo, acceptedOnly, ownerOf, AGENTS } })
 
@@ -367,17 +370,30 @@ const PAGE_HEADERS = {
   'cache-control': 'no-cache'
 }
 
+/** A token with less than its maker's rights. Stored hashed; the newest twenty of each kind per person stay. */
+async function mint(req, who, prefix, kind) {
+  const { name } = await body(req)
+  const token = `${prefix}${randomBytes(24).toString('base64url')}`
+  const adminHash = who.id ? null : sha256((req.headers.authorization ?? '').replace(/^Bearer\s+/i, '').trim())
+  await pool.query('insert into agent_tokens (token_hash, member_id, admin_hash, name, kind) values ($1, $2, $3, $4, $5)', [sha256(token), who.id ?? null, adminHash, who.id ? '' : line(name || 'admin', 'name'), kind])
+  await pool.query('delete from agent_tokens where kind = $2 and member_id is not distinct from $1 and token_hash not in (select token_hash from agent_tokens where kind = $2 and member_id is not distinct from $1 order by created_at desc limit 20)', [who.id ?? null, kind])
+  return token
+}
+
 const routes = {
   ...teamBoard.routes,
   // A token to give a remote agent, instead of your own.
-  'POST /v1/agent-token': async (req, _url, who) => {
-    const { name } = await body(req)
-    const token = `${AGENT_PREFIX}${randomBytes(24).toString('base64url')}`
-    const adminHash = who.id ? null : sha256((req.headers.authorization ?? '').replace(/^Bearer\s+/i, '').trim())
-    await pool.query('insert into agent_tokens (token_hash, member_id, admin_hash, name) values ($1, $2, $3, $4)', [sha256(token), who.id ?? null, adminHash, who.id ? '' : line(name || 'admin', 'name')])
-    // The newest twenty per person stay.
-    await pool.query('delete from agent_tokens where member_id is not distinct from $1 and token_hash not in (select token_hash from agent_tokens where member_id is not distinct from $1 order by created_at desc limit 20)', [who.id ?? null])
-    return { token }
+  'POST /v1/agent-token': async (req, _url, who) => ({ token: await mint(req, who, AGENT_PREFIX, 'agent') }),
+
+  // A token for another tool that follows the work: it reads the claims and the events, and can do nothing else.
+  'POST /v1/feed-token': async (req, _url, who) => {
+    admin(who)
+    return { token: await mint(req, who, FEED_PREFIX, 'feed') }
+  },
+  'DELETE /v1/feed-token': async (_req, _url, who) => {
+    admin(who)
+    const { rowCount } = await pool.query("delete from agent_tokens where kind = 'feed'")
+    return { revoked: rowCount }
   },
 
   ...queueRoutes({ pool, body, HttpError, acceptRepo, newId: randomUUID }),
@@ -833,7 +849,7 @@ const routes = {
     const limit = Number(url.searchParams.get('limit') ?? 500)
     if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 1000) throw new HttpError(400, 'invalid after or limit')
     const events = await log.events({ after, limit, ticket: url.searchParams.get('ticket') ?? undefined })
-    return { version: 1, events: await acceptedOnly(events, (e) => e.repo), next: events.at(-1)?.seq ?? after }
+    return { version: 1, events: await acceptedOnly(events, (e) => e.repo), next: events.at(-1)?.seq ?? after, latest: await log.latest() }
   },
 
   'GET /v1/presence': async (_req, url) => {
@@ -907,6 +923,7 @@ createServer(async (req, res) => {
     if (!who) return send(401, { error: 'invalid token' })
     const asked = `${req.method} ${url.pathname}`
     if (who.agent && !AGENT_ROUTES.has(asked)) return send(403, { error: 'an agent token cannot do this' })
+    if (who.feed && !FEED_ROUTES.has(asked)) return send(403, { error: 'a feed token only reads claims and events' })
     // A board sign-in reads the board, and a link code does nothing but become one.
     if ((who.board && !BOARD_ROUTES.has(asked)) || (who.link && asked !== 'POST /v1/board/session')) return send(403, { error: 'this sign-in only reads the board' })
     send(200, await route(req, url, who))

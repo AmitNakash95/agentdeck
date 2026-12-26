@@ -121,6 +121,23 @@ if (process.env.SKIP_DOCKER) {
       const repo = `github.com/acme/invite-${Date.now()}`
       await dana.addLearning({ repo, text: 'from Dana', session: 's', agent: 'claude' })
       check((await admin.learnings(repo)).some((l) => l.author === 'Dana'), "invites: Dana's lessons reach the team")
+      // A read-only token: claims and events, nothing else, and gone when the admin revokes it.
+      {
+        const call = (token: string, method: string, path: string) =>
+          fetch(`${server}${path}`, { method, headers: { authorization: `Bearer ${token}` }, ...(method === 'POST' && { body: '{"name":"reports"}' }) })
+        const adminToken = 'test-team-token-0123456789'
+        const made = await call(adminToken, 'POST', '/v1/feed-token')
+        const { token } = (await made.json()) as { token: string }
+        check(made.ok && token.startsWith('feed_'), 'feed token: an admin makes one')
+        const events = await call(token, 'GET', '/v1/events')
+        const feed = (await events.json()) as { latest: number; next: number }
+        check(events.ok && feed.latest >= feed.next && (await call(token, 'GET', '/v1/claims')).ok, 'feed token: reads events and claims')
+        const refused = await Promise.all([['GET', '/v1/presence'], ['GET', '/v1/members'], ['PUT', '/v1/presence'], ['POST', '/v1/feed-token'], ['GET', '/v1/board']].map(async ([m, p]) => (await call(token, m, p)).status))
+        check(refused.every((c) => c === 403), `feed token: nothing else (${refused.join()})`)
+        check((await call(dana.config.token!, 'POST', '/v1/feed-token')).status === 403, 'feed token: a member cannot make one')
+        await call(adminToken, 'DELETE', '/v1/feed-token')
+        check((await call(token, 'GET', '/v1/events')).status === 401, 'feed token: revoked')
+      }
       // Your own agents: a private copy. Not even the admin sees another person's.
       {
         const mine = dana.serverBackend()!

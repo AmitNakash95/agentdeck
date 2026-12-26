@@ -211,6 +211,8 @@ create table if not exists agent_tokens (
   name       text not null default '',
   created_at timestamptz not null default now()
 );
+-- 'agent' reports presence; 'feed' only reads the claims and the events (POST /v1/feed-token).
+alter table agent_tokens add column if not exists kind text not null default 'agent';
 
 -- A person's own agents (name, checklist, instructions), kept only when they switch backup on. Private to the owner:
 -- the server's routes never return another owner's rows.
