@@ -104,8 +104,11 @@ export function lessonRoutes({ pool, body, HttpError, ownerOf, acceptRepo, log, 
   async function mark(who, { lesson, mark: said, session }) {
     if (!MARKS.has(said)) throw new HttpError(400, 'mark is helped, not_needed or wrong')
     const { rows } = await pool.query(
-      `update lesson_given set mark = $3, kept = false where lesson = $1 and member = $2 and ($4::text is null or session = $4)
-         and given_at > now() - interval '30 days' returning ticket, repo`,
+      // One mark is about one piece of work: the latest one that was given the lesson.
+      `update lesson_given set mark = $3, kept = false where lesson = $1 and (session, ticket) = (
+         select session, ticket from lesson_given where lesson = $1 and member = $2 and ($4::text is null or session = $4)
+           and given_at > now() - interval '30 days' order by given_at desc limit 1)
+       returning ticket, repo`,
       [lesson, ownerOf(who), said, session ?? null]
     )
     if (!rows.length) throw new HttpError(404, 'no session of yours was given that lesson')

@@ -171,6 +171,10 @@ if (process.env.SKIP_DOCKER) {
         check((await as(dt, 'POST', '/v1/lessons/mark', { lesson: lesson.id, mark: 'wrong' })).status === 200, 'lessons: marked')
         check((await as(adminToken, 'POST', '/v1/lessons/mark', { lesson: lesson.id, mark: 'helped' })).status === 404, 'lessons: only by someone who was given it')
         check((await as(dt, 'GET', '/v1/learnings?repo=github.com/acme/lessons')).data?.[0]?.wrong === 1, 'lessons: a wrong mark shows on the lesson')
+        await give('picked-3', 'ENG-4', 'export-again')
+        await as(dt, 'POST', '/v1/lessons/mark', { lesson: lesson.id, mark: 'helped' })
+        const latest = (await as(token, 'GET', '/v1/events?ticket=ENG-4')).data.events as { type: string; mark?: string }[]
+        check(latest.some((e) => e.type === 'lesson.marked' && e.mark === 'helped') && (await as(dt, 'GET', '/v1/learnings?repo=github.com/acme/lessons')).data?.[0]?.wrong === 1, 'lessons: a mark without a session is about the latest work only')
         const trail = (await as(token, 'GET', '/v1/events?ticket=ENG-2')).data.events as { type: string; user: string; mark?: string; lessons?: string[] }[]
         check(trail.some((e) => e.type === 'lessons.given' && e.lessons?.[0] === lesson.id) && trail.some((e) => e.type === 'lesson.marked' && e.mark === 'wrong' && !e.user), 'lessons: the events say what was given and marked, not by whom')
         const read = await as(token, 'GET', '/v1/learnings?review=1&repo=github.com/acme/lessons')
