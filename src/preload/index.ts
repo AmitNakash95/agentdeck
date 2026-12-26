@@ -9,6 +9,7 @@ const api: Api = {
   insights: () => ipcRenderer.invoke('sessions:insights'),
   reviewCount: () => ipcRenderer.invoke('review:count'),
   setReviewBy: (teamId, who) => ipcRenderer.invoke('review:by', teamId, who),
+  setSecondPerson: (teamId, on) => ipcRenderer.invoke('review:second', teamId, on),
   reviewList: () => ipcRenderer.invoke('review:list'),
   reviewDecide: (teamId, repo, id, action, text) => ipcRenderer.invoke('review:decide', teamId, repo, id, action, text),
   teams: () => ipcRenderer.invoke('team:list'),

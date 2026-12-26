@@ -975,6 +975,8 @@ export interface Api {
   reviewCount(): Promise<number>
   /** Team creator: who may approve and reject suggested lessons on a team server. */
   setReviewBy(teamId: string, who: 'admin' | 'members'): Promise<void>
+  /** Whether a lesson a person saves waits for somebody else (team creator only). */
+  setSecondPerson(teamId: string, on: boolean): Promise<void>
   /** Approves (with the text as edited), rejects or, for an approved lesson, removes it; returns the refreshed view. */
   reviewDecide(teamId: string, repo: string, id: string, action: 'approve' | 'reject', text?: string): Promise<ReviewView>
   tools(): Promise<ToolsView>
@@ -1101,6 +1103,7 @@ export interface TeamInfo {
   review?: boolean
   /** Who may approve and reject suggested lessons: the admins (default), or every member. */
   reviewBy?: 'admin' | 'members'
+  secondPerson?: boolean
   /** What this server can do beyond the basics; an older server says nothing. */
   features?: string[]
 }
@@ -1143,6 +1146,15 @@ export interface Learning {
   agent: AgentId | 'mcp'
   createdAt: string
   status?: LessonStatus
+  /** Optional details: a name, where and when it was learned, and where else it applies. */
+  title?: string
+  source?: string
+  commit?: string
+  checkedOn?: string
+  repos?: string[]
+  topics?: string[]
+  /** Sessions that were given it and called it wrong, until a person says it is right (team server). */
+  wrong?: number
 }
 
 /** What one entry of a project's decision history records. */

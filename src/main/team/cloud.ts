@@ -126,6 +126,11 @@ interface DbLearning {
   created_at: string
   /** null or absent: approved. */
   status?: Learning['status'] | null
+  meta?: Pick<Learning, 'title' | 'source' | 'commit' | 'checkedOn' | 'repos' | 'topics'> | null
+}
+const metaOf = ({ title, source, commit, checkedOn, repos, topics }: Learning): DbLearning['meta'] => {
+  const meta = Object.fromEntries(Object.entries({ title, source, commit, checkedOn, repos, topics }).filter(([, v]) => v !== undefined))
+  return Object.keys(meta).length ? meta : null
 }
 const toDbLearning = (l: Learning): DbLearning => ({
   id: l.id,
@@ -136,9 +141,11 @@ const toDbLearning = (l: Learning): DbLearning => ({
   agent: l.agent,
   created_at: l.createdAt,
   // Only when there is one: a Supabase project without the upgrade (no status column) keeps accepting approved lessons.
-  ...(l.status ? { status: l.status } : {})
+  ...(l.status ? { status: l.status } : {}),
+  // Likewise: only a lesson with details needs the meta column.
+  ...(metaOf(l) ? { meta: metaOf(l) } : {})
 })
-const fromDbLearning = ({ status, ...r }: DbLearning): Learning => ({ ...r, createdAt: r.created_at, ...(status ? { status } : {}) })
+const fromDbLearning = ({ status, meta, ...r }: DbLearning): Learning => ({ ...meta, ...r, createdAt: r.created_at, ...(status ? { status } : {}) })
 
 interface DbDecision {
   id: string

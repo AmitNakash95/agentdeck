@@ -206,6 +206,10 @@ export class SelfHostedBackend implements TeamBackend {
     await this.call('/v1/settings/review', 'POST', { reviewBy: who })
   }
 
+  async setSecondPerson(on: boolean): Promise<void> {
+    await this.call('/v1/settings/review', 'POST', { secondPerson: on })
+  }
+
   async decideLearning(id: string, action: 'approve' | 'reject', text?: string): Promise<void> {
     await this.call('/v1/learnings/decide', 'POST', { id, action, ...(text !== undefined ? { text } : {}) })
   }

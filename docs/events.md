@@ -29,17 +29,24 @@ Like agent tokens, it stops working when the member who made it is removed, or t
 | Field | |
 |---|---|
 | `seq`, `at` | Order and time |
-| `type` | `session.started`, `session.status`, `session.ended`, `ticket.claimed`, `ticket.released`, `pr.updated`. Ignore types you don't know |
+| `type` | `session.started`, `session.status`, `session.ended`, `ticket.claimed`, `ticket.released`, `pr.updated`, `lessons.given`, `lesson.marked`. Ignore types you don't know |
 | `repo`, `user`, `session`, `agent` | Who and where |
 | `status` | `running`, `waiting` or `exited`, when known |
 | `tickets` | Linear ids or GitHub issues, when the session has any |
 | `pr` | On `pr.updated`: `number`, `state`, `checks` |
+| `lessons`, `mark` | On `lessons.given` and `lesson.marked`: lesson ids, and `helped`, `not_needed` or `wrong`. A mark names no person or session |
 
 Events carry no free text: no titles, branch names, prompts, replies or code. Within version 1, fields are only added. A session that disappears without saying so (a closed laptop) has no `session.ended`.
 
 ### Webhook
 
 Set `WEBHOOK_URL` (and `WEBHOOK_SECRET`) on the server to receive each event as `{"version": 1, "events": [event]}`. With a secret, `x-agentdeck-signature: sha256=<HMAC-SHA256 of the body>` lets you check it came from your server. Delivery is tried once; catch up with `GET /v1/events`.
+
+## Lessons
+
+A lesson is text about one repository. It can also say a `title`, a `source` (an https address), the `commit` and `checkedOn` day it was true, more `repos`, and `topics`: with topics it is given only to work whose ticket id or branch name has one of those words.
+
+A session on a ticket gets up to 8 approved lessons that fit, once: the hook reporter adds them to the agent's context, and the MCP tool `start_session` returns them. The agent says what each was worth with `mark_lesson` (or `POST /v1/lessons/mark`); a lesson called wrong shows on the Review screen until someone says it is right. A feed token can also read approved lessons (`GET /v1/learnings?repo=…`).
 
 ## Supabase teams
 

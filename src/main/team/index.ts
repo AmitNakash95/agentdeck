@@ -349,6 +349,13 @@ export class Team {
     await s.setReviewBy(who)
   }
 
+  /** The team's creator chooses whether a person's own lesson waits for somebody else. */
+  async setSecondPerson(on: boolean): Promise<void> {
+    const s = this.server()
+    if (!s) throw new Error('Only a team server can ask for a second person')
+    await s.setSecondPerson(on)
+  }
+
   /**
    * A person's decision on a lesson: approve (optionally with the text edited), or reject (an approved lesson is removed
    * from every session). The history keeps who decided, when, and the text before an edit.
@@ -359,7 +366,8 @@ export class Team {
     if (this.outbox().some((l) => l.id === id)) throw new Error('That lesson has not reached the team yet; try again when it is back online')
     const edited = text?.trim()
     if (action === 'approve' && edited !== undefined && !edited) throw new Error('A lesson cannot be empty')
-    if (action === 'approve' && !lesson.status && (edited === undefined || normText(edited) === normText(lesson.text))) return // nothing to decide
+    // Approving a lesson again says it is right, which is worth sending only when a session called it wrong.
+    if (action === 'approve' && !lesson.status && !lesson.wrong && (edited === undefined || normText(edited) === normText(lesson.text))) return
     if (action === 'reject' && lesson.status === 'rejected') return
     await this.attempt(() => this.backend.decideLearning(id, action, edited))
     if (this.backend.auditsLessons) return // the server wrote it, from who is signed in
@@ -517,7 +525,8 @@ export class Team {
         .split(/\r?\n/)
         .map((t) => `  > ${t}`.trimEnd())
         .join('\n')
-      return `- ${by}\n${body}`
+      const about = [l.title && flat(l.title), l.topics?.length && `for work on ${l.topics.map(flat).join(', ')}`, l.source && flat(l.source)].filter(Boolean).join(' · ')
+      return `- ${by}\n${about ? `  > ${about}\n` : ''}${body}`
     })
     return [
       Team.MARKER,

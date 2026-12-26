@@ -1,3 +1,4 @@
+import type { Learning } from '../../shared/types'
 import { useDialog } from './dialog'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Icon } from './Icon'
@@ -48,6 +49,25 @@ function ScrollList({ children }: { children: ReactNode }) {
         </button>
       )}
     </div>
+  )
+}
+
+/** Where a lesson came from and where else it applies, when it says. */
+function LessonDetails({ lesson: l }: { lesson: Learning }) {
+  const about = [l.title, l.checkedOn && `checked ${l.checkedOn}`, l.repos?.length && `also ${l.repos.join(', ')}`, l.topics?.length && `only for ${l.topics.join(', ')}`].filter(Boolean)
+  if (!about.length && !l.source) return null
+  return (
+    <p className="review-text muted">
+      {about.join(' · ')}
+      {l.source && (
+        <>
+          {about.length ? ' · ' : ''}
+          <a href={l.source} target="_blank" rel="noreferrer">
+            Where it was learned
+          </a>
+        </>
+      )}
+    </p>
   )
 }
 
@@ -160,6 +180,7 @@ export function ReviewDialog({ onClose, onChanged, inline }: { onClose: () => vo
                 ) : (
                   <p className="review-text">{l.text}</p>
                 )}
+                <LessonDetails lesson={l} />
                 {similar.has(l.id) && (
                   <p className="review-text muted">
                     Looks like a lesson {similar.get(l.id)!.status ? 'also waiting' : 'already approved'}: {similar.get(l.id)!.text}
@@ -205,6 +226,17 @@ export function ReviewDialog({ onClose, onChanged, inline }: { onClose: () => vo
                   {fromAgent.has(l.id) ? `${agentLabel(l.agent)} suggestion, approved` : l.author} · {project(l.repo)} · {l.teamName} · {day(l.createdAt)}
                 </span>
                 <p className="review-text">{l.text}</p>
+                <LessonDetails lesson={l} />
+                {!!l.wrong && (
+                  <div className="row end">
+                    <span className="warn">{l.wrong === 1 ? 'A session' : `${l.wrong} sessions`} said this is wrong.</span>
+                    {l.canReview && (
+                      <button disabled={busy} onClick={() => void run([l], 'approve')}>
+                        It is right
+                      </button>
+                    )}
+                  </div>
+                )}
                 {l.canReview &&
                   (removing === l.id ? (
                     <div className="row end">
