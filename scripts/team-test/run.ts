@@ -277,6 +277,54 @@ if (process.env.SKIP_DOCKER) {
         check(back.teams[0].lessons.some((l) => l.status === 'rejected') && back.teams[0].lessons.some((l) => l.status === 'suggested') && (back.decisions?.length ?? 0) > 5, 'review: a backup keeps every status and the whole history')
       }
 
+      // The team board: what ticket sessions did, who may see whose tokens, and the page's own read-only sign-in.
+      {
+        const req = (token: string, path: string, method = 'GET', body?: unknown) =>
+          fetch(`${server}${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body), headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' } })
+        const owner = 'test-team-token-0123456789'
+        type Board = { tickets: { ticket: string; column: string; myTokens?: number; pr: { state: string } | null }[]; totals: { repos: { name: string; tokens: number }[]; models: unknown[] } }
+        const boardOf = async (token: string) => (await (await req(token, '/v1/board')).json()) as Board
+        const repo = `github.com/acme/board-${Date.now()}`
+        const people: { id: string; token: string }[] = []
+        for (const name of ['Board One', 'Board Two', 'Board Three']) people.push((await (await req(owner, '/v1/members', 'POST', { name })).json()) as { id: string; token: string })
+        const usage = { 'claude-x': { input: 100, output: 10, cacheRead: 0, cacheWrite: 0 } }
+        const work = (n: number, pr: unknown = null) => ({ id: `${repo}-${n}`, repo, user: 'forged', agent: 'claude', tickets: [`BRD-${n}`], pr, tokens: usage })
+        for (let n = 0; n < 4; n++) await req(people[n % 2].token, '/v1/work', 'PUT', [work(n)])
+        await req(people[0].token, '/v1/work', 'PUT', [work(0, { number: 7, state: 'merged', checks: 'pass' })])
+        let b = await boardOf(people[0].token)
+        const first = b.tickets.find((t) => t.ticket === 'BRD-0')
+        check(first?.column === 'merged' && first.myTokens === 110 && !b.tickets.find((t) => t.ticket === 'BRD-1')?.myTokens, 'board: a ticket shows its pull request, and your own tokens only')
+        check(!b.totals.repos.some((r) => r.name === repo), 'board: two people make no total, or your own figure would give the other away')
+        await req(people[2].token, '/v1/work', 'PUT', [work(4)])
+        b = await boardOf(owner)
+        check(b.totals.repos.find((r) => r.name === repo)?.tokens === 550 && b.tickets.every((t) => !t.ticket.startsWith('BRD-') || !t.myTokens), 'board: five tickets from three people give a total, and the admin sees nobody’s tokens per ticket')
+        await req(people[1].token, '/v1/work', 'PUT', [{ ...work(0), tickets: ['BRD-99'] }])
+        check(!(await boardOf(owner)).tickets.some((t) => t.ticket === 'BRD-99'), "board: nobody can change another member's work")
+        check((await req(people[0].token, '/v1/work', 'PUT', [{ ...work(9), tokens: { 'a b': usage['claude-x'] } }])).status === 400, 'board: bad token counts are refused')
+        const events = (await (await req(owner, '/v1/events?ticket=BRD-0')).json()) as { events: { type: string; user: string; pr?: { number: number } }[] }
+        check(events.events.some((e) => e.type === 'pr.updated' && e.pr?.number === 7 && e.user === 'Board One'), 'board: the history records the pull request under the member’s own name')
+        const newLink = async () => ((await (await req(people[0].token, '/v1/board/link', 'POST', {})).json()) as { code: string }).code
+        check((await req(await newLink(), '/v1/board')).status === 403, 'board: a link code only signs in')
+        const link = await newLink()
+        const session = ((await (await req(link, '/v1/board/session', 'POST', {})).json()) as { token: string }).token
+        check((await req(link, '/v1/board/session', 'POST', {})).status === 401, 'board: a link code works once')
+        const reads = [(await req(session, '/v1/board')).status, (await req(session, '/v1/events')).status]
+        check(reads.join() === '200,200', `board: the page sign-in reads the board (${reads.join()} ${session.slice(0, 4)})`)
+        const forbidden = await Promise.all([req(session, '/v1/learnings?all=1'), req(session, '/v1/work', 'PUT', []), req(session, '/v1/board/link', 'POST', {})])
+        check(forbidden.every((r) => r.status === 403), `board: and nothing else (${forbidden.map((r) => r.status).join()})`)
+        const whoBy = async (token: string, name: string) => {
+          const { code } = (await (await req(token, '/v1/board/link', 'POST', { name })).json()) as { code: string }
+          return ((await (await req(code, '/v1/board/session', 'POST', {})).json()) as { name: string }).name
+        }
+        check((await whoBy(owner, 'Olive Owner')) === 'Olive Owner', 'board: the owner is shown by the name their app gives')
+        check((await whoBy(people[0].token, 'Someone else')) === 'Board One', 'board: a member cannot sign in under another name')
+        const page = await fetch(`${server}/board`)
+        check(page.ok && /script-src 'self'/.test(page.headers.get('content-security-policy') ?? '') && (await fetch(`${server}/board.js`)).ok, 'board: the page is served with a strict policy')
+        await req(people[0].token, '/v1/work/tokens', 'DELETE')
+        check(!(await boardOf(people[0].token)).tickets.find((t) => t.ticket === 'BRD-0')?.myTokens, 'board: stopping sharing removes your tokens')
+        await req(owner, '/v1/members/revoke', 'POST', { id: people[0].id })
+        check((await req(session, '/v1/board')).status === 401, 'board: a removed member is signed out')
+      }
       // Tickets: one person per ticket, and a history of the work that other tools can read.
       {
         const req = (token: string, path: string, method = 'GET', body?: unknown) =>

@@ -37,6 +37,8 @@ const FAKE = `#!/usr/bin/env node
 const fs = require('fs'), path = require('path'), { execFileSync } = require('child_process')
 const args = process.argv.slice(2)
 if (args.includes('--version')) { console.log('0.0.0 (e2e stand-in)'); process.exit(0) }
+// The first-run check asks whether you are signed in: answer it, or this would treat the question as a task and commit here.
+if (args[0] === 'auth') { console.log('{"loggedIn":true}'); process.exit(0) }
 if (args.includes('--strict-mcp-config') && args.includes('-p') && !(args[1] || '').startsWith('Share these')) { const q = fs.readFileSync(0, 'utf8'); console.log(q.includes('every task is now in') ? 'Both finished tasks do what they asked; the editorconfig was declined.' : 'VERDICT: meets the task\\n- the report matches'); process.exit(0) }
 if (args[0] === '-p') { const n = (args[1].match(/^\\d+\\. /gm) || []).length - (args[1].match(/People:[\\s\\S]*?Tasks:/)[0].match(/^\\d+\\. /gm) || []).length; const who = args[1].match(/People:[\\s\\S]*?Tasks:/)[0].match(/^\\d+\\. /gm).length; console.log(JSON.stringify(Array.from({ length: n }, (_, i) => i % who))); process.exit(0) }
 const prompt = args[args.length - 1] || ''

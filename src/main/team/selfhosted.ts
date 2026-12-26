@@ -1,6 +1,6 @@
 import type { AgentDef } from '../../shared/agents'
 import type { ProfileDef } from '../../shared/profiles'
-import type { OldVersion, ContextEntry, ContextSet, Decision, Learning, Member, Presence, SharedTool, SkillFile, TeamInfo, TeamSkill, ToolDraft } from '../../shared/types'
+import type { OldVersion, ContextEntry, ContextSet, Decision, Learning, Member, Presence, SharedTool, SkillFile, TeamInfo, TeamSkill, ToolDraft, WorkReport } from '../../shared/types'
 import type { Person, QueueReply, SharedQueue, SharedQueueDraft } from '../../shared/sharedqueue'
 import { http, type AddResult, type Claim, type TeamBackend } from './backend'
 
@@ -265,6 +265,19 @@ export class SelfHostedBackend implements TeamBackend {
 
   async replyQueue(id: string, answer: QueueReply['answer'], hash: string, tasks: QueueReply['tasks'], reports: QueueReply['reports']): Promise<void> {
     await this.call('/v1/queues/reply', 'POST', { id, answer, hash, tasks, reports })
+  }
+
+  async reportWork(rows: WorkReport[]): Promise<void> {
+    if (rows.length) await this.call('/v1/work', 'PUT', rows)
+  }
+
+  async stopSharingTokens(): Promise<void> {
+    await this.call('/v1/work/tokens', 'DELETE')
+  }
+
+  async boardLink(name: string): Promise<string> {
+    const { code } = await this.call<{ code: string }>('/v1/board/link', 'POST', { name })
+    return `${await this.base()}/board#code=${encodeURIComponent(code)}`
   }
 
   async upsertPresence(rows: Presence[]): Promise<void> {

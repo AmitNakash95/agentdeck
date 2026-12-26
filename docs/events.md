@@ -18,10 +18,11 @@ All requests take `Authorization: Bearer <token>`, the same member or admin toke
 | Field | |
 |---|---|
 | `seq`, `at` | Order and time |
-| `type` | `session.started`, `session.status`, `session.ended`, `ticket.claimed`, `ticket.released` |
+| `type` | `session.started`, `session.status`, `session.ended`, `ticket.claimed`, `ticket.released`, `pr.updated`. Ignore types you don't know |
 | `repo`, `user`, `session`, `agent` | Who and where |
 | `status` | `running`, `waiting` or `exited`, when known |
 | `tickets` | Linear ids or GitHub issues, when the session has any |
+| `pr` | On `pr.updated`: `number`, `state`, `checks` |
 
 Events carry no free text: no titles, branch names, prompts, replies or code. Within version 1, fields are only added. A session that disappears without saying so (a closed laptop) has no `session.ended`.
 

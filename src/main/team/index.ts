@@ -2,7 +2,7 @@ import { chmodSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { readSaved, writeWhole } from '../safe-write'
 import { hostname, userInfo } from 'node:os'
 import { join } from 'node:path'
-import type { Decision, Learning, Member, Presence, Session, TeamConfig, TeamInfo, TeamStatus, TeamSummary, TicketHolder } from '../../shared/types'
+import type { Decision, Learning, Member, Presence, Session, TeamConfig, TeamInfo, TeamStatus, TeamSummary, TicketHolder, WorkReport } from '../../shared/types'
 import { AGENTS, sharedTitle, ticketsOf } from '../../shared/types'
 import { approvedOnly, decisionKind, lessonEvent, normText, suggestionVerdict, type Verdict } from '../../shared/review'
 import { PRESENCE_TTL_MS, type TeamBackend } from './backend'
@@ -48,6 +48,11 @@ export class Team {
   /** Why what is queued did not upload the last time it was tried. */
   private pendingReason?: string
   private published = new Set<string>()
+  /** What the team board was last told about each session, to send only changes. */
+  private reported = new Map<string, string>()
+  private hasBoard: boolean | null = null
+  /** A session's token counts by model, when you share them; set by the app. */
+  tokensFor: (s: Session) => WorkReport['tokens'] = () => null
   /** The repositories this team accepts (its admin's list; empty: any). */
   rules: string[] = []
   private rulesAt = 0
@@ -99,6 +104,8 @@ export class Team {
     chmodSync(this.configFile, 0o600) // holds the token
     this.lastError = undefined
     if (old.kind !== backend.kind) this.published.clear()
+    this.reported.clear()
+    this.hasBoard = null
     await this.learnName()
     await this.flush()
     return this.status()
@@ -554,6 +561,48 @@ export class Team {
     }).catch(() => undefined)
     for (const id of gone) this.published.delete(id)
     for (const id of liveIds) this.published.add(id)
+    await this.report(sessions)
+  }
+
+  /** Tells the team board about ticket sessions, ended ones too: their pull request is often merged later. Best effort. */
+  private async report(sessions: Session[]): Promise<void> {
+    if (!this.backend.reportWork) return
+    const mine = sessions.filter((s) => s.ticket && !s.hidden && !this.lockReason(s.repoKey, s.repo))
+    if (!mine.length) return
+    this.hasBoard ??= await this.info().then(
+      (i) => !!i?.features?.includes('board'),
+      () => null
+    )
+    if (!this.hasBoard) return
+    const changed = mine.flatMap((s) => {
+      const pr = s.branchState?.pr
+      const row: WorkReport = {
+        id: s.id,
+        repo: s.repoKey,
+        user: this.config.user,
+        agent: s.agent,
+        tickets: ticketsOf(s).map((t) => t.identifier),
+        pr: pr ? { number: pr.number, state: pr.state, checks: pr.checks } : null,
+        tokens: this.tokensFor(s)
+      }
+      const text = JSON.stringify(row)
+      return this.reported.get(s.id) === text ? [] : [{ row, text }]
+    })
+    if (!changed.length) return
+    await this.attempt(() => this.backend.reportWork!(changed.map((c) => c.row))).then(
+      () => changed.forEach((c) => this.reported.set(c.row.id, c.text)),
+      () => undefined
+    )
+  }
+
+  async stopSharingTokens(): Promise<void> {
+    this.reported.clear()
+    await this.backend.stopSharingTokens?.().catch(() => undefined)
+  }
+
+  async boardUrl(): Promise<string> {
+    if (!this.backend.boardLink || !(await this.info())?.features?.includes('board')) throw new Error('The team board needs a team server that is up to date: re-run its setup or deploy script.')
+    return this.backend.boardLink(this.config.user)
   }
 
   /** Who else has which ticket: the team's claims, and what teammates' live sessions work on. */

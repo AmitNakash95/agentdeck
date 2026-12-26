@@ -445,6 +445,32 @@ function Manual({ config: initial, onSaved, fixed }: { config: TeamConfig; onSav
   )
 }
 
+/** The team board in the browser, and whether your token counts go to it. */
+function Board({ teamId }: { teamId: string }) {
+  const [share, setShare] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => void window.api.settings().then((s) => setShare(s.settings.shareTokens)), [])
+  return (
+    <section aria-label="Team board">
+      <h3>Team board</h3>
+      <p className="muted">Who is on which ticket, pull requests and history, in your browser.</p>
+      <button type="button" onClick={() => (setError(''), void window.api.openBoard(teamId).catch((e) => setError(cleanError(e))))}>
+        Open team board
+      </button>
+      <label className="check-row">
+        <input
+          type="checkbox"
+          checked={share}
+          onChange={(e) => (setShare(e.target.checked), void window.api.setSettings({ shareTokens: e.target.checked }))}
+        />
+        Share my token counts from ticket sessions
+      </label>
+      <p className="muted">Only you see yours per ticket. Others see totals for 5 or more tickets from 3 or more people. Turning this off removes what you shared. Applies to all your team servers.</p>
+      {error && <p className="warn" role="alert">{error}</p>}
+    </section>
+  )
+}
+
 function Connected({ team, onLeave }: { team: TeamSummary; onLeave: () => void }) {
   const [info, setInfo] = useState<TeamInfo | null>(null)
   const [members, setMembers] = useState<Member[]>([])
@@ -554,6 +580,9 @@ function Connected({ team, onLeave }: { team: TeamSummary; onLeave: () => void }
       )}
 
       {info?.role === 'member' && <p className="muted">Ask your team admin to invite more people.</p>}
+
+      {info?.features?.includes('board') && <Board teamId={team.id} />}
+      {info?.features?.includes('claims') && !info.features.includes('board') && <p className="muted">Update the team server to get the team board.</p>}
 
       {info && !isSupabase && team.backend !== 'local' && <RepoLock teamId={team.id} admin={info.role === 'admin'} />}
 

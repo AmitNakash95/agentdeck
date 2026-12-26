@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Team board
+
+**Update the team server** to get it.
+
+- **A board in your browser**, served by your own team server: who is on which ticket, its pull request and checks, and
+  each ticket's history. Open it from **Team → Open team board**, or at `<server>/board`. It looks like the app: light
+  and dark, search, filters, and a layout that fits a phone.
+- **Token counts are each person's choice** (off by default). You see yours per ticket; others see totals only for 5 or
+  more tickets from 3 or more people.
+- The event feed gains a `pr.updated` event.
+- Not on Supabase teams.
+
 ## 0.9.1
 
 - **The first-run check says when Claude Code or Codex is installed but not signed in**, with the command that signs in

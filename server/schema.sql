@@ -229,3 +229,28 @@ create table if not exists profile_defs (
   updated_at  timestamptz not null default now(),
   primary key (owner, id)
 );
+
+-- The team board: one row per ticket session, kept after it ends. No free text. Tokens are shown to their owner per ticket, and to
+-- others only as totals over several people (server/board.mjs).
+create table if not exists session_work (
+  session     text primary key,
+  repo        text not null,
+  member      text not null,
+  user_name   text not null,
+  agent       text not null,
+  tickets     text[] not null,
+  pr          jsonb,
+  tokens      jsonb,
+  updated_at  timestamptz not null default now()
+);
+create index if not exists session_work_recent on session_work (updated_at);
+alter table work_events add column if not exists pr jsonb;
+
+-- Sign-ins for the board page: a one-time link code, or the read-only session it becomes. Only hashes are stored.
+create table if not exists board_keys (
+  hash        text primary key,
+  member_id   uuid,
+  admin_hash  text,
+  name        text not null,
+  expires_at  timestamptz not null
+);

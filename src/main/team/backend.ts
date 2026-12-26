@@ -1,4 +1,4 @@
-import type { BackendKind, Decision, Learning, Presence } from '../../shared/types'
+import type { BackendKind, Decision, Learning, Presence, WorkReport } from '../../shared/types'
 
 /**
  * Team storage. Every backend stores the same two things:
@@ -31,6 +31,10 @@ export interface TeamBackend {
   /** Who holds which ticket. mine is left out where the backend cannot tell who asks (Supabase: one shared key). */
   listClaims?(): Promise<Claim[]>
   releaseClaims?(what: { ticket?: string; session?: string }): Promise<void>
+  /** The team board (team servers): what ticket sessions did, and a one-time code that signs a browser in. */
+  reportWork?(rows: WorkReport[]): Promise<void>
+  stopSharingTokens?(): Promise<void>
+  boardLink?(name: string): Promise<string>
   upsertPresence(rows: Presence[]): Promise<void>
   removePresence(ids: string[]): Promise<void>
   /** repos 'all': every live session in the team, on any project. */
