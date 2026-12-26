@@ -287,3 +287,18 @@ describe('Team: the decision history', () => {
     expect(await team.decisions(repo)).toEqual([])
   })
 })
+
+describe('Team: editing lesson details', () => {
+  it('tidies and keeps them on this computer, replaces them all, and refuses a bad one', async () => {
+    const { team } = fresh()
+    const { id: d1 } = await team.addLearning({ repo, text: 'Run migrations', session: 's', agent: 'claude', title: 'Old', commit: 'abcdef1' })
+    const read = async () => (await team.learnings(repo)).find((l) => l.id === d1)!
+    await expect(team.decide(repo, d1, 'approve', undefined, { source: 'javascript:alert(1)' })).rejects.toThrow(/https/)
+    await team.decide(repo, d1, 'approve', undefined, { title: ' New ', commit: '', topics: [' export ', ''], repos: ['GitHub.com/Acme/Other'] })
+    expect(await read()).toMatchObject({ title: 'New', topics: ['export'], repos: ['github.com/acme/other'] })
+    expect((await read()).commit).toBeUndefined()
+    for (const [bad, why] of [[{ title: 'x'.repeat(121) }, /title/], [{ commit: 'nope' }, /commit/], [{ checkedOn: '2999-01-01' }, /date/], [{ topics: Array.from({ length: 11 }, (_, i) => `t${i}`) }, /Topics/]] as const) {
+      await expect(team.decide(repo, d1, 'approve', undefined, bad)).rejects.toThrow(why)
+    }
+  })
+})

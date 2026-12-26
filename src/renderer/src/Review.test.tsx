@@ -295,3 +295,28 @@ describe('Lesson details', () => {
     expect(reviewDecide).toHaveBeenCalledWith('personal', 'github.com/acme/app', 'c', 'approve', undefined)
   })
 })
+
+describe('Editing lesson details', () => {
+  it('saves an approved lesson’s details with its text, lists split at commas', async () => {
+    const { reviewDecide } = open(view({ approved: [item('c', { title: 'Old', topics: ['export'] })] }))
+    await screen.findByText('Lesson a')
+    await userEvent.click(screen.getByRole('tab', { name: /Approved/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    await userEvent.clear(screen.getByLabelText('Title'))
+    await userEvent.type(screen.getByLabelText('Also applies to'), 'github.com/acme/a, github.com/acme/b')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(reviewDecide).toHaveBeenCalledWith('personal', 'github.com/acme/app', 'c', 'approve', 'Lesson c', {
+      title: '', source: '', commit: '', checkedOn: '', repos: ['github.com/acme/a', ' github.com/acme/b'], topics: ['export']
+    })
+  })
+
+  it('cancels without saving', async () => {
+    const { reviewDecide } = open()
+    await screen.findByText('Lesson a')
+    await userEvent.click(screen.getByRole('tab', { name: /Approved/ }))
+    await userEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0])
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByLabelText('Title')).toBeNull()
+    expect(reviewDecide).not.toHaveBeenCalled()
+  })
+})

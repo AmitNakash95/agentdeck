@@ -6,7 +6,7 @@ import type { AgentHubView, AgentInput } from '../shared/agents'
 import { mkdirSync } from 'node:fs'
 import { basename, isAbsolute, join, sep } from 'node:path'
 import { BrowserWindow, Menu, Notification, app, clipboard, dialog, ipcMain, safeStorage, shell, nativeTheme, screen } from 'electron'
-import type { AgentId, AppCommand, BranchState, TeamToolsView, LoginSupport, NewSessionInput, SkillsView, TeamSkill, TeamSkillsView, Session, Settings, ToolDraft, ToolImportChoice, Ticket, TicketScope } from '../shared/types'
+import type { AgentId, AppCommand, BranchState, TeamToolsView, LoginSupport, NewSessionInput, SkillsView, TeamSkill, TeamSkillsView, Session, Settings, ToolDraft, ToolImportChoice, Ticket, TicketScope, LessonDetails } from '../shared/types'
 import { sessionMetrics } from './metrics'
 import { CLAUDE_MODELS, ollamaModels, ollamaEnv } from './commands'
 import { Projects } from './projects'
@@ -1005,7 +1005,7 @@ ipcMain.handle('review:count', () => sessions.reviewCount())
 ipcMain.handle('review:by', (_e, id: string, who: 'admin' | 'members') => teams.get(id).setReviewBy(who === 'members' ? 'members' : 'admin'))
 ipcMain.handle('review:second', (_e, id: string, on: boolean) => teams.get(id).setSecondPerson(on === true))
 ipcMain.handle('review:list', () => sessions.review())
-ipcMain.handle('review:decide', (_e, teamId: string, repo: string, id: string, action: 'approve' | 'reject', text?: string) => sessions.decide(teamId, repo, id, action, text))
+ipcMain.handle('review:decide', (_e, teamId: string, repo: string, id: string, action: 'approve' | 'reject', text?: string, details?: LessonDetails) => sessions.decide(teamId, repo, id, action, text, details))
 ipcMain.handle('tools:list', () => finder.view())
 ipcMain.handle('tools:scan', () => finder.scan())
 ipcMain.handle('tools:accept', (_e, id: string, draft: ToolDraft) => finder.accept(String(id), draft))

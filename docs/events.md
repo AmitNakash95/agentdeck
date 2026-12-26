@@ -44,7 +44,7 @@ Set `WEBHOOK_URL` (and `WEBHOOK_SECRET`) on the server to receive each event as 
 
 ## Lessons
 
-A lesson is text about one repository. It can also say a `title`, a `source` (an https address), the `commit` and `checkedOn` day it was true, more `repos`, and `topics`: with topics it is given only to work whose ticket id or branch name has one of those words.
+A lesson is text about one repository. It can also say a `title`, a `source` (an https address), the `commit` and `checkedOn` day it was true, more `repos`, and `topics`: with topics it is given only to work whose ticket id or branch name has one of those words. Edit a lesson on the Review screen to set them.
 
 A session on a ticket gets up to 8 approved lessons that fit, once: the hook reporter adds them to the agent's context, and the MCP tool `start_session` returns them. The agent says what each was worth with `mark_lesson` (or `POST /v1/lessons/mark`); a lesson called wrong shows on the Review screen until someone says it is right. A feed token can also read approved lessons (`GET /v1/learnings?repo=…`).
 

@@ -978,7 +978,7 @@ export interface Api {
   /** Whether a lesson a person saves waits for somebody else (team creator only). */
   setSecondPerson(teamId: string, on: boolean): Promise<void>
   /** Approves (with the text as edited), rejects or, for an approved lesson, removes it; returns the refreshed view. */
-  reviewDecide(teamId: string, repo: string, id: string, action: 'approve' | 'reject', text?: string): Promise<ReviewView>
+  reviewDecide(teamId: string, repo: string, id: string, action: 'approve' | 'reject', text?: string, details?: LessonDetails): Promise<ReviewView>
   tools(): Promise<ToolsView>
   scanTools(): Promise<ToolsView>
   /** Turns a suggestion on for your sessions on that project, with the draft as you edited it. */
@@ -1156,6 +1156,9 @@ export interface Learning {
   /** Sessions that were given it and called it wrong, until a person says it is right (team server). */
   wrong?: number
 }
+
+/** A lesson's optional details, as a person edits them. */
+export type LessonDetails = Pick<Learning, 'title' | 'source' | 'commit' | 'checkedOn' | 'repos' | 'topics'>
 
 /** What one entry of a project's decision history records. */
 export type DecisionKind = 'suggested' | 'saved' | 'approved' | 'edited' | 'rejected' | 'removed' | 'decision'

@@ -3,7 +3,7 @@
 ## Unreleased
 
 - **Richer lessons:** a title, where it was learned, the commit and day it was true, more repositories, and topics that
-  keep it to matching work.
+  keep it to matching work. Edit them on the Review screen, on a waiting or an approved lesson.
 - **Lessons arrive with the ticket:** the hook reporter and the MCP `start_session` tool give a session the approved
   lessons that fit its ticket, quoted as notes.
 - **Was it any use?** Agents mark a lesson helped, not needed or wrong; wrong ones show on the Review screen. The event

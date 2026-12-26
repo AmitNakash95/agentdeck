@@ -1,4 +1,4 @@
-import { AGENTS, type AgentTally, type Decision, type DecisionKind, type Learning } from './types'
+import { AGENTS, type AgentTally, type Decision, type DecisionKind, type Learning, type LessonDetails } from './types'
 
 /**
  * Suggested lessons and the decision history.
@@ -174,3 +174,34 @@ export function cleanDecision(raw: Partial<Decision> | null | undefined): Decisi
     at
   }
 }
+
+/**
+ * A person's details for a lesson, tidied, with the blank ones left out; throws naming the field that cannot be kept.
+ * server/lessons.mjs has the same rules.
+ */
+export function cleanDetails(d: LessonDetails): LessonDetails {
+  const bad = (what: string): never => {
+    throw new Error(what)
+  }
+  const list = (v: string[] | undefined, what: string, max: number, long: number): string[] | undefined => {
+    const items = [...new Set((v ?? []).map((x) => x.trim()).filter(Boolean))]
+    if (items.length > max || items.some((x) => x.length > long)) bad(`${what}: at most ${max}, ${long} characters each`)
+    return items.length ? items : undefined
+  }
+  const title = d.title?.trim()
+  if (title && title.length > 120) bad('The title is longer than 120 characters')
+  const source = d.source?.trim()
+  if (source && !/^https:\/\/[^\s]{1,490}$/.test(source)) bad('The source has to be an https address')
+  const commit = d.commit?.trim().toLowerCase()
+  if (commit && !/^[0-9a-f]{7,40}$/.test(commit)) bad('The commit is 7 to 40 letters and digits from 0-9 and a-f')
+  const checkedOn = d.checkedOn?.trim()
+  if (checkedOn && !(/^\d{4}-\d{2}-\d{2}$/.test(checkedOn) && Date.parse(checkedOn) <= Date.now() + 86_400_000)) bad('The checked date is a day that has passed, as YYYY-MM-DD')
+  const repos = list(d.repos, 'Other repositories', 20, 200)?.map((r) => r.toLowerCase())
+  const topics = list(d.topics, 'Topics', 10, 60)
+  const all = { title, source, commit, checkedOn, repos, topics }
+  return Object.fromEntries(Object.entries(all).filter(([, v]) => v)) as LessonDetails
+}
+
+/** The details of a lesson that has some, and nothing else of it. */
+export const detailsOf = ({ title, source, commit, checkedOn, repos, topics }: Learning): LessonDetails =>
+  Object.fromEntries(Object.entries({ title, source, commit, checkedOn, repos, topics }).filter(([, v]) => v !== undefined)) as LessonDetails

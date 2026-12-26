@@ -151,6 +151,22 @@ describe('SelfHostedBackend: suggested lessons and the history', () => {
     expect((await b.listLearnings('r'))[0]).toMatchObject({ title: 'Name' })
   })
 
+  it('sends edited details, and refuses where the server would drop them', async () => {
+    const seen = fakeFetch((url) => (url.pathname === '/v1/whoami' ? { ok: true, features: ['lessons'] } : { ok: true }))
+    await new SelfHostedBackend(server, 't').decideLearning(id(1), 'approve', undefined, { title: 'Name' })
+    expect(JSON.parse(seen.at(-1)!.init.body as string)).toEqual({ id: id(1), action: 'approve', meta: { title: 'Name' } })
+    fakeFetch(() => ({ ok: true, features: [] }))
+    await expect(new SelfHostedBackend(server, 't').decideLearning(id(1), 'approve', undefined, { title: 'Name' })).rejects.toThrow(/too old/)
+  })
+
+  it('replaces details on Supabase, and empties them when none are left', async () => {
+    const seen = fakeFetch(() => [{ id: id(1) }])
+    const b = new CloudBackend('https://p.supabase.co', 'k')
+    await b.decideLearning(id(1), 'approve', undefined, { title: 'Name' })
+    await b.decideLearning(id(1), 'approve', undefined, {})
+    expect(seen.map((s) => JSON.parse(s.init.body as string).meta)).toEqual([{ title: 'Name' }, null])
+  })
+
   it('approves and rejects through the decide route', async () => {
     const seen = fakeFetch(() => ({ ok: true }))
     const b = new SelfHostedBackend(server, 't')
