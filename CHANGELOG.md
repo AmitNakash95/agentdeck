@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.12.0
 
 - **Richer lessons:** a title, where it was learned, the commit and day it was true, more repositories, and topics that
   keep it to matching work. Edit them on the Review screen, on a waiting or an approved lesson.
