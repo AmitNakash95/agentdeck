@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.1
+
+- **Team server image:** a health check, so Docker shows whether the server answers.
+- **AWS deploy:** the load balancer drops invalid headers and only sends traffic to the server, inside your network.
+- **Google Cloud deploy:** the database logs connections, lock waits, checkpoints and temporary files. Re-running the
+  deploy script applies both.
+
 ## 0.10.0
 
 ### Team board

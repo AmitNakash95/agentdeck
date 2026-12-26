@@ -2,7 +2,7 @@
 // through AGENTDECK_SCREENSHOT_JS (open Settings, walk every tab, pick a style, leave Settings) and checks what the
 // app wrote to disk. Run with `npm run smoke:app`. Needs a display (any desktop; on a headless Linux box use xvfb-run).
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import electron from 'electron'
@@ -90,7 +90,8 @@ clearTimeout(timer)
 const log = out.join('')
 
 check(code === 0, `the app starts and exits cleanly after the screenshot (exit ${code})`)
-check(existsSync(shot) && statSync(shot).size > 10_000 && readFileSync(shot).subarray(1, 4).toString() === 'PNG', 'the window rendered a screenshot')
+const image = existsSync(shot) ? readFileSync(shot) : Buffer.alloc(0)
+check(image.length > 10_000 && image.subarray(1, 4).toString() === 'PNG', 'the window rendered a screenshot')
 check(/E2E-OK tabs=General,Notifications,Connections,Backup & recovery,Appearance,Accessibility look=sage/.test(log), 'Settings opens, shows all six tabs and applies the Sage style')
 check(/E2E-OK closed/.test(log), 'Escape closes Settings')
 check(/E2E-OK diagnostics/.test(log), 'Settings copies diagnostics (the whole path through the main process)')

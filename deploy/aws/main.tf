@@ -66,6 +66,8 @@ data "aws_cloudfront_origin_request_policy" "all_but_host" {
   name = "Managed-AllViewerExceptHostHeader"
 }
 
+# AWS-managed encryption; a key of your own is billed monthly.
+#trivy:ignore:AVD-AWS-0033
 resource "aws_ecr_repository" "server" {
   name                 = "agentdeck-server"
   image_tag_mutability = "IMMUTABLE"
@@ -95,16 +97,18 @@ resource "aws_security_group" "alb" {
   description = "AgentDeck load balancer: CloudFront only"
   vpc_id      = data.aws_vpc.default.id
   ingress {
+    description     = "HTTP from CloudFront"
     from_port       = 80
     to_port         = 80
     protocol        = "tcp"
     prefix_list_ids = [data.aws_ec2_managed_prefix_list.cloudfront.id]
   }
   egress {
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
+    description = "To the server, inside the VPC"
+    from_port   = 8787
+    to_port     = 8787
+    protocol    = "tcp"
+    cidr_blocks = [data.aws_vpc.default.cidr_block]
   }
 }
 
@@ -113,15 +117,19 @@ resource "aws_security_group" "task" {
   description = "AgentDeck server: from the load balancer only"
   vpc_id      = data.aws_vpc.default.id
   ingress {
+    description     = "From the load balancer"
     from_port       = 8787
     to_port         = 8787
     protocol        = "tcp"
     security_groups = [aws_security_group.alb.id]
   }
+  # Open: the image, secrets and logs are on public AWS endpoints, and a webhook may be at any address and port.
   egress {
+    description = "Outbound"
     from_port   = 0
     to_port     = 0
     protocol    = "-1"
+    #trivy:ignore:AVD-AWS-0104
     cidr_blocks = ["0.0.0.0/0"]
   }
 }
@@ -131,6 +139,7 @@ resource "aws_security_group" "db" {
   description = "AgentDeck database: from the server only"
   vpc_id      = data.aws_vpc.default.id
   ingress {
+    description     = "Postgres from the server"
     from_port       = 5432
     to_port         = 5432
     protocol        = "tcp"
@@ -145,6 +154,9 @@ resource "aws_db_subnet_group" "db" {
   subnet_ids = data.aws_subnets.default.ids
 }
 
+# No Performance Insights on the smallest instance, and the server signs in with a generated password, not IAM.
+#trivy:ignore:AVD-AWS-0133
+#trivy:ignore:AVD-AWS-0176
 resource "aws_db_instance" "db" {
   identifier                = "agentdeck"
   engine                    = "postgres"
@@ -167,6 +179,8 @@ resource "aws_db_instance" "db" {
 
 # Secrets -------------------------------------------------------------------
 
+# AWS-managed key; a key of your own is billed monthly.
+#trivy:ignore:AVD-AWS-0098
 resource "aws_secretsmanager_secret" "team_token" {
   name                    = "agentdeck/team-token"
   recovery_window_in_days = 0
@@ -176,6 +190,8 @@ resource "aws_secretsmanager_secret_version" "team_token" {
   secret_string = random_password.team_token.result
 }
 
+# AWS-managed key; a key of your own is billed monthly.
+#trivy:ignore:AVD-AWS-0098
 resource "aws_secretsmanager_secret" "database_url" {
   name                    = "agentdeck/database-url"
   recovery_window_in_days = 0
@@ -187,6 +203,8 @@ resource "aws_secretsmanager_secret_version" "database_url" {
 
 # Service -------------------------------------------------------------------
 
+# AWS-managed encryption; a key of your own is billed monthly.
+#trivy:ignore:AVD-AWS-0017
 resource "aws_cloudwatch_log_group" "server" {
   name              = "/agentdeck/server"
   retention_in_days = 30
@@ -216,6 +234,8 @@ resource "aws_iam_role_policy" "read_secrets" {
   })
 }
 
+# Container Insights is billed per metric.
+#trivy:ignore:AVD-AWS-0034
 resource "aws_ecs_cluster" "agentdeck" {
   name = "agentdeck"
 }
@@ -256,11 +276,14 @@ resource "aws_ecs_task_definition" "server" {
   }])
 }
 
+# Public on purpose: CloudFront reaches it, and its security group admits only CloudFront.
+#trivy:ignore:AVD-AWS-0053
 resource "aws_lb" "server" {
-  name               = "agentdeck"
-  load_balancer_type = "application"
-  security_groups    = [aws_security_group.alb.id]
-  subnets            = data.aws_subnets.default.ids
+  name                       = "agentdeck"
+  load_balancer_type         = "application"
+  drop_invalid_header_fields = true
+  security_groups            = [aws_security_group.alb.id]
+  subnets                    = data.aws_subnets.default.ids
 }
 
 resource "aws_lb_target_group" "server" {
@@ -276,6 +299,8 @@ resource "aws_lb_target_group" "server" {
 }
 
 # Only requests that came through CloudFront (secret header) reach the server.
+# HTTP between CloudFront and here: HTTPS needs a domain and certificate of your own, which this deploy does not ask for. People reach CloudFront over HTTPS only.
+#trivy:ignore:AVD-AWS-0054
 resource "aws_lb_listener" "http" {
   load_balancer_arn = aws_lb.server.arn
   port              = 80
@@ -324,6 +349,8 @@ resource "aws_ecs_service" "server" {
   depends_on = [aws_lb_listener_rule.from_cloudfront]
 }
 
+# No WAF: it is billed monthly. Every request but /health and the empty board page needs a token.
+#trivy:ignore:AVD-AWS-0011
 resource "aws_cloudfront_distribution" "server" {
   enabled         = true
   comment         = "AgentDeck team server"

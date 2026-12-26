@@ -159,7 +159,7 @@ describe('Team dialog: creating a team', () => {
   ] as const)('%s: shows the tools to install and the command to run', async (where, script, tool) => {
     open({}, { name: 'create', where })
     expect(await screen.findByText(tool)).toBeTruthy()
-    expect((await screen.findByText(new RegExp('/kit/' + script.replace(/\//g, '\\/')))).textContent).toContain('/kit/')
+    expect(await screen.findByText((text) => text.includes('/kit/' + script))).toBeTruthy()
     expect(screen.getByText('3. Paste the invite code it prints at the end')).toBeTruthy()
   })
 
