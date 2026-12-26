@@ -157,7 +157,7 @@ export function normalizeRemote(url: string): string {
   let u = url.trim().replace(/\.git\/?$/, '')
   const scp = /^[\w.-]+@([^:/]+):(.+)$/.exec(u) // git@host:owner/name
   if (scp) u = `${scp[1]}/${scp[2]}`
-  else u = u.replace(/^[a-z+]+:\/\//i, '').replace(/^[^@/]+@/, '').replace(/:\d+(?=\/)/, '')
+  else u = u.replace(/^[a-z+]+:\/\//i, '').replace(/^[^/]*@/, '').replace(/:\d+(?=\/)/, '')
   return u.replace(/\/+$/, '').toLowerCase()
 }
 

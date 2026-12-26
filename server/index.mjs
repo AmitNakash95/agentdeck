@@ -581,7 +581,8 @@ const routes = {
   'POST /v1/versions/restore': async (req, _url, who) => {
     admin(who, 'restore old versions')
     const { kind, id } = await body(req)
-    const [table, approve] = { skill: ['skills', approveSkill], tool: ['team_tools', approveTool], context: ['initial_context', approveContext] }[kind] ?? []
+    const kinds = { skill: ['skills', approveSkill], tool: ['team_tools', approveTool], context: ['initial_context', approveContext] }
+    const [table, approve] = (Object.hasOwn(kinds, kind) && kinds[kind]) || []
     if (!table) throw new HttpError(400, 'invalid kind')
     const vid = uid(id)
     if (!(await pool.query(`select 1 from ${table} where id = $1 and status = 'superseded'`, [vid])).rowCount) throw new HttpError(404, 'no such old version')
@@ -910,6 +911,8 @@ createServer(async (req, res) => {
         res.writeHead(401, { 'content-type': 'application/json', 'www-authenticate': 'Bearer realm="agentdeck"' })
         return res.end(JSON.stringify({ error: 'invalid token' }))
       }
+      // The tools here write. A sign-in that only reads (the board's, its link code, a feed token) has no use for them.
+      if (who.feed || who.board || who.link) return send(403, { error: 'this sign-in only reads' })
       const [status, out] = await handleMcp(await body(req), who, req.headers)
       if (out === undefined) {
         res.writeHead(status)

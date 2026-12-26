@@ -20,7 +20,7 @@ export function normalizeRepo(input) {
   let u = oneLine(input ?? '').replace(/\.git\/?$/, '')
   const scp = /^[\w.-]+@([^:/]+):(.+)$/.exec(u)
   if (scp) u = `${scp[1]}/${scp[2]}`
-  else u = u.replace(/^[a-z+]+:\/\//i, '').replace(/^[^@/]+@/, '').replace(/:\d+(?=\/)/, '')
+  else u = u.replace(/^[a-z+]+:\/\//i, '').replace(/^[^/]*@/, '').replace(/:\d+(?=\/)/, '')
   return u.replace(/\/+$/, '').toLowerCase()
 }
 
