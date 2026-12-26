@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Security
+
+- A read-only board sign-in (and its one-time link code) could write through the server's `/mcp` endpoint. `/mcp` now refuses every read-only sign-in.
+- A git remote with `@` inside its password no longer leaves part of the password in the repository's name.
+- Restoring a version with an unknown kind answers 400 instead of 500.
+
 **Update the team server** to get the first two.
 
 - **A read-only token** for tools that follow the work: `POST /v1/feed-token` (admins) reads claims and events, nothing

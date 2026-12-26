@@ -66,3 +66,7 @@ describe('the hook reporter', () => {
     expect(ticketOf('main', { AGENTDECK_TICKET: 'acme/app#3' })).toBe('acme/app#3')
   })
 })
+
+it('never keeps part of a password from a remote address', () => {
+  expect(repoKey('https://user:pa@ss@github.com/Acme/Shop.git')).toBe('github.com/acme/shop')
+})
