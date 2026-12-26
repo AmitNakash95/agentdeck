@@ -66,7 +66,7 @@ beforeEach(() => {
   })
   vi.stubGlobal('setInterval', (fn: () => void) => timers.push(fn))
   vi.stubGlobal('clearInterval', () => undefined)
-  vi.stubGlobal('CSS', { escape: (s: string) => s.replace(/"/g, '\\"') })
+  vi.stubGlobal('CSS', { escape: (s: string) => s.replace(/[\\"]/g, '\\$&') })
   vi.stubGlobal('fetch', async (path: string, init: { headers: { authorization: string } }) => {
     asked.push(`${path} ${init.headers.authorization}`)
     const key = path.split('?')[0]
