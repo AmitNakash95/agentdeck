@@ -25,7 +25,9 @@ export const eventRow = (r) => ({
   agent: r.agent,
   ...(r.status ? { status: r.status } : {}),
   ...(r.tickets.length ? { tickets: r.tickets } : {}),
-  ...(r.pr ? { pr: r.pr } : {})
+  ...(r.pr ? { pr: r.pr } : {}),
+  ...(r.lessons ? { lessons: r.lessons } : {}),
+  ...(r.mark ? { mark: r.mark } : {})
 })
 
 export function work({ pool, webhookUrl, webhookSecret, send = fetch }) {
@@ -39,10 +41,10 @@ export function work({ pool, webhookUrl, webhookSecret, send = fetch }) {
     )
   }
 
-  async function record(type, { repo, user, session, agent, status = null, tickets = [], pr = null }) {
+  async function record(type, { repo, user, session, agent, status = null, tickets = [], pr = null, lessons = null, mark = null }) {
     const { rows } = await pool.query(
-      'insert into work_events (type, repo, user_name, session, agent, status, tickets, pr) values ($1, $2, $3, $4, $5, $6, $7, $8) returning *',
-      [type, repo, user, session, agent, status, tickets, pr && JSON.stringify(pr)]
+      'insert into work_events (type, repo, user_name, session, agent, status, tickets, pr, lessons, mark) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning *',
+      [type, repo, user, session, agent, status, tickets, pr && JSON.stringify(pr), lessons, mark]
     )
     deliver(eventRow(rows[0]))
   }

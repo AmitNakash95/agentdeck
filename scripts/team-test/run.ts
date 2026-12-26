@@ -150,6 +150,34 @@ if (process.env.SKIP_DOCKER) {
         const board = (await (await fetch(`${server}/v1/board`, { headers: { authorization: `Bearer ${dana.config.token}` } })).json()) as { tickets: { ticket: string; myTokens?: number; pr: unknown }[] }
         const row = board.tickets.find((t) => t.ticket === 'ENG-77')
         check(work.ok && row?.myTokens === 10 && !row.pr, `agent token: shares its counts, sets no pull request (${work.status} ${row?.myTokens})`)
+        // Lessons with details, a second person, delivery by ticket and marks.
+        const as = async (token: string, method: string, path: string, body?: unknown) => {
+          const r = await fetch(`${server}${path}`, { method, headers: { authorization: `Bearer ${token}` }, body: body === undefined ? undefined : JSON.stringify(body) })
+          return { status: r.status, data: (await r.json().catch(() => null)) as any }
+        }
+        const dt = dana.config.token!
+        const lesson = { id: randomUUID(), repo: 'github.com/acme/lessons', text: 'Run migrations before tests', author: 'x', session: 's', agent: 'claude', createdAt: new Date().toISOString(), title: 'Migrations', source: 'https://github.com/acme/lessons/pull/1', commit: 'ABCDEF1', checkedOn: '2026-01-02', repos: ['github.com/acme/other'], topics: ['export'] }
+        check((await as(dt, 'POST', '/v1/learnings', { ...lesson, id: randomUUID(), source: 'javascript:alert(1)' })).status === 400, 'lessons: a source must be https')
+        check((await as(adminToken, 'POST', '/v1/settings/review', { secondPerson: true })).data?.secondPerson === true, 'lessons: the creator asks for a second person')
+        check((await as(dt, 'POST', '/v1/learnings', lesson)).data?.waiting === true, 'lessons: a person’s own lesson waits')
+        await as(adminToken, 'POST', '/v1/settings/review', { reviewBy: 'members' })
+        check((await as(dt, 'POST', '/v1/learnings/decide', { id: lesson.id, action: 'approve' })).status === 409, 'lessons: nobody approves their own')
+        check((await as(adminToken, 'POST', '/v1/learnings/decide', { id: lesson.id, action: 'approve' })).status === 200, 'lessons: someone else does')
+        const elsewhere = (await as(dt, 'GET', '/v1/learnings?repo=github.com/acme/other')).data
+        check(elsewhere?.[0]?.title === 'Migrations' && elsewhere[0].commit === 'abcdef1', 'lessons: found under the other repository, with its details')
+        const give = (session: string, ticket: string, branch: string) => as(dt, 'POST', '/v1/lessons/give', { session, repo: 'github.com/acme/lessons', ticket, branch })
+        check((await give('picked-1', 'ENG-1', 'fix-login')).data?.lessons.length === 0, 'lessons: a topic lesson stays out of other work')
+        check((await give('picked-2', 'ENG-2', 'export-job')).data?.lessons[0]?.id === lesson.id, 'lessons: and reaches work on its topic')
+        check((await as(dt, 'POST', '/v1/lessons/mark', { lesson: lesson.id, mark: 'wrong' })).status === 200, 'lessons: marked')
+        check((await as(adminToken, 'POST', '/v1/lessons/mark', { lesson: lesson.id, mark: 'helped' })).status === 404, 'lessons: only by someone who was given it')
+        check((await as(dt, 'GET', '/v1/learnings?repo=github.com/acme/lessons')).data?.[0]?.wrong === 1, 'lessons: a wrong mark shows on the lesson')
+        const trail = (await as(token, 'GET', '/v1/events?ticket=ENG-2')).data.events as { type: string; user: string; mark?: string; lessons?: string[] }[]
+        check(trail.some((e) => e.type === 'lessons.given' && e.lessons?.[0] === lesson.id) && trail.some((e) => e.type === 'lesson.marked' && e.mark === 'wrong' && !e.user), 'lessons: the events say what was given and marked, not by whom')
+        const read = await as(token, 'GET', '/v1/learnings?review=1&repo=github.com/acme/lessons')
+        check(read.status === 200 && read.data.every((l: { status?: string }) => !l.status), 'feed token: reads approved lessons only')
+        const mcpStart = await as(dt, 'POST', '/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'start_session', arguments: { repo: 'github.com/acme/lessons', title: 'export', ticket: 'ENG-3', branch: 'export' } } })
+        check(mcpStart.data?.result?.structuredContent?.lessons?.length === 1, 'mcp: starting on a ticket gives its lessons')
+        await as(adminToken, 'POST', '/v1/settings/review', { secondPerson: false, reviewBy: 'admin' })
         await call(adminToken, 'DELETE', '/v1/feed-token')
         check((await call(token, 'GET', '/v1/events')).status === 401, 'feed token: revoked')
       }

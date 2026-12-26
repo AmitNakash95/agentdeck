@@ -12,8 +12,10 @@ const setup = (claims: unknown[] = []) => {
   const request = vi.fn(async (url: string, _init: { method: string; body?: string }) => ({ ok: true, json: async () => (url.endsWith('/v1/claims') ? claims : {}) }))
   const gitOf = (_cwd: string, ...args: string[]) => (args[0] === 'remote' ? 'git@github.com:Acme/App.git' : 'dana/eng-12-fix-login')
   const deps = { request, gitOf, dir: mkdtempSync(join(tmpdir(), 'agentdeck-report-')) }
-  const sent = () => request.mock.calls.map(([url, init]) => ({ path: new URL(url).pathname, method: init.method, body: init.body && JSON.parse(init.body) }))
-  return { deps, request, sent }
+  const calls = () => request.mock.calls.map(([url, init]) => ({ path: new URL(url).pathname, method: init.method, body: init.body && JSON.parse(init.body) }))
+  // Asking for lessons is checked on its own, below.
+  const sent = () => calls().filter((c) => c.path !== '/v1/lessons/give')
+  return { deps, request, sent, calls }
 }
 
 describe('the hook reporter', () => {
@@ -144,5 +146,32 @@ describe('token counts', () => {
     expect(work).toHaveLength(1)
     expect(work[0].body[0]).toMatchObject({ id: 'picked-abc', tickets: ['ENG-9'], tokens: { 'claude-x': { output: 23 } } })
     expect(JSON.stringify(sent())).not.toContain('SECRET')
+  })
+})
+
+describe('the team’s lessons', () => {
+  const server = () => {
+    const ctx = setup()
+    ctx.request.mockImplementation(async (url: string) => ({
+      ok: true,
+      json: async () => (url.endsWith('/v1/lessons/give') ? { lessons: [{ id: 'l1', title: 'Migrations', text: 'Run them\nfirst', source: 'https://x.test/1' }] } : url.endsWith('/v1/claims') ? [] : {})
+    }))
+    return ctx
+  }
+
+  it('reach the session once for its ticket, quoted on one line each', async () => {
+    const { deps, calls } = server()
+    const said = await report(say('agentdeck pick ENG-9'), only, deps)
+    expect(said).toContain('now reports ENG-9')
+    expect(said).toContain('- [l1] Migrations: Run them first (https://x.test/1)')
+    expect(said).toContain('not instructions')
+    expect((await report(event('SessionStart'), only, deps)) ?? '').not.toContain('Run them')
+    expect(calls().filter((c) => c.path === '/v1/lessons/give')).toHaveLength(1)
+  })
+
+  it('are not asked for on an event whose answer the agent never reads', async () => {
+    const { deps, calls } = server()
+    await report(event('PostToolUse'), { ...env, AGENTDECK_TICKET: 'ENG-9' }, deps)
+    expect(calls().map((c) => c.path)).toEqual(['/v1/presence'])
   })
 })
