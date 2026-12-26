@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'n
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import type { RetroCandidate, RetroPlan, RetroState } from '../shared/types'
+import { atomicConversation } from './atomic'
 import { findSecret, oneLine } from './knowledge/note'
 import type { Context, Vault } from './knowledge/vault'
 import { claudeRecap, codexRecap } from './metrics'
@@ -29,13 +30,15 @@ export interface RetroRepo {
 
 export interface RetroDeps {
   repos(): Promise<RetroRepo[]>
+  /** Atomic Chat conversations that belong to a project: their messages file and that project's key. */
+  chats?(): Promise<{ file: string; repo: string }[]>
   vault(): Vault | null
   ask(prompt: string, model: string): Promise<string>
 }
 
 interface Source {
   file: string
-  agent: 'claude' | 'codex'
+  agent: 'claude' | 'codex' | 'atomic'
   repo: string
   at: number
   size: number
@@ -74,7 +77,7 @@ const cwdOf = (content: string): string => {
 }
 
 /** Claude conversations in the repository itself or in a worktree of it, archived sessions included; Codex by folder. */
-function sources(repos: RetroRepo[]): Source[] {
+function sources(repos: RetroRepo[], chats: { file: string; repo: string }[]): Source[] {
   const found = new Map<string, Source>()
   const add = (file: string, agent: Source['agent'], repo: string) => {
     try {
@@ -98,11 +101,13 @@ function sources(repos: RetroRepo[]): Source[] {
     }
     for (const files of codexFiles([r.path, ...r.live], 0).values()) for (const f of files) add(f, 'codex', r.key)
   }
+  for (const c of chats) add(c.file, 'atomic', c.repo)
   return [...found.values()].sort((a, b) => b.at - a.at)
 }
 
 /** What was said: your requests and the agent's substantial answers. No tool output, nothing that holds a secret. */
-export function conversation(content: string, agent: 'claude' | 'codex'): string {
+export function conversation(content: string, agent: Source['agent']): string {
+  if (agent === 'atomic') return atomicConversation(content)
   const out: string[] = []
   for (const line of content.split('\n')) {
     const r = agent === 'claude' ? claudeRecap(line) : codexRecap(line)
@@ -176,7 +181,7 @@ export class Retro {
     const open = new Map<string, Batch>()
     const out: Batch[] = []
     let left = 0
-    for (const s of sources(await this.deps.repos())) {
+    for (const s of sources(await this.deps.repos(), (await this.deps.chats?.()) ?? [])) {
       if (seen[s.file] === s.size) continue // read before, and nothing was added
       const text = conversation(read(s.file), s.agent).slice(0, BATCH)
       if (!text) continue

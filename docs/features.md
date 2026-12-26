@@ -37,6 +37,7 @@ Everything the app does, in detail. New here? Start with the [README](../README.
 - **Own ports and names**: every session gets `AGENTDECK_PORT` (a block of ten from 4100) and `AGENTDECK_SUFFIX` for database or container names, and its agent is told to use them.
 - **Previous versions** of team skills, tools and initial context are kept; the admin can read and restore them on the team screen (team servers).
 - **Hide a session** from teammates (New session → More options, or the session's menu); team lessons still reach it.
+- **Atomic Chat:** its conversations of the last week are listed in Overview, read from this computer. One that belongs to a project (found from the folder an agent chat worked in, or chosen by you) is shown under **Who is on what** while it is live, and is read by **Build from past work**. Your team sees that you are working in it only if you switch that on, and never a title.
 - **Agents outside AgentDeck** show up too, with a [hook script](events.md#agents-outside-agentdeck) for Claude Code and Codex, and other tools can read the team's [work history](events.md).
 - **Recall**: agents ask who else is working (`parallel_work`) and search what earlier sessions concluded (`recall`), so nothing is investigated twice. Kept on your computer.
 

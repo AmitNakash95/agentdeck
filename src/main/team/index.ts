@@ -2,7 +2,8 @@ import { chmodSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { readSaved, writeWhole } from '../safe-write'
 import { hostname, userInfo } from 'node:os'
 import { join } from 'node:path'
-import type { Decision, Learning, Member, Presence, Session, TeamConfig, TeamInfo, TeamStatus, TeamSummary, TicketHolder, WorkReport, LessonDetails } from '../../shared/types'
+import { atomicPresence } from '../atomic'
+import type { AtomicChat, Decision, Learning, Member, Presence, Session, TeamConfig, TeamInfo, TeamStatus, TeamSummary, TicketHolder, WorkReport, LessonDetails } from '../../shared/types'
 import { AGENTS, sharedTitle, ticketsOf } from '../../shared/types'
 import { approvedOnly, decisionKind, lessonEvent, normText, suggestionVerdict, type Verdict, cleanDetails, detailsOf } from '../../shared/review'
 import { PRESENCE_TTL_MS, type TeamBackend } from './backend'
@@ -48,6 +49,8 @@ export class Team {
   /** Why what is queued did not upload the last time it was tried. */
   private pendingReason?: string
   private published = new Set<string>()
+  /** Your Atomic Chat conversations the team currently sees. */
+  private publishedChats = new Set<string>()
   /** What the team board was last told about each session, to send only changes. */
   private reported = new Map<string, string>()
   private hasBoard: boolean | null = null
@@ -574,6 +577,23 @@ export class Team {
     for (const id of gone) this.published.delete(id)
     for (const id of liveIds) this.published.add(id)
     await this.report(sessions)
+  }
+
+  /** Lists your live Atomic Chat conversations on this team's projects, and withdraws the rest. Best effort. */
+  async publishChats(chats: AtomicChat[]): Promise<void> {
+    if (!chats.length && !this.publishedChats.size) return
+    await this.refreshRules()
+    const who = { user: this.config.user, machine: this.machine, cloud: this.backend.kind === 'cloud' }
+    const rows = atomicPresence(chats, who).filter((r) => !this.lockReason(r.repo))
+    const live = new Set(rows.map((r) => r.id))
+    const gone = [...this.publishedChats].filter((id) => !live.has(id))
+    await this.attempt(async () => {
+      await this.backend.upsertPresence(rows)
+      await this.backend.removePresence(gone)
+    }).then(
+      () => (this.publishedChats = live),
+      () => undefined
+    )
   }
 
   /** Tells the team board about ticket sessions, ended ones too: their pull request is often merged later. Best effort. */

@@ -50,7 +50,7 @@ export function RetroBox() {
       <span className="setting-text retro">
         <span className="setting-label">Build from past work</span>
         <span className="setting-hint">
-          Claude reads the conversations your agents already had on your projects and drafts notes for people: decisions, gotchas, fixes and how-tos, not agent chatter. You choose which are saved.
+          Claude reads the conversations your agents already had on your projects, and your Atomic Chat conversations that belong to one, and drafts notes for people: decisions, gotchas, fixes and how-tos, not agent chatter. You choose which are saved.
         </span>
         {plan && (
           <span className="setting-hint">

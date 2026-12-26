@@ -3,7 +3,7 @@ import { readSaved, writeWhole } from '../safe-write'
 import { userInfo } from 'node:os'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
-import type { Presence, Session, TeamConfig, TeamsView, TicketHolder } from '../../shared/types'
+import type { AtomicChat, Presence, Session, TeamConfig, TeamsView, TicketHolder } from '../../shared/types'
 import { decodeInvite } from './invite'
 import { Team } from './index'
 
@@ -187,6 +187,10 @@ export class Teams {
    * Teammates' live sessions, per team, on every project of that team: people in AgentDeck and remote agents over
    * MCP, including projects you have no session on yet.
    */
+  async publishChats(chats: AtomicChat[]): Promise<void> {
+    await Promise.all(this.all().map((t) => (t.id === PERSONAL ? undefined : t.publishChats(chats.filter((c) => c.teamId === t.id)))))
+  }
+
   async ticketHolders(): Promise<TicketHolder[]> {
     const held = await Promise.all(this.all().map((t) => (t.id === PERSONAL ? Promise.resolve([]) : t.ticketHolders())))
     return held.flat()

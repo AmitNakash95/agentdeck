@@ -14,6 +14,7 @@ import { SharedQueues, suggest } from './sharedqueue'
 import { Github } from './github'
 import { Inbox } from './inbox'
 import { Retro } from './retro'
+import { AtomicChoices, atomicChats, atomicProject, AtomicThreads, type AtomicProject, type Thread } from './atomic'
 import { askAgent, Supervisor } from './supervisor'
 import type { Consent, Person, SharedQueueDraft, SupervisorConfig } from '../shared/sharedqueue'
 import { releasesUrl, Updates } from './updates'
@@ -863,7 +864,42 @@ async function referenceNotes(): Promise<void> {
   await knowledge.importReferences(refs).catch(() => 0)
 }
 const oneLineText = (s: string) => s.replace(/\s+/g, ' ').trim().slice(0, 1500)
+
+// Atomic Chat: conversations in another app, read from its folder on this computer.
+const atomicThreads = new AtomicThreads()
+const atomicChoices = new AtomicChoices(join(HOME, 'atomic.json'))
+/** A separate instance (AGENTDECK_HOME: tests, demos) never reads your real chats, only a folder it is given. */
+const readThreads = (): Thread[] => (process.env.AGENTDECK_HOME && !process.env.AGENTDECK_ATOMIC_DIR ? [] : atomicThreads.list())
+const atomicProjects = async (): Promise<AtomicProject[]> =>
+  (await projects.list(sessionRepos())).map((p) => ({ ...p, worktrees: join(WORKTREES, slug(basename(p.path))) }))
+async function listChats() {
+  const threads = readThreads()
+  if (!threads.length) return []
+  // The same team a session on that repository goes to, a single team from before several included.
+  return atomicChats(threads, await atomicProjects(), atomicChoices.all()).map((c) => (c.repoKey ? { ...c, teamId: teams.teamFor(c.repoKey, true) } : c))
+}
+const shareChats = async () => teams.publishChats(settings.atomicShare ? await listChats() : [])
+setInterval(() => void shareChats().catch(() => undefined), 30_000)
+ipcMain.handle('atomic:list', () => listChats())
+ipcMain.handle('atomic:assign', async (_e, id: string, path: string | null) => {
+  if (!readThreads().some((t) => t.id === id)) throw new Error('That conversation is gone.')
+  if (path && !(await atomicProjects()).some((p) => p.path === path)) throw new Error('Choose one of your projects.')
+  atomicChoices.set(id, path === null ? null : String(path))
+  void shareChats().catch(() => undefined)
+  return listChats()
+})
+
 const retro = new Retro(join(HOME, 'retro.json'), {
+  chats: async () => {
+    const threads = readThreads()
+    if (!threads.length) return []
+    const known = await atomicProjects()
+    const choices = atomicChoices.all()
+    return threads.flatMap((t) => {
+      const { project } = atomicProject(t, known, choices)
+      return project ? [{ file: t.file, repo: project.key }] : []
+    })
+  },
   repos: async () => {
     const open = sessions.list()
     return (await projects.list(sessionRepos())).map((p) => ({
@@ -950,6 +986,7 @@ function updateSettings(patch: Partial<Settings>): Settings {
   settings = next
   apply(prev, next)
   if (prev.shareTokens && !next.shareTokens) for (const t of teams.all()) void t.stopSharingTokens()
+  if (prev.atomicShare !== next.atomicShare) void shareChats().catch(() => undefined)
   if (prev.knowledgeDir !== next.knowledgeDir || prev.knowledgeEmbeddings !== next.knowledgeEmbeddings) setTimeout(() => void sessions.refreshAllLearnings().then(() => sessions.refreshDigests()), 0)
   if (prev.checkUpdates !== next.checkUpdates) updates?.schedule(next.checkUpdates)
   if (prev.autoUpdate !== next.autoUpdate) void updates?.setAuto(next.autoUpdate)

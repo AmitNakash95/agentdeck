@@ -404,6 +404,8 @@ html[data-platform='win32'] body { font-family: 'Segoe UI Variable', 'Segoe UI',
 .row-item { display: flex; align-items: center; gap: 10px; width: 100%; text-align: start; background: transparent; border: 1px solid transparent; box-shadow: none; border-radius: 11px; padding: 8px 10px; }
 .row-item:hover { background: rgba(var(--ink), 0.05); border-color: transparent; }
 .row-main { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.atomic-project { flex: none; max-width: 130px; font-size: 12px; }
+.atomic-share { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 12px; }
 .row-main strong { font-weight: 560; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row-main .muted { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .since { color: var(--t-amber); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }

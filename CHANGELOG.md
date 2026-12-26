@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Atomic Chat:** conversations from the app show in Overview, go under a project (from the folder they worked in, or
+  your choice), appear on the board while live, and count in Build from past work. Telling your team is off by default.
+
 ## 0.12.0
 
 - **Richer lessons:** a title, where it was learned, the commit and day it was true, more repositories, and topics that

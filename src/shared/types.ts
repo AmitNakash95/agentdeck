@@ -554,6 +554,23 @@ export interface QueueTask extends TaskProposal {
   error?: string
 }
 
+/** A conversation in the Atomic Chat app, which AgentDeck follows but did not start. */
+export interface AtomicChat {
+  id: string
+  title: string
+  model: string
+  /** When something was last said. */
+  at: number
+  status: SessionStatus
+  /** The project was found from the folder the conversation worked in. */
+  auto: boolean
+  /** You said it belongs to no project. */
+  ignored: boolean
+  path?: string
+  repoKey?: string
+  teamId?: string
+}
+
 /** A repository you can start work on. */
 export interface Project {
   path: string
@@ -629,6 +646,8 @@ export interface Settings {
   notifyTools: boolean
   /** Send your token counts to your team server's board: you see yours per ticket, others only large totals (off by default). */
   shareTokens: boolean
+  /** Teammates see that you work in Atomic Chat, on the projects its conversations belong to (off by default). Never their titles. */
+  atomicShare: boolean
   /** Scheduled lessons backups into backupDir (empty: ~/Documents/AgentDeck backups). */
   backupSchedule: 'off' | 'daily' | 'weekly'
   backupDir: string
@@ -716,6 +735,7 @@ export const DEFAULT_SETTINGS: Settings = {
   notifyLessons: true,
   notifyTools: false,
   shareTokens: false,
+  atomicShare: false,
   backupSchedule: 'off',
   backupDir: '',
   backupKeep: 30,
@@ -1048,6 +1068,10 @@ export interface Api {
   /** Opens the team server's board in the browser, signed in. */
   openBoard(teamId: string): Promise<void>
   teamPresence(): Promise<Presence[]>
+  /** Your Atomic Chat conversations of the last week, read from this computer. */
+  atomicChats(): Promise<AtomicChat[]>
+  /** The conversation's project folder; '' for "not a project", null to go by its folder again. */
+  atomicAssign(id: string, path: string | null): Promise<AtomicChat[]>
   learnings(id: string): Promise<Learning[]>
   /** Tells the agent about its new lessons, now or when it finishes its turn. */
   sendNews(id: string): Promise<void>
