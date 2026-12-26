@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.10.1
 
 - **Team server image:** a health check, so Docker shows whether the server answers.
 - **AWS deploy:** the load balancer drops invalid headers and only sends traffic to the server, inside your network.

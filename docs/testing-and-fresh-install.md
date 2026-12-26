@@ -7,7 +7,7 @@ Scope is what the unit tests are meant to reach: `src/main/**`, `src/shared/**` 
 `npm run smoke`, `npm run smoke:app` and `npm run test:team` instead and are excluded
 (`main/index.ts`, `menu.ts`, `tray.ts`, `sessions.ts`, `kit.ts`, `agents.ts`, `team/ssh.ts`, `team/setup.ts`, `knowledge/mcp-main.ts`).
 
-| | Now (0.10.0) |
+| | Now (0.10.1) |
 |---|---|
 | Tests | 1123 |
 | Lines | 99.3% |
