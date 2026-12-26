@@ -24,6 +24,9 @@ Search by ticket, repository or person (press `/`), narrow to one repository or 
 Off by default. Turn on **Share my token counts from ticket sessions** on the team screen; it applies to all your team
 servers, and turning it off removes what you shared.
 
+Sessions outside the app share theirs when the [hook reporter](events.md) has `AGENTDECK_TOKENS=1`. Unsetting it stops
+new counts; to remove the ones already there, call `DELETE /v1/work/tokens` with your own member token.
+
 | Who | Sees |
 |---|---|
 | You | Your own tokens on each ticket |
