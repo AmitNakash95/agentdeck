@@ -93,6 +93,12 @@ Write the tasks, pick who is in, decide who does what and press **Go**. A team s
 
 Shared plans need a team server: see [Start a team](#start-a-team-about-two-minutes) below and [all features](docs/features.md) for the details.
 
+### Follow the work on a board
+
+A team server also serves a board at `<server>/board`: who is on which ticket, where its pull request stands, and each
+ticket's history. Open it from **Team → Open team board**. It shows no titles, branch names, prompts or code.
+[Details](docs/board.md)
+
 ### Let the team learn once
 
 1. **An agent learns something.** A session finds that the tests hang unless the database container is up, and suggests it as a lesson.
@@ -273,6 +279,7 @@ npm run dist           # unsigned, unpacked app for this OS in dist/
 | Updates (announce, install on your click) | `src/main/updates.ts`, `src/main/self-update.ts` |
 | Parallel work: task queue, proposed subtasks, done check, overlaps, ports, recall | `src/main/orchestrator.ts`, `src/main/parallel.ts`, `src/main/ports.ts`, `src/renderer/src/Queue.tsx`, `src/renderer/src/AddTasks.tsx` |
 | Shared queues; new and published projects | `src/main/sharedqueue.ts`, `server/queues.mjs`, `scripts/e2e-queue.mjs` (`npm run e2e:queue`), `src/renderer/src/SharedQueues.tsx`, `src/main/projects.ts` |
+| Team board | `server/board.mjs`, `server/web/`, `scripts/e2e-board.mjs` (`npm run e2e:board`) |
 | Your own agents: definitions, run reports, private server copies | `src/shared/agents.ts`, `src/main/agent-hub.ts`, `src/renderer/src/Agents.tsx`, `server/agents.mjs` |
 | Profiles: your own setup on top of Claude Code | `src/shared/profiles.ts`, `src/main/profiles.ts`, `src/renderer/src/Profiles.tsx`, `server/agents.mjs`, `docs/design/profiles.md` |
 | Team skills; backups versioned in git | `src/main/skills.ts`, `src/main/gitbackup.ts` |

@@ -26,6 +26,7 @@ print_invite() { # print_invite <url> <token> <kind> <team>
   echo
   echo "────────────────────────────────────────────────────────────"
   echo " Your team server is live at $1"
+  echo " Team board (who is on which ticket): $1/board"
   echo
   echo " In AgentDeck: click Team (bottom left) → Join a team → paste this admin invite code:"
   echo

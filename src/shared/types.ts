@@ -627,6 +627,8 @@ export interface Settings {
   notifyLessons: boolean
   /** A new team-tool suggestion (off by default). */
   notifyTools: boolean
+  /** Send your token counts to your team server's board: you see yours per ticket, others only large totals (off by default). */
+  shareTokens: boolean
   /** Scheduled lessons backups into backupDir (empty: ~/Documents/AgentDeck backups). */
   backupSchedule: 'off' | 'daily' | 'weekly'
   backupDir: string
@@ -713,6 +715,7 @@ export const DEFAULT_SETTINGS: Settings = {
   notifyTeam: true,
   notifyLessons: true,
   notifyTools: false,
+  shareTokens: false,
   backupSchedule: 'off',
   backupDir: '',
   backupKeep: 30,
@@ -1040,6 +1043,8 @@ export interface Api {
   oldVersions(teamId: string): Promise<OldVersion[]>
   restoreVersion(teamId: string, kind: OldVersion['kind'], id: string): Promise<void>
   releaseTicket(teamId: string, ticket: string): Promise<void>
+  /** Opens the team server's board in the browser, signed in. */
+  openBoard(teamId: string): Promise<void>
   teamPresence(): Promise<Presence[]>
   learnings(id: string): Promise<Learning[]>
   /** Tells the agent about its new lessons, now or when it finishes its turn. */
@@ -1193,6 +1198,18 @@ export interface ReviewView {
   approved: ReviewItem[]
   history: (Decision & { teamId: string; teamName: string })[]
   tally: AgentTally[]
+}
+
+/** One ticket session as the team board keeps it, after the session ends too. No free text. */
+export interface WorkReport {
+  id: string
+  repo: string
+  user: string
+  agent: AgentId
+  tickets: string[]
+  pr: { number: number; state: PrInfo['state']; checks: PrChecks } | null
+  /** By model, only when you share token counts. */
+  tokens: Record<string, TokenCounts> | null
 }
 
 /** One running session, published so teammates see who is working on what. */

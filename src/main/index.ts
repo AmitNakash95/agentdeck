@@ -1,7 +1,7 @@
 import { TEAMWORK_FILE, BOARD_FILE } from './orchestrator'
 import { archived, restoreArchived } from './recovery'
 import { resolveAgent } from './agents'
-import { AGENTS, MODEL_NAME, type PublishTarget } from '../shared/types'
+import { AGENTS, MODEL_NAME, type PublishTarget, type WorkReport } from '../shared/types'
 import type { AgentHubView, AgentInput } from '../shared/agents'
 import { mkdirSync } from 'node:fs'
 import { basename, isAbsolute, join, sep } from 'node:path'
@@ -219,6 +219,21 @@ ipcMain.handle('queue:remove', (_e, id: string) => orchestrator.remove(id))
 ipcMain.handle('queue:pause', (_e, paused: boolean) => orchestrator.pause(paused === true))
 ipcMain.handle('sessions:recheck', (_e, id: string) => orchestrator.recheck(id))
 sessions.remoteDefault = () => settings.remoteControlDefault
+
+// Reading a transcript costs something, so a session's counts are read at most every five minutes.
+const tokenCache = new Map<string, { at: number; value: WorkReport['tokens'] }>()
+teams.tokensFor = (s) => {
+  if (!settings.shareTokens) return null
+  let hit = tokenCache.get(s.id)
+  if (!hit || Date.now() - hit.at > 5 * 60_000) {
+    const m = sessionMetrics(s)
+    const value = m?.byModel ?? (m ? { [m.model ?? 'unknown']: m.tokens } : null)
+    hit = { at: Date.now(), value }
+    // An agent that has not written its first reply yet is asked again, not remembered as nothing for five minutes.
+    if (value && Object.values(value).some((t) => Object.values(t).some(Boolean))) tokenCache.set(s.id, hit)
+  }
+  return hit.value
+}
 setToolSource(() => finder.exportState())
 let scanning: ReturnType<typeof setTimeout> | undefined
 /** Looks for team-tool ideas in the background; runs at most once per minute. */
@@ -934,6 +949,7 @@ function updateSettings(patch: Partial<Settings>): Settings {
   const prev = settings
   settings = next
   apply(prev, next)
+  if (prev.shareTokens && !next.shareTokens) for (const t of teams.all()) void t.stopSharingTokens()
   if (prev.knowledgeDir !== next.knowledgeDir || prev.knowledgeEmbeddings !== next.knowledgeEmbeddings) setTimeout(() => void sessions.refreshAllLearnings().then(() => sessions.refreshDigests()), 0)
   if (prev.checkUpdates !== next.checkUpdates) updates?.schedule(next.checkUpdates)
   if (prev.autoUpdate !== next.autoUpdate) void updates?.setAuto(next.autoUpdate)
@@ -1072,6 +1088,12 @@ ipcMain.handle('team:setupRemote', async (e, target: { host?: unknown; port?: un
 ipcMain.handle('team:presence', () => sessions.teamPresence())
 ipcMain.handle('team:forRepo', async (_e, repo: string) => teams.teamFor(await repoKey(knownFolder(String(repo)))))
 ipcMain.handle('team:ticketHolders', () => teams.ticketHolders())
+ipcMain.handle('team:openBoard', async (_e, teamId: string) => {
+  const url = await teams.get(String(teamId)).boardUrl()
+  // Only a web address is handed to the browser.
+  if (!/^https?:\/\//.test(url)) throw new Error('This team server has no web address.')
+  await shell.openExternal(url)
+})
 ipcMain.handle('team:releaseTicket', (_e, teamId: string, ticket: string) => teams.get(String(teamId)).releaseTicket(String(ticket)))
 ipcMain.handle('sessions:learnings', (_e, id: string) => sessions.learnings(id))
 ipcMain.handle('sessions:sendNews', (_e, id: string) => sessions.sendNews(id))

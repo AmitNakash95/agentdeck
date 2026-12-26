@@ -252,3 +252,17 @@ describe('team list', () => {
     expect((screen.getByText('Personal').closest('button') as HTMLButtonElement).disabled).toBe(true)
   })
 })
+
+describe('team screen: the board', () => {
+  it('opens it, and shares token counts only when asked', async () => {
+    const openBoard = vi.fn(() => Promise.reject(new Error('no web address')))
+    const setSettings = vi.fn(() => Promise.resolve({}))
+    open({ info: { ...info('member'), features: ['claims', 'board'] }, api: { openBoard, setSettings, settings: vi.fn(() => Promise.resolve({ settings: { shareTokens: false } })) } })
+    const share = await screen.findByRole('checkbox', { name: /Share my token counts/ })
+    expect((share as HTMLInputElement).checked).toBe(false)
+    await userEvent.click(share)
+    expect(setSettings).toHaveBeenCalledWith({ shareTokens: true })
+    await userEvent.click(screen.getByRole('button', { name: 'Open team board' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('no web address')
+  })
+})

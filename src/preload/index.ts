@@ -35,6 +35,7 @@ const api: Api = {
   oldVersions: (teamId) => ipcRenderer.invoke('team:oldVersions', teamId),
   restoreVersion: (teamId, kind, id) => ipcRenderer.invoke('team:restoreVersion', teamId, kind, id),
   releaseTicket: (teamId, ticket) => ipcRenderer.invoke('team:releaseTicket', teamId, ticket),
+  openBoard: (teamId) => ipcRenderer.invoke('team:openBoard', teamId),
   learnings: (id) => ipcRenderer.invoke('sessions:learnings', id),
   sendNews: (id) => ipcRenderer.invoke('sessions:sendNews', id),
   showInMain: (command) => ipcRenderer.send('main:show', command),

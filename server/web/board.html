@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>AgentDeck team board</title>
+  <link rel="icon" href="mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="board.css">
+</head>
+<body>
+  <form id="signin" class="signin glass" hidden>
+    <img src="mark.svg" alt="" width="84" height="84">
+    <h1>Team board</h1>
+    <p class="muted">In AgentDeck, choose <b>Team → Open team board</b>.<br>Or paste your invite code or token here.</p>
+    <label for="code" class="sr">Invite code or token</label>
+    <input id="code" type="password" autocomplete="off" spellcheck="false" required placeholder="Invite code or token">
+    <button type="submit" class="primary">Open the board</button>
+    <p id="signin-error" class="error" role="alert" hidden></p>
+  </form>
+
+  <div id="app" class="app" hidden>
+    <aside class="sidebar glass">
+      <div class="brand"><img src="mark.svg" alt="" width="44" height="44"><span><strong>AgentDeck</strong><small id="team"></small></span></div>
+      <nav class="tabs" aria-label="View">
+        <button type="button" data-view="board" aria-pressed="true"></button>
+        <button type="button" data-view="tokens" aria-pressed="false"></button>
+      </nav>
+      <div class="search">
+        <label for="search" class="sr">Search tickets</label>
+        <input id="search" type="search" placeholder="Search tickets" autocomplete="off">
+        <kbd aria-hidden="true">/</kbd>
+      </div>
+      <button type="button" id="mine" class="toggle" aria-pressed="false"></button>
+      <p class="group-title" id="repos-title">Repositories</p>
+      <div id="repos" class="repos" role="group" aria-labelledby="repos-title"></div>
+      <div class="footer">
+        <span class="me"><span id="avatar" class="avatar" aria-hidden="true"></span><span id="who"></span></span>
+        <button type="button" id="theme" class="icon-button"></button>
+        <button type="button" id="out" class="icon-button" title="Sign out" aria-label="Sign out"></button>
+      </div>
+    </aside>
+
+    <main class="content glass">
+      <header class="page">
+        <div>
+          <h1 id="title">Board</h1>
+          <p id="subtitle" class="muted"></p>
+        </div>
+        <p id="live" class="live" role="status"><span class="dot"></span><span></span></p>
+      </header>
+      <p id="error" class="error" role="alert" hidden></p>
+
+      <section id="view-board">
+        <div id="tiles" class="tiles"></div>
+        <div id="columns" class="columns"></div>
+        <div id="empty" class="empty" hidden></div>
+      </section>
+
+      <section id="view-tokens" hidden>
+        <p id="rule" class="note"></p>
+        <div id="totals" class="totals"></div>
+      </section>
+    </main>
+  </div>
+
+  <dialog id="sheet" class="sheet" aria-labelledby="sheet-title">
+    <header>
+      <div>
+        <h2 id="sheet-title"></h2>
+        <p id="sheet-repo" class="muted"></p>
+      </div>
+      <button type="button" id="close" class="icon-button" title="Close" aria-label="Close"></button>
+    </header>
+    <div id="sheet-facts" class="facts"></div>
+    <h3>History</h3>
+    <ol id="events" class="timeline"></ol>
+  </dialog>
+
+  <script src="board.js"></script>
+</body>
+</html>

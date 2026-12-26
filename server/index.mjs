@@ -9,6 +9,7 @@ import { normalizeRule, refusal, RepoRules, ruleSql } from './repos.mjs'
 import { queueRoutes } from './queues.mjs'
 import { agentRoutes, profileRoutes } from './agents.mjs'
 import { MAX_LISTED, TICKET, work } from './work.mjs'
+import { board } from './board.mjs'
 import { ContextError, TEAM_SCOPE, contextInput, contextRow } from './context.mjs'
 import { decisionRow, norm, record, verdict } from './review.mjs'
 import { badValue, oneLine, pathsClash, requestUrl } from './input.mjs'
@@ -106,7 +107,8 @@ async function identify(req) {
 
 async function lookup(raw) {
   const given = Buffer.from(raw)
-  if (tokens.some((t) => t.length === given.length && timingSafeEqual(t, given))) return { role: 'admin', name: 'admin', owner: true }
+  if (tokens.some((t) => t.length === given.length && timingSafeEqual(t, given))) return { role: 'admin', name: 'admin', owner: true, adminHash: sha256(raw) }
+  if (teamBoard.isKey(raw)) return teamBoard.identify(raw)
   if (raw.startsWith(AGENT_PREFIX)) return agent(raw)
   const { rows } = await pool.query('select id, name, role from members where token_hash = $1 and revoked_at is null', [sha256(raw)])
   return rows[0] ? { role: rows[0].role, name: rows[0].name, id: rows[0].id } : null
@@ -346,9 +348,27 @@ async function roomToPropose(table, who) {
   if (rows[0].n >= 50) throw new HttpError(429, 'you have 50 proposals waiting; an admin needs to review some first')
 }
 
+const BOARD_ROUTES = new Set(['GET /v1/board', 'GET /v1/events'])
 const AGENT_ROUTES = new Set(['PUT /v1/presence', 'DELETE /v1/presence', 'GET /v1/claims'])
 
+const teamBoard = board({ pool, log, body, HttpError, tokens: tokens.map(String), helpers: { line, str, oneOf, tickets, acceptRepo, acceptedOnly, ownerOf, AGENTS } })
+
+// The board's page. It holds no data: everything it shows comes from the API, with the reader's own sign-in.
+const PAGES = Object.fromEntries(
+  [['/board', 'board.html', 'text/html'], ['/board.js', 'board.js', 'text/javascript'], ['/board.css', 'board.css', 'text/css'], ['/mark.svg', 'mark.svg', 'image/svg+xml']].map(([path, file, type]) => [
+    path,
+    { type: `${type}; charset=utf-8`, text: readFileSync(new URL(`./web/${file}`, import.meta.url)) }
+  ])
+)
+const PAGE_HEADERS = {
+  'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'no-referrer',
+  'cache-control': 'no-cache'
+}
+
 const routes = {
+  ...teamBoard.routes,
   // A token to give a remote agent, instead of your own.
   'POST /v1/agent-token': async (req, _url, who) => {
     const { name } = await body(req)
@@ -526,7 +546,7 @@ const routes = {
     return { ok: true }
   },
 
-  'GET /v1/whoami': async (_req, _url, who) => ({ ok: true, role: who.role, owner: !!who.owner, name: who.name, team: process.env.TEAM_NAME ?? 'AgentDeck team', review: true, reviewBy: await reviewBy(), features: ['claims', 'versions', 'agent-tokens'] }),
+  'GET /v1/whoami': async (_req, _url, who) => ({ ok: true, role: who.role, owner: !!who.owner, name: who.name, team: process.env.TEAM_NAME ?? 'AgentDeck team', review: true, reviewBy: await reviewBy(), features: ['claims', 'versions', 'agent-tokens', 'board'] }),
 
   // What newer approvals replaced: skills, team tools and initial context. The admin can read and restore them.
   'GET /v1/versions': async (_req, _url, who) => {
@@ -858,6 +878,11 @@ createServer(async (req, res) => {
   try {
     if (!url) return send(400, { error: 'bad request' })
     if (url.pathname === '/health') return send(200, { ok: true })
+    const page = req.method === 'GET' && Object.hasOwn(PAGES, url.pathname) && PAGES[url.pathname]
+    if (page) {
+      res.writeHead(200, { ...PAGE_HEADERS, 'content-type': page.type })
+      return res.end(page.text)
+    }
     if (url.pathname === '/mcp') {
       // Streamable HTTP without server-sent streams: POST in, JSON out. GET (a stream) is not offered.
       if (req.method !== 'POST') {
@@ -880,7 +905,10 @@ createServer(async (req, res) => {
     if (!route) return send(404, { error: 'not found' })
     const who = await identify(req)
     if (!who) return send(401, { error: 'invalid token' })
-    if (who.agent && !AGENT_ROUTES.has(`${req.method} ${url.pathname}`)) return send(403, { error: 'an agent token cannot do this' })
+    const asked = `${req.method} ${url.pathname}`
+    if (who.agent && !AGENT_ROUTES.has(asked)) return send(403, { error: 'an agent token cannot do this' })
+    // A board sign-in reads the board, and a link code does nothing but become one.
+    if ((who.board && !BOARD_ROUTES.has(asked)) || (who.link && asked !== 'POST /v1/board/session')) return send(403, { error: 'this sign-in only reads the board' })
     send(200, await route(req, url, who))
   } catch (e) {
     if (e instanceof HttpError) return send(e.status, { error: e.message })

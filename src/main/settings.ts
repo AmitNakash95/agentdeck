@@ -46,6 +46,7 @@ export function sanitize(raw: unknown): Settings {
     notifyTeam: bool(r.notifyTeam, d.notifyTeam),
     notifyLessons: bool(r.notifyLessons, d.notifyLessons),
     notifyTools: bool(r.notifyTools, d.notifyTools),
+    shareTokens: bool(r.shareTokens, d.shareTokens),
     backupSchedule: pick(r.backupSchedule, ['off', 'daily', 'weekly'] as const, d.backupSchedule),
     backupDir: typeof r.backupDir === 'string' ? r.backupDir.slice(0, 1024) : d.backupDir,
     backupGit: typeof r.backupGit === 'boolean' ? r.backupGit : d.backupGit,
