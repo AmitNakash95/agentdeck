@@ -66,6 +66,8 @@ resource "random_password" "team_token" {
   special = false
 }
 
+# A public address with no authorized networks: only the IAM-authorized connector gets in. A private address needs a VPC connector, which costs money.
+#trivy:ignore:AVD-GCP-0017
 resource "google_sql_database_instance" "db" {
   name                = "agentdeck"
   database_version    = "POSTGRES_17"
@@ -75,6 +77,26 @@ resource "google_sql_database_instance" "db" {
     tier    = var.db_tier
     edition = "ENTERPRISE"
     backup_configuration { enabled = true }
+    database_flags {
+      name  = "log_checkpoints"
+      value = "on"
+    }
+    database_flags {
+      name  = "log_connections"
+      value = "on"
+    }
+    database_flags {
+      name  = "log_disconnections"
+      value = "on"
+    }
+    database_flags {
+      name  = "log_lock_waits"
+      value = "on"
+    }
+    database_flags {
+      name  = "log_temp_files"
+      value = "0"
+    }
     ip_configuration {
       # Reached only through the IAM-authorized Cloud SQL connector; no authorized networks.
       ipv4_enabled = true
