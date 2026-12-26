@@ -22,7 +22,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const children = []
 let failed = 0
 // What a check says can quote the page or the server: keep it to one line.
-const check = (ok, what) => (console.log(ok ? 'ok  ' : 'FAIL', String(what).replace(/\n|\r/g, ' ')), ok || failed++)
+const check = (ok, what) => (console.log(ok ? 'ok  ' : 'FAIL', String(what).replace(/\n|\r/g, '')), ok || failed++)
 
 async function until(what, fn, ms = 60_000) {
   const end = Date.now() + ms
