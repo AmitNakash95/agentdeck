@@ -159,3 +159,6 @@ create policy "team reads events" on work_events for select to anon, authenticat
 revoke all on ticket_claims, work_events from anon, authenticated;
 grant select, delete on ticket_claims to anon, authenticated;
 grant select on work_events to anon, authenticated;
+
+-- A lesson's optional details (title, source, commit, checkedOn, repos, topics).
+alter table learnings add column if not exists meta jsonb;

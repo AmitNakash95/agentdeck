@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, realpathSync, statS
 import { basename, delimiter, dirname, join } from 'node:path'
 import { EventEmitter } from 'node:events'
 import * as pty from 'node-pty'
-import { AGENTS, MODEL_NAME, sharedTitle, usesClaude, type AgentId, type BranchState, type Insights, type Learning, type NewSessionInput, type ReviewItem, type ReviewView, type Session } from '../shared/types'
+import { AGENTS, MODEL_NAME, sharedTitle, usesClaude, type AgentId, type BranchState, type Insights, type Learning, type NewSessionInput, type ReviewItem, type ReviewView, type Session, LessonDetails } from '../shared/types'
 import { approvedOnly, tally } from '../shared/review'
 import { SESSION_FILE, findPr, nextStep, prNumber, sessionContext, upstreamOf } from './branch'
 import * as g from './git'
@@ -1074,10 +1074,10 @@ export class SessionManager extends EventEmitter {
   }
 
   /** A person's decision on a lesson. Sessions get the new LEARNINGS.md at once. */
-  async decide(teamId: string, repo: string, id: string, action: 'approve' | 'reject', text?: string): Promise<ReviewView> {
+  async decide(teamId: string, repo: string, id: string, action: 'approve' | 'reject', text?: string, details?: LessonDetails): Promise<ReviewView> {
     const team = this.teams.get(teamId)
     if (!(await team.canReview())) throw new Error(`Only the admin of ${team.name} approves and rejects lessons`)
-    await team.decide(repo, id, action, text)
+    await team.decide(repo, id, action, text, details)
     await this.refreshLearnings(team.id, repo).catch(() => '')
     return this.review()
   }

@@ -146,6 +146,7 @@ The command carries an agent token: the agent shows under your name, can only su
 |---|---|
 | `start_session` / `update_session` / `end_session` | Register its work on a project: it appears in every teammate's sidebar (tagged *remote*) and Overview, with status (working or waiting for a person), title and branch, until it ends |
 | `list_sessions` / `list_projects` | See who (people and agents) is on what, before starting duplicate work |
+| `mark_lesson` | Say whether a lesson your session was given helped, was not needed, or is wrong |
 | `team_lessons` / `save_lesson` | Read the team's approved lessons for a repo, and suggest a new one (a person approves it first; a repeat of one already saved, waiting or rejected is dropped) |
 | `team_info` | Team name, its own name and role |
 | `invite_member` / `remove_member` | Admin tokens only: add or remove members and their agents |
@@ -188,7 +189,7 @@ On Windows and Linux use Ctrl for ⌘ (and Ctrl+Shift for ⇧⌘).
 - **Initial context only with an admin's approval.** A shared preprompt steers every teammate's agent, so on a team server a member's change reaches nobody until the admin has read and approved it. Only a fixed sentence is put on the agent's command line, never the text itself; attached files are plain data, copied under checked names, never made executable or run.
 - **Skills only with an admin's approval.** On a team server, a member's skill reaches nobody until the admin has read and approved it; the server refuses file paths that leave the skill's folder. On your computer its hooks, `allowed-tools` and inline commands are removed, so it cannot run or pre-approve anything.
 - **Attested releases.** Today's builds are not signed with a developer certificate (they are when one is set). Every file has a Sigstore build-provenance attestation and a checksum ([how to verify](docs/RELEASING.md#verifying-a-download)). An unsigned build updates itself after checking the checksum listed in the release, so it trusts whoever can publish a release here.
-- **Lessons are notes, not orders, and agents' lessons wait for a person.** Agents get every approved lesson quoted, with a header saying they never outrank you. A lesson an agent writes is only a suggestion until a person approves it, so one agent cannot teach the next one something you never saw.
+- **Lessons are notes, not orders, and agents' lessons wait for a person.** Agents get every approved lesson quoted, with a header saying they never outrank you. A lesson an agent writes is only a suggestion until a person approves it, so one agent cannot teach the next one something you never saw. A team can also require that somebody else approves a person's own lesson.
 - **Hardened app.** A sandboxed renderer with a strict CSP; Electron fuses set (no running as Node, ASAR integrity); `~/.agentdeck` and backups readable only by you.
 - **Small attack surface.** The team server image is Alpine with Node and the app only (no npm), scanned for vulnerabilities on every change.
 - **Checked on every change.** CI on macOS, Linux and Windows; CodeQL, Trivy, gitleaks, npm audit, zizmor and OpenSSF Scorecard; Dependabot; actions pinned to SHAs.

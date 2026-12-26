@@ -1,4 +1,4 @@
-import type { BackendKind, Decision, Learning, Presence, WorkReport } from '../../shared/types'
+import type { BackendKind, Decision, Learning, Presence, WorkReport, LessonDetails } from '../../shared/types'
 
 /**
  * Team storage. Every backend stores the same two things:
@@ -23,7 +23,7 @@ export interface TeamBackend {
    */
   addLearning(learning: Learning, replace?: boolean): Promise<AddResult | void>
   /** Approves a suggested lesson (with its text as edited), or rejects it; rejecting an approved lesson removes it from sessions. */
-  decideLearning(id: string, action: 'approve' | 'reject', text?: string): Promise<void>
+  decideLearning(id: string, action: 'approve' | 'reject', text?: string, details?: LessonDetails): Promise<void>
   /** The decision history: append-only, per project or 'all'. since: only entries at or after this time. */
   listDecisions(repo: string | 'all', since?: string): Promise<Decision[]>
   /** Adds one entry to the history. An id that exists is left alone; entries are never changed or removed. */

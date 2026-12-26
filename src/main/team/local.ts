@@ -1,6 +1,6 @@
 import { appendFileSync, mkdirSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import type { Decision, Learning, Presence } from '../../shared/types'
+import type { Decision, Learning, Presence, LessonDetails } from '../../shared/types'
 import { writeWhole } from '../safe-write'
 import type { TeamBackend } from './backend'
 
@@ -74,13 +74,15 @@ export class LocalBackend implements TeamBackend {
     addRow(join(this.dir, file), learning)
   }
 
-  async decideLearning(id: string, action: 'approve' | 'reject', text?: string): Promise<void> {
+  async decideLearning(id: string, action: 'approve' | 'reject', text?: string, details?: LessonDetails): Promise<void> {
     for (const f of readdirSync(this.dir).filter((x) => x.endsWith('.jsonl'))) {
       const found = this.read(f)
       const at = found.findIndex((l) => l.id === id)
       if (at < 0) continue
       const { status: _status, ...rest } = found[at]
-      found[at] = action === 'approve' ? { ...rest, ...(text !== undefined ? { text } : {}) } : { ...rest, status: 'rejected' }
+      // Details given replace all of the old ones, so a field can be emptied.
+      const { title: _t, source: _s, commit: _c, checkedOn: _d, repos: _r, topics: _o, ...bare } = rest
+      found[at] = action === 'approve' ? { ...(details ? { ...bare, ...details } : rest), ...(text !== undefined ? { text } : {}) } : { ...rest, status: 'rejected' }
       writeWhole(join(this.dir, f), found.map((l) => JSON.stringify(l) + '\n').join(''))
       return
     }

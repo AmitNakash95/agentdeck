@@ -1,6 +1,6 @@
 import type { AgentDef } from '../../shared/agents'
 import type { ProfileDef } from '../../shared/profiles'
-import type { OldVersion, ContextEntry, ContextSet, Decision, Learning, Member, Presence, SharedTool, SkillFile, TeamInfo, TeamSkill, ToolDraft, WorkReport } from '../../shared/types'
+import type { OldVersion, ContextEntry, ContextSet, Decision, Learning, Member, Presence, SharedTool, SkillFile, TeamInfo, TeamSkill, ToolDraft, WorkReport, LessonDetails } from '../../shared/types'
 import type { Person, QueueReply, SharedQueue, SharedQueueDraft } from '../../shared/sharedqueue'
 import { http, type AddResult, type Claim, type TeamBackend } from './backend'
 
@@ -206,8 +206,14 @@ export class SelfHostedBackend implements TeamBackend {
     await this.call('/v1/settings/review', 'POST', { reviewBy: who })
   }
 
-  async decideLearning(id: string, action: 'approve' | 'reject', text?: string): Promise<void> {
-    await this.call('/v1/learnings/decide', 'POST', { id, action, ...(text !== undefined ? { text } : {}) })
+  async setSecondPerson(on: boolean): Promise<void> {
+    await this.call('/v1/settings/review', 'POST', { secondPerson: on })
+  }
+
+  async decideLearning(id: string, action: 'approve' | 'reject', text?: string, details?: LessonDetails): Promise<void> {
+    // An older server would answer ok and drop them.
+    if (details && !(await this.whoami()).features?.includes('lessons')) throw new Error('this team server is too old to keep lesson details; update it (re-run its setup or deploy script)')
+    await this.call('/v1/learnings/decide', 'POST', { id, action, ...(text !== undefined ? { text } : {}), ...(details ? { meta: details } : {}) })
   }
 
   async listDecisions(repo: string, since?: string): Promise<Decision[]> {

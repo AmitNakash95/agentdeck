@@ -202,6 +202,19 @@ describe('Team screen: repositories and remote agents', () => {
     expect(screen.getByText(/accepts only these repositories/)).toBeTruthy()
   })
 
+  it('the creator asks for a second person on lessons, and sees why it could not be changed', async () => {
+    const setSecondPerson = vi.fn<(t: string, on: boolean) => Promise<void>>(() => Promise.resolve())
+    team({ teamInfo: vi.fn(() => Promise.resolve({ ok: true, role: 'admin', owner: true, name: 'Amit', team: 'Acme', secondPerson: false })), repoRules: vi.fn(() => Promise.resolve([])), setSecondPerson })
+    const box = (await screen.findByRole('checkbox', { name: /somebody else approves it/ })) as HTMLInputElement
+    await userEvent.click(box)
+    expect(setSecondPerson).toHaveBeenCalledWith('t1', true)
+    await waitFor(() => expect(box.checked).toBe(true))
+    setSecondPerson.mockRejectedValueOnce(new Error('403: only the creator'))
+    await userEvent.click(box)
+    expect(await screen.findByText(/only the creator/)).toBeTruthy()
+    expect(box.checked).toBe(true)
+  })
+
   it('shows why a rule was refused', async () => {
     team({ repoRules: vi.fn(() => Promise.resolve([])), addRepoRule: vi.fn(() => Promise.reject(new Error('400: use host/owner/name'))) })
     await userEvent.type(await screen.findByLabelText('Repository to accept'), 'github.com')

@@ -2,9 +2,9 @@ import { chmodSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { readSaved, writeWhole } from '../safe-write'
 import { hostname, userInfo } from 'node:os'
 import { join } from 'node:path'
-import type { Decision, Learning, Member, Presence, Session, TeamConfig, TeamInfo, TeamStatus, TeamSummary, TicketHolder, WorkReport } from '../../shared/types'
+import type { Decision, Learning, Member, Presence, Session, TeamConfig, TeamInfo, TeamStatus, TeamSummary, TicketHolder, WorkReport, LessonDetails } from '../../shared/types'
 import { AGENTS, sharedTitle, ticketsOf } from '../../shared/types'
-import { approvedOnly, decisionKind, lessonEvent, normText, suggestionVerdict, type Verdict } from '../../shared/review'
+import { approvedOnly, decisionKind, lessonEvent, normText, suggestionVerdict, type Verdict, cleanDetails, detailsOf } from '../../shared/review'
 import { PRESENCE_TTL_MS, type TeamBackend } from './backend'
 import { CloudBackend } from './cloud'
 import { LocalBackend } from './local'
@@ -349,19 +349,30 @@ export class Team {
     await s.setReviewBy(who)
   }
 
+  /** The team's creator chooses whether a person's own lesson waits for somebody else. */
+  async setSecondPerson(on: boolean): Promise<void> {
+    const s = this.server()
+    if (!s) throw new Error('Only a team server can ask for a second person')
+    await s.setSecondPerson(on)
+  }
+
   /**
    * A person's decision on a lesson: approve (optionally with the text edited), or reject (an approved lesson is removed
    * from every session). The history keeps who decided, when, and the text before an edit.
    */
-  async decide(repo: string, id: string, action: 'approve' | 'reject', text?: string): Promise<void> {
+  async decide(repo: string, id: string, action: 'approve' | 'reject', text?: string, details?: LessonDetails): Promise<void> {
     const lesson = (await this.learnings(repo)).find((l) => l.id === id)
     if (!lesson) throw new Error('That lesson is not in this team any more')
     if (this.outbox().some((l) => l.id === id)) throw new Error('That lesson has not reached the team yet; try again when it is back online')
     const edited = text?.trim()
     if (action === 'approve' && edited !== undefined && !edited) throw new Error('A lesson cannot be empty')
-    if (action === 'approve' && !lesson.status && (edited === undefined || normText(edited) === normText(lesson.text))) return // nothing to decide
+    const kept = action === 'approve' && details ? cleanDetails(details) : undefined
+    // Sent only when something differs, so an untouched form changes nothing.
+    const changed = kept && JSON.stringify(kept) !== JSON.stringify(detailsOf(lesson)) ? kept : undefined
+    // Approving a lesson again says it is right, which is worth sending only when a session called it wrong.
+    if (action === 'approve' && !lesson.status && !lesson.wrong && !changed && (edited === undefined || normText(edited) === normText(lesson.text))) return
     if (action === 'reject' && lesson.status === 'rejected') return
-    await this.attempt(() => this.backend.decideLearning(id, action, edited))
+    await this.attempt(() => this.backend.decideLearning(id, action, edited, changed))
     if (this.backend.auditsLessons) return // the server wrote it, from who is signed in
     const kind = decisionKind(lesson, action, edited)
     await this.record(
@@ -517,7 +528,8 @@ export class Team {
         .split(/\r?\n/)
         .map((t) => `  > ${t}`.trimEnd())
         .join('\n')
-      return `- ${by}\n${body}`
+      const about = [l.title && flat(l.title), l.topics?.length && `for work on ${l.topics.map(flat).join(', ')}`, l.source && flat(l.source)].filter(Boolean).join(' · ')
+      return `- ${by}\n${about ? `  > ${about}\n` : ''}${body}`
     })
     return [
       Team.MARKER,

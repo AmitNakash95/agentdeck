@@ -586,7 +586,7 @@ function Connected({ team, onLeave }: { team: TeamSummary; onLeave: () => void }
 
       {info && !isSupabase && team.backend !== 'local' && <RepoLock teamId={team.id} admin={info.role === 'admin'} />}
 
-      {info && !isSupabase && team.backend !== 'local' && <ReviewPolicy teamId={team.id} owner={!!info.owner} current={info.reviewBy ?? 'admin'} />}
+      {info && !isSupabase && team.backend !== 'local' && <ReviewPolicy teamId={team.id} owner={!!info.owner} current={info.reviewBy ?? 'admin'} second={info.secondPerson} />}
 
       {info && !isSupabase && team.backend !== 'local' && !info.features?.includes('claims') && (
         <p className="warn" role="status">This team's server is older than the app: ticket claims, work history and old versions need it updated. Re-run its setup or deploy script.</p>
@@ -751,8 +751,9 @@ function RepoLock({ teamId, admin }: { teamId: string; admin: boolean }) {
  * Who approves the lessons AI agents suggest: the team's admins (the default) or every member. Only the creator changes it,
  * like making someone an admin. Decisions stay in the project's history with the name of whoever made them.
  */
-function ReviewPolicy({ teamId, owner, current }: { teamId: string; owner: boolean; current: 'admin' | 'members' }) {
+function ReviewPolicy({ teamId, owner, current, second }: { teamId: string; owner: boolean; current: 'admin' | 'members'; second: boolean | undefined }) {
   const [who, setWho] = useState(current)
+  const [two, setTwo] = useState(!!second)
   const [error, setError] = useState('')
   const change = async (value: 'admin' | 'members') => {
     setError('')
@@ -779,6 +780,24 @@ function ReviewPolicy({ teamId, owner, current }: { teamId: string; owner: boole
         </select>
       ) : (
         <p className="muted">Only the team’s creator can change this.</p>
+      )}
+      {second !== undefined && (
+        <label className="check-row">
+          <input
+            type="checkbox"
+            checked={two}
+            disabled={!owner}
+            onChange={(e) => {
+              const on = e.target.checked
+              setError('')
+              window.api.setSecondPerson(teamId, on).then(
+                () => setTwo(on),
+                (err) => setError(cleanError(err))
+              )
+            }}
+          />
+          <span>A lesson a person saves also waits, and somebody else approves it</span>
+        </label>
       )}
       {error && <div className="error">{error}</div>}
     </>

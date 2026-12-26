@@ -256,3 +256,24 @@ create table if not exists board_keys (
   name        text not null,
   expires_at  timestamptz not null
 );
+
+-- A lesson's optional details (title, source, commit, checkedOn, repos, topics) and who wrote it.
+alter table learnings add column if not exists meta jsonb;
+alter table learnings add column if not exists author_id text;
+
+-- Which lessons a session was given, and what its agent said of each. Marks carry no text.
+create table if not exists lesson_given (
+  session   text not null,
+  lesson    uuid not null references learnings (id) on delete cascade,
+  ticket    text not null,
+  repo      text not null,
+  member    text not null,
+  n         int not null,
+  mark      text check (mark in ('helped', 'not_needed', 'wrong')),
+  kept      boolean not null default false,
+  given_at  timestamptz not null default now(),
+  primary key (session, ticket, lesson)
+);
+create index if not exists lesson_given_lesson on lesson_given (lesson);
+alter table work_events add column if not exists lessons uuid[];
+alter table work_events add column if not exists mark text;

@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **Richer lessons:** a title, where it was learned, the commit and day it was true, more repositories, and topics that
+  keep it to matching work. Edit them on the Review screen, on a waiting or an approved lesson.
+- **Lessons arrive with the ticket:** the hook reporter and the MCP `start_session` tool give a session the approved
+  lessons that fit its ticket, quoted as notes.
+- **Was it any use?** Agents mark a lesson helped, not needed or wrong; wrong ones show on the Review screen. The event
+  feed reports what was given and marked, by id, without naming who marked it.
+- **A second person:** the team's creator can require that somebody else approves a person's own lesson.
+- A feed token can read approved lessons.
+- **Update the team server** for all of the above. Supabase teams: run `supabase/schema.sql` again to keep lesson details.
+
 ## 0.11.0
 
 **Update the team server** to get the security fixes and the new server features.
