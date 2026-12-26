@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Pick a ticket from the conversation:** with the hook reporter, type `agentdeck pick ENG-12` (`agentdeck drop` to
+  take it back). The line is read on your computer; your message is never sent.
+- **Token counts from outside the app:** `AGENTDECK_TOKENS=1` shares a named session's counts per model, under the same
+  rules as the app's (you see yours; others only grouped totals). Off by default. An agent token may now report them.
+
 ### Security
 
 - A read-only board sign-in (and its one-time link code) could write through the server's `/mcp` endpoint. `/mcp` now refuses every read-only sign-in.

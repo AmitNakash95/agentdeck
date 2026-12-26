@@ -59,9 +59,14 @@ Set `AGENTDECK_TOKEN` to the token in the team screen's **Connect a remote agent
 | Variable | |
 |---|---|
 | `AGENTDECK_URL`, `AGENTDECK_TOKEN` | Your team server and an agent token. Without them it does nothing. |
-| `AGENTDECK_TICKET` | Optional. Otherwise a Linear id at the start of a branch name part (`dana/eng-12-fix`) is used. A session with a ticket named here has an id that starts `picked-`; every other one starts `hook-`. |
-| `AGENTDECK_ONLY_PICKED` | Optional. Set to `1` to report only sessions with `AGENTDECK_TICKET` set. Nothing is sent about any other. |
+| `AGENTDECK_TICKET` | Optional. Otherwise a Linear id at the start of a branch name part (`dana/eng-12-fix`) is used. |
+| `AGENTDECK_ONLY_PICKED` | Optional. Set to `1` to report only sessions whose ticket you named (below). Nothing is sent about any other. |
+| `AGENTDECK_TOKENS` | Optional. Set to `1` to share token counts for sessions whose ticket you named. |
 | `AGENTDECK_USER` | Only with the admin token: the name to show. |
+
+**Naming a ticket.** Type `agentdeck pick ENG-12` (or `owner/name#12`) as the first line of a message, and `agentdeck drop` to take it back. It wins over `AGENTDECK_TICKET` and the branch name, and lasts for that session. The hook reads the line on your computer; no message is sent. A session with a named ticket has an id that starts `picked-`; every other one starts `hook-`.
+
+**Token counts.** With `AGENTDECK_TOKENS=1`, when the agent stops the hook adds up what the session's own record says each model used (from the moment you picked the ticket) and sends those numbers and the model names, nothing else. The [board](board.md) shows them to you per ticket, and to others only in totals large enough not to point at a person.
 
 It sends the repository, branch, computer name, agent, state and ticket id. It never sends prompts, replies or code, and it does nothing inside sessions AgentDeck started. When a session starts on a ticket someone else has, the agent is told.
 
@@ -71,7 +76,7 @@ It sends the repository, branch, computer name, agent, state and ticket id. It n
 {
   "hooks": {
     "SessionStart": [{ "hooks": [{ "type": "command", "command": "node ~/agentdeck/reporter.mjs", "timeout": 10 }] }],
-    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "node ~/agentdeck/reporter.mjs", "timeout": 10, "async": true }] }],
+    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "node ~/agentdeck/reporter.mjs", "timeout": 10 }] }],
     "PostToolUse": [{ "hooks": [{ "type": "command", "command": "node ~/agentdeck/reporter.mjs", "timeout": 10, "async": true }] }],
     "PermissionRequest": [{ "hooks": [{ "type": "command", "command": "node ~/agentdeck/reporter.mjs", "timeout": 10, "async": true }] }],
     "Stop": [{ "hooks": [{ "type": "command", "command": "node ~/agentdeck/reporter.mjs", "timeout": 10, "async": true }] }],

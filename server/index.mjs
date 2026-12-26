@@ -351,7 +351,7 @@ async function roomToPropose(table, who) {
 }
 
 const BOARD_ROUTES = new Set(['GET /v1/board', 'GET /v1/events'])
-const AGENT_ROUTES = new Set(['PUT /v1/presence', 'DELETE /v1/presence', 'GET /v1/claims'])
+const AGENT_ROUTES = new Set(['PUT /v1/presence', 'DELETE /v1/presence', 'GET /v1/claims', 'PUT /v1/work'])
 const FEED_ROUTES = new Set(['GET /v1/claims', 'GET /v1/events'])
 
 const teamBoard = board({ pool, log, body, HttpError, tokens: tokens.map(String), helpers: { line, str, oneOf, tickets, acceptRepo, acceptedOnly, ownerOf, AGENTS } })

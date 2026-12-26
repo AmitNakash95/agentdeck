@@ -144,6 +144,12 @@ if (process.env.SKIP_DOCKER) {
         check(writes.every((c) => c === 403), `read-only sign-ins: no MCP (${writes.join()})`)
         const odd = await send(adminToken, '/v1/versions/restore', { kind: '__proto__', id: randomUUID() })
         check(odd.status === 400, `versions: an unknown kind is a 400 (${odd.status})`)
+        // An agent's token shares token counts, but not where a pull request stands.
+        const agentToken = ((await (await send(dana.config.token!, '/v1/agent-token', {})).json()) as { token: string }).token
+        const work = await fetch(`${server}/v1/work`, { method: 'PUT', headers: { authorization: `Bearer ${agentToken}` }, body: JSON.stringify([{ id: 'picked-agent', repo: 'github.com/acme/x', agent: 'claude', tickets: ['ENG-77'], pr: { number: 9, state: 'merged', checks: 'pass' }, tokens: { 'claude-x': { input: 1, output: 2, cacheRead: 3, cacheWrite: 4 } } }]) })
+        const board = (await (await fetch(`${server}/v1/board`, { headers: { authorization: `Bearer ${dana.config.token}` } })).json()) as { tickets: { ticket: string; myTokens?: number; pr: unknown }[] }
+        const row = board.tickets.find((t) => t.ticket === 'ENG-77')
+        check(work.ok && row?.myTokens === 10 && !row.pr, `agent token: shares its counts, sets no pull request (${work.status} ${row?.myTokens})`)
         await call(adminToken, 'DELETE', '/v1/feed-token')
         check((await call(token, 'GET', '/v1/events')).status === 401, 'feed token: revoked')
       }
