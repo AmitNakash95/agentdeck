@@ -135,6 +135,21 @@ if (process.env.SKIP_DOCKER) {
         const refused = await Promise.all([['GET', '/v1/presence'], ['GET', '/v1/members'], ['PUT', '/v1/presence'], ['POST', '/v1/feed-token'], ['GET', '/v1/board']].map(async ([m, p]) => (await call(token, m, p)).status))
         check(refused.every((c) => c === 403), `feed token: nothing else (${refused.join()})`)
         check((await call(dana.config.token!, 'POST', '/v1/feed-token')).status === 403, 'feed token: a member cannot make one')
+        // Read-only sign-ins stay read-only over MCP too: the feed token, a board link code and the session it becomes.
+        const send = (token: string, path: string, body: unknown) => fetch(`${server}${path}`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: JSON.stringify(body) })
+        const code = async () => ((await (await send(dana.config.token!, '/v1/board/link', {})).json()) as { code: string }).code
+        const session = ((await (await send(await code(), '/v1/board/session', {})).json()) as { token: string }).token
+        const save = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'save_lesson', arguments: { repo: 'github.com/acme/x', text: 'written by a read-only sign-in' } } }
+        const writes = await Promise.all([token, session, await code()].map(async (t) => (await send(t, '/mcp', save)).status))
+        check(writes.every((c) => c === 403), `read-only sign-ins: no MCP (${writes.join()})`)
+        const odd = await send(adminToken, '/v1/versions/restore', { kind: '__proto__', id: randomUUID() })
+        check(odd.status === 400, `versions: an unknown kind is a 400 (${odd.status})`)
+        // An agent's token shares token counts, but not where a pull request stands.
+        const agentToken = ((await (await send(dana.config.token!, '/v1/agent-token', {})).json()) as { token: string }).token
+        const work = await fetch(`${server}/v1/work`, { method: 'PUT', headers: { authorization: `Bearer ${agentToken}` }, body: JSON.stringify([{ id: 'picked-agent', repo: 'github.com/acme/x', agent: 'claude', tickets: ['ENG-77'], pr: { number: 9, state: 'merged', checks: 'pass' }, tokens: { 'claude-x': { input: 1, output: 2, cacheRead: 3, cacheWrite: 4 } } }]) })
+        const board = (await (await fetch(`${server}/v1/board`, { headers: { authorization: `Bearer ${dana.config.token}` } })).json()) as { tickets: { ticket: string; myTokens?: number; pr: unknown }[] }
+        const row = board.tickets.find((t) => t.ticket === 'ENG-77')
+        check(work.ok && row?.myTokens === 10 && !row.pr, `agent token: shares its counts, sets no pull request (${work.status} ${row?.myTokens})`)
         await call(adminToken, 'DELETE', '/v1/feed-token')
         check((await call(token, 'GET', '/v1/events')).status === 401, 'feed token: revoked')
       }

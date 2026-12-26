@@ -1,14 +1,27 @@
 # Changelog
 
-## Unreleased
+## 0.11.0
 
-**Update the team server** to get the first two.
+**Update the team server** to get the security fixes and the new server features.
+
+### Security
+
+- A read-only board sign-in (and its one-time link code) could write through the server's `/mcp` endpoint. `/mcp` now
+  refuses every read-only sign-in.
+- A git remote with `@` inside its password no longer leaves part of the password in the repository's name.
+- Restoring a version with an unknown kind answers 400 instead of 500.
+
+### Added
 
 - **A read-only token** for tools that follow the work: `POST /v1/feed-token` (admins) reads claims and events, nothing
   else.
 - The event feed also returns `latest`, so a reader can tell that the database was restored or replaced.
 - **The hook reporter can report only the sessions you choose:** with `AGENTDECK_ONLY_PICKED=1` it says nothing unless
   `AGENTDECK_TICKET` is set. Sessions with a named ticket now have ids starting `picked-`.
+- **Pick a ticket from the conversation:** with the hook reporter, type `agentdeck pick ENG-12` (`agentdeck drop` to
+  take it back). The line is read on your computer; your message is never sent.
+- **Token counts from outside the app:** `AGENTDECK_TOKENS=1` shares a named session's counts per model, under the same
+  rules as the app's (you see yours; others only grouped totals). Off by default. An agent token may now report them.
 
 ## 0.10.1
 

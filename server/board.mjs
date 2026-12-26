@@ -160,7 +160,8 @@ export function board({ pool, log, body, HttpError, helpers, tokens: adminTokens
           user: who.role === 'admin' ? line(p.user, 'user', 200) : who.name,
           agent: oneOf(p.agent, AGENTS, 'agent'),
           tickets: tickets(p.tickets),
-          pr: pull(p.pr),
+          // An agent's token shares its counts; where a pull request stands is for a person's sign-in to say.
+          pr: who.agent ? null : pull(p.pr),
           tokens: usage(p.tokens)
         }
         // Only work on a ticket is kept.
