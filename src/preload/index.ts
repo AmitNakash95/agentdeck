@@ -102,6 +102,7 @@ const api: Api = {
   recoverSessions: () => ipcRenderer.invoke('recovery:sessions'),
   restoreArchived: (id) => ipcRenderer.invoke('recovery:restore', id),
   addLearning: (id, text) => ipcRenderer.invoke('sessions:learning', id, text),
+  chat: (id) => ipcRenderer.invoke('sessions:chat', id),
   sessionMetrics: (id) => ipcRenderer.invoke('sessions:metrics', id),
   profiles: () => ipcRenderer.invoke('profiles:list'),
   saveProfile: (input) => ipcRenderer.invoke('profiles:save', input),

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Chat view:** a Claude Code or Codex session has a **Chat | Terminal** switch at the top. Chat shows the
+  conversation with one line per tool and has a message box; permission prompts are still answered in the terminal.
+
 ## 0.14.0
 
 - **Updates has its own entry** in the Settings side menu, instead of sitting at the bottom of General.

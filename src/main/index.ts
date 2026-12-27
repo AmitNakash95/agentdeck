@@ -8,6 +8,7 @@ import { basename, isAbsolute, join, sep } from 'node:path'
 import { BrowserWindow, Menu, Notification, app, clipboard, dialog, ipcMain, safeStorage, shell, nativeTheme, screen } from 'electron'
 import type { AgentId, AppCommand, BranchState, TeamToolsView, LoginSupport, NewSessionInput, SkillsView, TeamSkill, TeamSkillsView, Session, Settings, ToolDraft, ToolImportChoice, Ticket, TicketScope, LessonDetails } from '../shared/types'
 import { sessionMetrics } from './metrics'
+import { sessionChat } from './chat'
 import { CLAUDE_MODELS, ollamaModels, ollamaEnv } from './commands'
 import { atomicDown } from './atomic'
 import { availableModels, ensureModel, stopEngine } from './atomic-engine'
@@ -1232,6 +1233,10 @@ ipcMain.handle('linear:list', (_e, scope: string) => {
   return new LinearClient(key).list(scopeOf(scope))
 })
 ipcMain.handle('sessions:restart', (_e, id: string) => sessions.restart(id))
+ipcMain.handle('sessions:chat', (_e, id: string) => {
+  const s = sessions.list().find((x) => x.id === id)
+  return s ? sessionChat(s) : null
+})
 ipcMain.handle('sessions:metrics', (_e, id: string) => {
   const s = sessions.list().find((x) => x.id === id)
   return s ? sessionMetrics(s) : null

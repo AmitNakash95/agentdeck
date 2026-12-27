@@ -2,6 +2,7 @@ import { ReviewBadge, useReviewCount } from './Review'
 import { NextStep, PrChip } from './Branch'
 import { NewLessons } from './NewLessons'
 import { Changes } from './Changes'
+import { Chat } from './Chat'
 import type { Prefill } from './AddTasks'
 import { ProjectPicker } from './ProjectPicker'
 import { Resizer, useSidebarWidth } from './Resizer'
@@ -618,7 +619,16 @@ function SessionView({
   onActionDone?: () => void
   onCloseSplit?: () => void
 }) {
-  const [tab, setTab] = useState<'terminal' | 'changes'>('terminal')
+  // Chat or terminal is your choice, kept for every session that has a chat view; Changes sits over either.
+  const chats = usesClaude(session.agent) || session.agent === 'codex'
+  const [mode, setMode] = useState(() => (localStorage.getItem('agentdeck.sessionView') === 'chat' ? 'chat' : 'terminal'))
+  const [changes, setChanges] = useState(false)
+  const tab = changes ? 'changes' : chats ? mode : 'terminal'
+  const show = (next: 'chat' | 'terminal') => {
+    localStorage.setItem('agentdeck.sessionView', next)
+    setMode(next)
+    setChanges(false)
+  }
   const [renaming, setRenaming] = useState(false)
   const [error, setError] = useState('')
   const run = (p: Promise<unknown>) => p.catch((e: Error) => setError(e.message))
@@ -630,7 +640,7 @@ function SessionView({
   useEffect(() => {
     if (!action) return
     if (action.action === 'rename') setRenaming(true)
-    else if (action.action === 'changes') setTab((t) => (t === 'changes' ? 'terminal' : 'changes'))
+    else if (action.action === 'changes') setChanges((c) => !c)
     else saveLearning()
     onActionDone?.()
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -695,8 +705,18 @@ function SessionView({
         </div>
         <WorkNotices session={session} />
         <div className="tabs" role="tablist" aria-label="View">
-          <Act icon="terminal" label="Terminal" title={`Terminal (${shortcut('D')} switches)`} role="tab" on={tab === 'terminal'} onClick={() => setTab('terminal')} />
-          <Act icon="changes" label="Changes" title={`Changes (${shortcut('D')} switches)`} role="tab" on={tab === 'changes'} onClick={() => setTab('changes')} />
+          {chats ? (
+            <>
+              {(['chat', 'terminal'] as const).map((v) => (
+                <button key={v} type="button" role="tab" aria-selected={tab === v} className={tab === v ? 'on' : ''} onClick={() => show(v)}>
+                  {v === 'chat' ? 'Chat' : 'Terminal'}
+                </button>
+              ))}
+            </>
+          ) : (
+            <Act icon="terminal" label="Terminal" title={`Terminal (${shortcut('D')} switches)`} role="tab" on={tab === 'terminal'} onClick={() => setChanges(false)} />
+          )}
+          <Act icon="changes" label="Changes" title={`Changes (${shortcut('D')} switches)`} role="tab" on={tab === 'changes'} onClick={() => setChanges(true)} />
         </div>
         {/* The everyday three. Everything else is under More and in the Session menu, each with its shortcut. */}
         <div className="actions">
@@ -734,6 +754,7 @@ function SessionView({
         <TerminalPane id={session.id} visible={tab === 'terminal'} />
         <StoppedNotice session={session} onResume={() => void run(window.api.restart(session.id))} />
       </div>
+      {tab === 'chat' && <Chat key={session.id} session={session} onTerminal={() => show('terminal')} onResume={() => void run(window.api.restart(session.id))} />}
       {tab === 'changes' && <Changes session={session} onError={setError} />}
       {learning && <LearningDialog session={session} onClose={() => setLearning(false)} />}
     </div>

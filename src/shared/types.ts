@@ -41,6 +41,13 @@ export function sessionState(s: Pick<Session, 'status' | 'attention' | 'resolved
 export const needsYou = (s: Pick<Session, 'status' | 'attention' | 'resolved' | 'exitCode'>) => sessionState(s) === 'needs-you'
 
 /** running: output in the last few seconds; waiting: alive but quiet (probably needs you); exited: process ended. */
+/** One entry of a session's chat view: a message, or a tool the agent used. */
+export interface ChatItem {
+  kind: 'user' | 'agent' | 'tool'
+  text: string
+  failed?: boolean
+}
+
 export type SessionStatus = 'running' | 'waiting' | 'exited'
 
 export interface Session {
@@ -982,6 +989,8 @@ export interface Api {
   pickRepo(): Promise<string | null>
   listBranches(repo: string): Promise<string[]>
   write(id: string, data: string): void
+  /** The conversation of a session, from its agent's transcript. Null when its agent has no chat view. */
+  chat(id: string): Promise<ChatItem[] | null>
   resize(id: string, cols: number, rows: number): void
   restart(id: string): Promise<void>
   backlog(id: string): Promise<string>
