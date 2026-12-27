@@ -2,8 +2,9 @@
 
 ## Unreleased
 
-- **Chat view:** a Claude Code or Codex session has a **Chat | Terminal** switch at the top. Chat shows the
-  conversation with one line per tool and has a message box; permission prompts are still answered in the terminal.
+- **Chat view (trial):** a Claude Code session has a **Chat | Terminal** switch at the top. In Chat, AgentDeck runs
+  your `claude` in its streaming JSON mode: replies appear as they are written, permissions and questions are buttons,
+  and Stop interrupts. Switching restarts the agent and resumes the conversation.
 
 ## 0.14.0
 

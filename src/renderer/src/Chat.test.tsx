@@ -2,45 +2,51 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import type { Session } from '../../shared/types'
+import type { ChatLive, Session } from '../../shared/types'
 import { Chat } from './Chat'
 import { stubApi } from './test/dom'
 
-const session = (more: Partial<Session> = {}) => ({ id: 'a', status: 'running', ...more }) as Session
-const show = (s: Session, items: unknown = []) => {
-  const api = stubApi({ chat: vi.fn(async () => items), write: vi.fn() })
-  const onTerminal = vi.fn()
-  render(<Chat session={s} onTerminal={onTerminal} onResume={() => {}} />)
-  return { api, onTerminal }
+const show = (id: string, chat: unknown = { items: [] }, status = 'waiting') => {
+  const api = stubApi({ chat: vi.fn(async () => chat), write: vi.fn(), chatAnswer: vi.fn(), chatStop: vi.fn() })
+  render(<Chat session={{ id, status } as Session} onResume={() => {}} />)
+  return api
 }
+const live = (more: Partial<ChatLive>) => ({ items: [], live: { busy: true, text: '', ...more } })
 
 describe('the chat view', () => {
-  it('shows the conversation, with transcript text never read as HTML', async () => {
-    show(session(), [{ kind: 'user', text: '<img src=x>' }, { kind: 'agent', text: '**done**' }, { kind: 'tool', text: 'Ran ls', failed: true }])
+  it('shows the conversation and the reply being written, never reading transcript text as HTML', async () => {
+    show('a', { items: [{ kind: 'user', text: '<img src=x>' }, { kind: 'tool', text: 'Ran ls', failed: true }], live: { busy: true, text: '**so far**' } })
     expect(await screen.findByText('<img src=x>')).toBeTruthy()
     expect(screen.getByRole('log').querySelector('img')).toBeNull()
-    expect(screen.getByText('done').tagName).toBe('STRONG')
+    expect(screen.getByText('so far').tagName).toBe('STRONG')
     expect(screen.getByText(/Ran ls · failed/)).toBeTruthy()
   })
 
-  it('types your message into the session as one paste, then presses Enter', async () => {
-    const { api } = show(session({ id: 'send' }))
-    await userEvent.type(screen.getByRole('textbox'), 'one{Shift>}{Enter}{/Shift}two\x1b{Enter}')
-    expect(api.write).toHaveBeenCalledWith('send', '\x1b[200~one\ntwo\x1b[201~')
-    await vi.waitFor(() => expect(api.write).toHaveBeenCalledWith('send', '\r'))
-    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('')
+  it('sends your message and then Enter', async () => {
+    const api = show('send')
+    await userEvent.type(screen.getByRole('textbox'), 'one{Shift>}{Enter}{/Shift}two{Enter}')
+    expect(api.write.mock.calls).toEqual([['send', 'one\ntwo'], ['send', '\r']])
   })
 
-  it('sends nothing into a question: it takes you to the terminal', async () => {
-    const { api, onTerminal } = show(session({ id: 'ask', status: 'waiting', attention: 'input' }))
-    await userEvent.type(screen.getByRole('textbox'), 'yes{Enter}')
-    expect(api.write).not.toHaveBeenCalled()
-    await userEvent.click(screen.getByRole('button', { name: 'Answer in the terminal' }))
-    expect(onTerminal).toHaveBeenCalled()
+  it('asks permission with buttons, and can stop a turn', async () => {
+    const api = show('p', live({ ask: { id: '1', title: 'Ran rm x', detail: '{}' } }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Allow' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Deny' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Stop' }))
+    expect(api.chatAnswer.mock.calls.map((c) => c[2])).toEqual([true, false])
+    expect(api.chatStop).toHaveBeenCalledWith('p')
+  })
+
+  it('sends the answers once every question has one', async () => {
+    const api = show('q', live({ ask: { id: '2', title: 'Ask', detail: '', questions: [{ question: 'Which?', options: ['A'] }, { question: 'When?', options: ['Now'] }] } }))
+    await userEvent.click(await screen.findByRole('button', { name: 'A' }))
+    expect(api.chatAnswer).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: 'Now' }))
+    expect(api.chatAnswer).toHaveBeenCalledWith('q', '2', true, { 'Which?': 'A', 'When?': 'Now' })
   })
 
   it('offers Resume for a stopped session', async () => {
-    show(session({ status: 'exited' }), null)
+    show('s', null, 'exited')
     expect(await screen.findByText(/no chat view/)).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Resume' })).toBeTruthy()
     expect(screen.queryByRole('textbox')).toBeNull()

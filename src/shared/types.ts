@@ -48,6 +48,13 @@ export interface ChatItem {
   failed?: boolean
 }
 
+/** What a live chat is doing: the reply so far, and what it asks you. */
+export interface ChatLive {
+  busy: boolean
+  text: string
+  ask?: { id: string; title: string; detail: string; questions?: { question: string; options: string[] }[] }
+}
+
 export type SessionStatus = 'running' | 'waiting' | 'exited'
 
 export interface Session {
@@ -57,6 +64,8 @@ export interface Session {
   privateTitle?: boolean
   /** Teammates don't see this session. Team lessons still reach it. */
   hidden?: boolean
+  /** The agent runs for the chat view, not in a terminal. */
+  chat?: boolean
   agent: AgentId
   repo: string
   branch: string
@@ -989,8 +998,12 @@ export interface Api {
   pickRepo(): Promise<string | null>
   listBranches(repo: string): Promise<string[]>
   write(id: string, data: string): void
-  /** The conversation of a session, from its agent's transcript. Null when its agent has no chat view. */
-  chat(id: string): Promise<ChatItem[] | null>
+  /** The conversation of a session, from its agent's transcript, and what is happening now in a live chat. */
+  chat(id: string): Promise<{ items: ChatItem[]; live?: ChatLive } | null>
+  /** Restarts the session as a chat or as a terminal, resuming the same conversation. */
+  setChat(id: string, on: boolean): Promise<void>
+  chatAnswer(id: string, ask: string, allow: boolean, answers?: Record<string, string>): void
+  chatStop(id: string): void
   resize(id: string, cols: number, rows: number): void
   restart(id: string): Promise<void>
   backlog(id: string): Promise<string>

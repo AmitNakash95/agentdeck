@@ -620,14 +620,15 @@ function SessionView({
   onCloseSplit?: () => void
 }) {
   // Chat or terminal is your choice, kept for every session that has a chat view; Changes sits over either.
-  const chats = usesClaude(session.agent) || session.agent === 'codex'
-  const [mode, setMode] = useState(() => (localStorage.getItem('agentdeck.sessionView') === 'chat' ? 'chat' : 'terminal'))
+  const chats = usesClaude(session.agent)
+  const mode = session.chat ? 'chat' : 'terminal'
+  // Switching restarts the agent, which would drop a turn or a question in progress.
+  const busy = session.status === 'running' || (session.status === 'waiting' && session.attention === 'input')
   const [changes, setChanges] = useState(false)
   const tab = changes ? 'changes' : chats ? mode : 'terminal'
   const show = (next: 'chat' | 'terminal') => {
-    localStorage.setItem('agentdeck.sessionView', next)
-    setMode(next)
     setChanges(false)
+    if (next !== mode) void run(window.api.setChat(session.id, next === 'chat'))
   }
   const [renaming, setRenaming] = useState(false)
   const [error, setError] = useState('')
@@ -708,7 +709,7 @@ function SessionView({
           {chats ? (
             <>
               {(['chat', 'terminal'] as const).map((v) => (
-                <button key={v} type="button" role="tab" aria-selected={tab === v} className={tab === v ? 'on' : ''} onClick={() => show(v)}>
+                <button key={v} type="button" role="tab" aria-selected={tab === v} disabled={v !== mode && busy} title={v !== mode && busy ? 'Wait for the agent to finish its turn' : v === mode ? undefined : 'Restarts the agent and resumes the conversation'} className={tab === v ? 'on' : ''} onClick={() => show(v)}>
                   {v === 'chat' ? 'Chat' : 'Terminal'}
                 </button>
               ))}
@@ -754,7 +755,7 @@ function SessionView({
         <TerminalPane id={session.id} visible={tab === 'terminal'} />
         <StoppedNotice session={session} onResume={() => void run(window.api.restart(session.id))} />
       </div>
-      {tab === 'chat' && <Chat key={session.id} session={session} onTerminal={() => show('terminal')} onResume={() => void run(window.api.restart(session.id))} />}
+      {tab === 'chat' && <Chat key={session.id} session={session} onResume={() => void run(window.api.restart(session.id))} />}
       {tab === 'changes' && <Changes session={session} onError={setError} />}
       {learning && <LearningDialog session={session} onClose={() => setLearning(false)} />}
     </div>

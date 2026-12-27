@@ -1235,8 +1235,12 @@ ipcMain.handle('linear:list', (_e, scope: string) => {
 ipcMain.handle('sessions:restart', (_e, id: string) => sessions.restart(id))
 ipcMain.handle('sessions:chat', (_e, id: string) => {
   const s = sessions.list().find((x) => x.id === id)
-  return s ? sessionChat(s) : null
+  const items = s && sessionChat(s)
+  return items ? { items, live: sessions.chatLive(id) } : null
 })
+ipcMain.handle('sessions:set-chat', (_e, id: string, on: boolean) => sessions.setChat(id, on === true))
+ipcMain.on('sessions:chat-answer', (_e, id: string, ask: string, allow: boolean, answers?: Record<string, string>) => sessions.chatAnswer(id, ask, allow === true, answers))
+ipcMain.on('sessions:chat-stop', (_e, id: string) => sessions.chatStop(id))
 ipcMain.handle('sessions:metrics', (_e, id: string) => {
   const s = sessions.list().find((x) => x.id === id)
   return s ? sessionMetrics(s) : null

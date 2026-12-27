@@ -1,3 +1,6 @@
+import { spawn as spawnProcess } from 'node:child_process'
+import { CHAT_FLAGS, ChatStream } from './chatstream'
+import { isTrusted, latestConversation } from './chat'
 import type { ProfileHub, ProfileLaunch } from './profiles'
 import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync, realpathSync, statSync } from 'node:fs'
@@ -70,6 +73,8 @@ import { preparePi } from './pi'
 export class SessionManager extends EventEmitter {
   private sessions: Session[] = loadSessions()
   private live = new Map<string, Live>()
+  private chats = new Map<string, ChatStream>()
+  private switched = new Set<string>()
   /** Worktrees being set up: not yet sessions, and not lost. */
   private creating = new Set<string>()
   private noted = new Map<string, string>()
@@ -664,6 +669,12 @@ export class SessionManager extends EventEmitter {
       session.agent === 'shell' ? undefined : agentCommand(session.agent, bin, resume && !!session.ran, session.worktree, prompt, session.model, merged, initial, session.remoteControl ? session.title : undefined)
     session.ran = true
     session.slot ??= freeSlot(this.sessions)
+    // Switching between chat and terminal names the conversation: --continue does not always find a chat's.
+    let run = cmd
+    if (run && resume && usesClaude(session.agent) && (session.chat || this.switched.delete(session.id))) {
+      const latest = latestConversation(session.worktree)
+      if (latest) run = run.includes(' --continue') ? run.replace(' --continue', ` --resume ${latest}`) : `${run} --resume ${latest}`
+    }
     const setup = this.setups.get(session.id)
     this.setups.delete(session.id)
     let local: Record<string, string> = session.agent === 'ollama' ? ollamaEnv() : {}
@@ -684,7 +695,9 @@ export class SessionManager extends EventEmitter {
       local = { PI_CODING_AGENT_DIR: preparePi(session.worktree, session.model ?? '', server, { ...extras?.mcp, ...lessonExtras?.mcp }), PI_OFFLINE: '1' }
     }
     // A login shell gives the agent the same PATH the user has in their terminal.
-    const proc = pty.spawn(userShell(), shellArgs(setup ? withSetup(setup, cmd) : cmd), {
+    const chat = session.chat && usesClaude(session.agent)
+    if (chat) run = `${run} ${CHAT_FLAGS}`
+    const options = {
       name: 'xterm-256color',
       cwd: session.worktree,
       cols: 120,
@@ -702,7 +715,9 @@ export class SessionManager extends EventEmitter {
         // The project's accepted tools (see .agentdeck/TOOLS.md).
         PATH: [join(session.worktree, '.agentdeck', 'bin'), ...(launch?.bin ? [launch.bin] : []), process.env.PATH ?? ''].join(delimiter)
       } as Record<string, string>
-    })
+    }
+    const args = shellArgs(setup ? withSetup(setup, run) : run)
+    const proc = chat ? this.chatProcess(session, args, options) : pty.spawn(userShell(), args, options)
     const live: Live = { proc, backlog: session.profile?.problem ? `\x1b[33m${session.profile.problem}\x1b[0m\r\n` : '', said: '', lastOutput: Date.now(), cols: 120, rows: 32 }
     this.live.set(session.id, live)
     session.status = 'running'
@@ -738,7 +753,8 @@ export class SessionManager extends EventEmitter {
     const now = Date.now()
     for (const s of this.sessions) {
       const live = this.live.get(s.id)
-      if (live && s.status === 'running' && now - live.lastOutput > QUIET_MS) {
+      // A chat says itself when it is done: silence means nothing there.
+      if (live && !s.chat && s.status === 'running' && now - live.lastOutput > QUIET_MS) {
         s.status = 'waiting'
         s.attention = quietReason(live.said, s.agent === 'shell' ? undefined : (sessionRecap(s)?.lastReport ?? undefined))
         this.emit('attention', s, 'waiting')
@@ -874,6 +890,77 @@ export class SessionManager extends EventEmitter {
     // A new conversation: not --continue / resume.
     await this.spawn(s, false)
     this.changed()
+  }
+
+  /** A Claude Code that talks JSON, standing where the terminal's process would: what is typed into it becomes a message. */
+  private chatProcess(session: Session, args: string | string[], options: { cwd: string; env: Record<string, string> }): pty.IPty {
+    const child = spawnProcess(userShell(), [args].flat(), { cwd: options.cwd, env: options.env, detached: process.platform !== 'win32' })
+    const stream = new ChatStream(
+      (line) => child.stdin.write(line),
+      (state) => {
+        session.status = state === 'working' ? 'running' : 'waiting'
+        if (state !== 'working') {
+          session.attention = state === 'done' ? 'done' : 'input'
+          this.emit('attention', session, 'waiting')
+        }
+        this.changed()
+      }
+    )
+    this.chats.set(session.id, stream)
+    child.stdout.setEncoding('utf8')
+    child.stdout.on('data', (d: string) => stream.read(d))
+    child.stderr.setEncoding('utf8')
+    child.stderr.on('data', (d: string) => this.emit('data', session.id, d.replace(/\n/g, '\r\n')))
+    child.stdin.on('error', () => {})
+    this.emit('data', session.id, 'This session is in Chat. Switch to Terminal to use it here.\r\n')
+    return {
+      write: (data: string) => stream.write(data),
+      resize: () => {},
+      kill: () => {
+        try {
+          // The shell and the agent under it.
+          if (process.platform !== 'win32') process.kill(-child.pid!, 'SIGTERM')
+          else child.kill()
+        } catch {
+          // Already gone.
+        }
+      },
+      // Its output is read above; the terminal's handling of it does not apply.
+      onData: () => ({ dispose: () => {} }),
+      onExit: (done: (e: { exitCode: number }) => void) => {
+        child.on('exit', (code) => done({ exitCode: code ?? 0 }))
+        return { dispose: () => {} }
+      }
+    } as unknown as pty.IPty
+  }
+
+  async setChat(id: string, on: boolean): Promise<void> {
+    const s = this.get(id)
+    if (!!s.chat === on) return
+    if (on && !isTrusted(s.repo)) throw new Error('Open Terminal and answer Claude’s "Trust this repository?" first. Chat skips that question.')
+    s.chat = on
+    this.switched.add(id)
+    if (on) delete s.remoteControl
+    else this.chats.delete(id)
+    await this.restart(id)
+    if (on) {
+      // Nothing to do until you write.
+      s.status = 'waiting'
+      s.attention = 'done'
+      this.changed()
+    }
+  }
+
+  chatLive(id: string) {
+    return this.live.has(id) && this.get(id).chat ? this.chats.get(id)?.view() : undefined
+  }
+
+  chatAnswer(id: string, ask: string, allow: boolean, answers?: Record<string, string>): void {
+    this.chats.get(id)?.answer(ask, allow, answers)
+  }
+
+  chatStop(id: string): void {
+    this.chats.get(id)?.interrupt()
   }
 
   async restart(id: string): Promise<void> {

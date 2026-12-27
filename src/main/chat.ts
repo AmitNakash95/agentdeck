@@ -1,5 +1,6 @@
-import { closeSync, fstatSync, openSync, readSync, statSync } from 'node:fs'
-import { basename } from 'node:path'
+import { closeSync, fstatSync, openSync, readFileSync, readSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { basename, dirname, join } from 'node:path'
 import { usesClaude, type ChatItem, type Session } from '../shared/types'
 import { claudeFiles, codexFiles } from './tools/reader'
 
@@ -108,6 +109,30 @@ const changed = (file: string): number => {
     return statSync(file).mtimeMs
   } catch {
     return 0
+  }
+}
+
+/** The id Claude Code resumes the newest conversation of a folder by. */
+export function latestConversation(worktree: string): string | undefined {
+  const latest = claudeFiles(worktree).map((f) => ({ f, at: changed(f) })).sort((a, b) => b.at - a.at)[0]?.f
+  const id = latest && basename(latest, '.jsonl')
+  return id && /^[\w-]+$/.test(id) ? id : undefined
+}
+
+/**
+ * Whether you have answered Claude Code's "Trust this repository?" with yes. A chat runs it without that question, so
+ * a chat starts only where the answer is already known. Trust covers the folders under the one it was given for.
+ */
+export function isTrusted(folder: string): boolean {
+  let projects: Record<string, { hasTrustDialogAccepted?: boolean }>
+  try {
+    projects = JSON.parse(readFileSync(join(process.env.CLAUDE_CONFIG_DIR || homedir(), '.claude.json'), 'utf8')).projects ?? {}
+  } catch {
+    return false
+  }
+  for (let at = folder; ; at = dirname(at)) {
+    if (projects[at]?.hasTrustDialogAccepted) return true
+    if (dirname(at) === at) return false
   }
 }
 

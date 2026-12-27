@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Session } from '../shared/types'
-import { claudeChat, codexChat, sessionChat, toolLine } from './chat'
+import { claudeChat, codexChat, isTrusted, latestConversation, sessionChat, toolLine } from './chat'
 
 const jsonl = (...rows: unknown[]) => rows.map((r) => (typeof r === 'string' ? r : JSON.stringify(r))).join('\n')
 const said = (type: string, content: unknown, more = {}) => ({ type, message: { content }, ...more })
@@ -91,12 +91,23 @@ describe('the conversation of a session', () => {
     utimesSync(join(folder, 'old.jsonl'), new Date(0), new Date(0))
     writeFileSync(join(folder, 'new.jsonl'), jsonl(said('user', 'y'.repeat(1_100_000)), said('user', 'new')))
     expect(sessionChat(session('claude'))).toEqual([{ kind: 'user', text: 'new' }])
+    expect(latestConversation('/w/t')).toBe('new')
+    expect(latestConversation('/none')).toBeUndefined()
   })
 
   it('is empty before the agent wrote anything, or when the file cannot be read', () => {
     expect(sessionChat(session('codex'))).toEqual([])
     mkdirSync(join(dir, 'projects', '-w-t', 'folder.jsonl'), { recursive: true })
     expect(sessionChat(session('claude'))).toEqual([])
+  })
+
+  it('knows which folders you told Claude to trust', () => {
+    expect(isTrusted('/w/t')).toBe(false)
+    writeFileSync(join(dir, '.claude.json'), '{}')
+    expect(isTrusted('/w/t')).toBe(false)
+    writeFileSync(join(dir, '.claude.json'), JSON.stringify({ projects: { '/w': { hasTrustDialogAccepted: true } } }))
+    expect(isTrusted('/w/t')).toBe(true)
+    expect(isTrusted('/other')).toBe(false)
   })
 
   it('is not offered for other agents', () => {
