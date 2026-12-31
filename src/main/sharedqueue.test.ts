@@ -341,6 +341,98 @@ describe('when the team server misbehaves', () => {
   })
 })
 
+describe('when the team server refuses a report', () => {
+  const answered = (status: number, said: string) => Object.assign(new Error(`teams.test answered ${status}: ${said}`), { status })
+  let calls: { tasks: QueueReply['tasks']; reports: QueueReply['reports'] }[]
+  let told: string[][]
+  let refuse: (reports: Record<string, string>) => Error | undefined
+  const file = () => join(folder, 'refusing.json')
+  const open = () => {
+    const deps = (shared as unknown as { deps: Deps }).deps
+    const api = deps.teams()[0].api
+    const refusing: QueueApi = {
+      ...api,
+      replyQueue: async (_id, _answer, _hash, tasks, reports) => {
+        if (!Object.keys(tasks).length) return
+        calls.push({ tasks, reports })
+        const e = refuse(reports ?? {})
+        if (e) throw e
+      }
+    }
+    return new SharedQueues(file(), { ...deps, teams: () => [{ id: 't', name: 'Team', api: refusing, refused: (...about) => void told.push(about) }] })
+  }
+  /** Two finished tasks, each with a report. */
+  const finished = async () => {
+    server[0] = { ...server[0], share: true, started: true, tasks: [task('a', 'Fix login'), task('b', 'Write docs')] }
+    refuse = () => new Error('down')
+    const queues = open()
+    await queues.approve('t', 'q1', hashFor(server[0], 'me'), folder, { send: true, receive: false })
+    Object.assign(local[0], { status: 'done', report: 'KEY' })
+    Object.assign(local[1], { status: 'done', report: 'Wrote the docs' })
+    calls = []
+    return queues
+  }
+  beforeEach(() => {
+    calls = []
+    told = []
+  })
+
+  it('shows the tasks as done without it, says so once and stops sending it', async () => {
+    const queues = await finished()
+    refuse = (r) => (r.a === 'KEY' ? answered(400, '"a" looks like it holds an API key.') : undefined)
+    await queues.sync()
+    expect(calls.at(-1)).toEqual({ tasks: { a: 'done', b: 'done' }, reports: { b: 'Wrote the docs' } })
+    expect(told).toEqual([['Fix login\n\nKEY', 'The report looks like it holds an API key.']])
+    calls = []
+    await queues.sync()
+    expect(calls).toEqual([])
+    // Nor after a restart.
+    await open().sync()
+    expect(calls).toEqual([{ tasks: { a: 'done', b: 'done' }, reports: { b: 'Wrote the docs' } }])
+    expect(told).toHaveLength(1)
+    // A different report is a new one.
+    local[0].report = 'Fixed it'
+    await queues.sync()
+    expect(calls.at(-1)!.reports).toEqual({ a: 'Fixed it', b: 'Wrote the docs' })
+  })
+
+  it('keeps trying while the refusal may pass', async () => {
+    const queues = await finished()
+    for (const e of [new Error('Cannot reach teams.test'), answered(429, 'slow down'), answered(500, 'server error')]) {
+      calls = []
+      refuse = () => e
+      await queues.sync()
+      expect(calls).toHaveLength(1)
+    }
+    // Also when the server goes away halfway through.
+    refuse = (r) => (r.a ? answered(400, 'no') : r.b ? new Error('down') : undefined)
+    await queues.sync()
+    refuse = () => undefined
+    await queues.sync()
+    expect(calls.at(-1)!.reports).toEqual({ b: 'Wrote the docs' })
+    expect(told).toHaveLength(1)
+  })
+
+  it('does not repeat an answer refused even without reports', async () => {
+    const queues = await finished()
+    refuse = () => answered(400, 'no')
+    await queues.sync()
+    calls = []
+    await queues.sync()
+    expect(calls).toEqual([])
+    expect(told).toEqual([])
+  })
+
+  it('sends nothing more once you decline', async () => {
+    const queues = await finished()
+    let declining: Promise<void> | undefined
+    refuse = () => ((declining ??= queues.decline('t', 'q1')), answered(400, 'no'))
+    await queues.sync()
+    await declining
+    expect(calls).toHaveLength(1)
+  })
+})
+
 describe('suggesting a split', () => {
   const people = [{ id: 'me', name: 'Me' }, { id: 'lee', name: 'Lee' }]
 

@@ -7,6 +7,10 @@
   was saved or in red why it was not.
 - **The server owner’s settings are in the app too:** **Team** → **Whole server** turns team help on and sets the limits
   and history for every team.
+- **A task's report the team server refuses no longer holds its task back:** a report that looks like it holds a key, for
+  example, was sent again every 15 seconds and its task never showed as done. Now the task's status and your other reports
+  are sent without it, and a notice keeps the refused report and says why. While the server cannot be reached, AgentDeck
+  still tries again.
 
 ## 0.18.3
 

@@ -51,7 +51,7 @@ const clean = (s: string) => visible(s.replace(CONTROL, '')).replace(/<!--/g, '&
 const paced = (e: unknown) => (e as { status?: number }).status === 429 && !/suggested lessons waiting/.test((e as Error).message)
 
 /** Something a team will never take: what it was, its text, and the server's reason. */
-export type Refused = (what: 'lesson' | 'history entry', text: string, why: string) => void
+export type Refused = (what: 'lesson' | 'history entry' | 'task report', text: string, why: string) => void
 
 export class Team {
   /**

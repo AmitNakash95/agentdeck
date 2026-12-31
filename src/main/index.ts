@@ -156,7 +156,7 @@ const sharedQueues = new SharedQueues(join(HOME, 'shared-queues.json'), {
   teams: () =>
     teams.all().flatMap((t) => {
       const api = t.serverBackend()
-      return api ? [{ id: t.id, name: t.name, user: t.config.user, api }] : []
+      return api ? [{ id: t.id, name: t.name, user: t.config.user, api, refused: (text, why) => t.onRefused?.('task report', text, why) }] : []
     }),
   tasks: () => orchestrator.queue().tasks,
   add: (tasks) => orchestrator.add(tasks),
@@ -475,7 +475,7 @@ const send = (channel: string, ...args: unknown[]) => {
   if (channel === 'sessions' || channel === 'settings') overviewWin?.webContents.send(channel, ...args)
 }
 const inbox = new Inbox(join(HOME, 'notices.json'), (items) => send('notices', items))
-// A lesson a team will never take leaves its queue: the bell keeps it, even while the app is quitting.
+// A lesson or a task's report a team will never take is not sent again: the bell keeps it, even while the app is quitting.
 teams.tellRefused((team, what, text, why) => {
   const note = refusedNote(team.name, what, text, why)
   if (quitting) inbox.add(note)

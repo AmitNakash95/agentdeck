@@ -145,6 +145,6 @@ export class TeamWatch {
 }
 
 /** A team will never take this: it no longer waits to be sent, so the notice keeps the text. */
-export function refusedNote(team: string, what: 'lesson' | 'history entry', text: string, why: string): Note {
+export function refusedNote(team: string, what: 'lesson' | 'history entry' | 'task report', text: string, why: string): Note {
   return { kind: 'lesson', title: `${team} refused a ${what}`, body: `It was not sent. ${why}`, text, command: { type: 'notifications' } }
 }

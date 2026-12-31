@@ -6,6 +6,7 @@ import { holderOf } from '../shared/sharedqueue'
 import { BOARD_FILE } from './orchestrator'
 import { readSaved, writeWhole } from './safe-write'
 import { cleanSupervisor, type Supervisor } from './supervisor'
+import { plainly, refusedForGood } from './team/backend'
 import type { Consent, Person, QueueReply, SharedQueue, SharedQueueDraft, SharedTask, SupervisorConfig, TeamQueues } from '../shared/sharedqueue'
 import { MODEL_NAME, type AgentId, type QueueTask } from '../shared/types'
 import { askDir, invoke, quoteArg, quoteText, shellArgs, userShell } from './platform'
@@ -30,6 +31,8 @@ export interface QueueTeam {
   /** Your name in this team: sent with a plan, so a team creator (who has no member record) is shown by name. */
   user?: string
   api: QueueApi
+  /** Tells you the team will never take this report, and why. */
+  refused?(text: string, why: string): void
 }
 
 type Local = Pick<QueueTask, 'repo' | 'agent' | 'model' | 'title' | 'prompt' | 'teamId' | 'shared'>
@@ -54,6 +57,8 @@ interface Entry {
   folder: string
   /** Tasks already put in your local queue (by content), so each runs once. */
   taken: string[]
+  /** Reports the team refused for good (task and content): not sent again. */
+  refused?: string[]
   send?: boolean
   receive?: boolean
   claim?: boolean
@@ -63,6 +68,7 @@ interface Entry {
 /** Names and titles on one line, so none can pose as a heading in the files agents read. */
 const flat = (s: string) => String(s).replace(/\s+/g, ' ')
 const sha = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex')
+const reportMark = (task: string, report: string) => `${task}:${sha(report)}`
 const content = (t: SharedTask) => [t.id, t.title, t.prompt, t.agent, t.model ?? '']
 export const mineIn = (q: Pick<SharedQueue, 'tasks'>, me: string) => q.tasks.filter((t) => t.assignee === me)
 const unassigned = (q: Pick<SharedQueue, 'tasks'>) => q.tasks.filter((t) => !t.assignee)
@@ -274,11 +280,43 @@ export class SharedQueues {
     // Reported only while your approval is for the tasks as they are.
     if (!q || !entry.hash || entry.hash !== hashFor(q, me, !!entry.claim)) return
     const statuses = Object.fromEntries(local().map((t) => [t.shared!.taskId, t.status]))
-    const reports = q.share && entry.send ? Object.fromEntries(local().filter((t) => t.report).map((t) => [t.shared!.taskId, t.report!])) : {}
+    const reports = Object.fromEntries(
+      local()
+        .filter((t) => q.share && entry.send && t.report && !entry.refused?.includes(reportMark(t.shared!.taskId, t.report)))
+        .map((t) => [t.shared!.taskId, t.report!])
+    )
     if (q.share && entry.receive) await this.handOver(q, me, local())
     const mark = JSON.stringify([statuses, reports])
     if (mark === '[{},{}]' || this.sent.get(key) === mark || !same()) return
-    await team.api.replyQueue(q.id, 'approved', entry.hash, statuses, reports).then(() => this.sent.set(key, mark), () => undefined)
+    const send = async (some: QueueReply['reports']): Promise<'sent' | 'later' | Error> => {
+      if (!same()) return 'later'
+      try {
+        await team.api.replyQueue(q.id, 'approved', entry.hash, statuses, some)
+        return 'sent'
+      } catch (e) {
+        return refusedForGood(e) ? plainly(e) : 'later'
+      }
+    }
+    let answer = await send(reports)
+    let settled = mark
+    if (answer instanceof Error && Object.keys(reports).length) {
+      // One refused report holds back the whole answer: how the tasks went goes alone, then each report on its own merit.
+      const kept: Record<string, string> = {}
+      answer = await send(kept)
+      for (const [id, report] of answer === 'sent' ? Object.entries(reports) : []) {
+        const one = await send({ ...kept, [id]: report })
+        if (one === 'later') return
+        if (one === 'sent') kept[id] = report
+        else {
+          const now = this.read()[key]
+          this.put(key, { ...now, refused: [...(now.refused ?? []), reportMark(id, report)] })
+          team.refused?.(`${flat(q.tasks.find((t) => t.id === id)?.title ?? id)}\n\n${report}`, one.message.replace(`"${id}"`, 'The report'))
+        }
+      }
+      if (answer === 'sent') settled = JSON.stringify([statuses, kept])
+    }
+    // An answer refused even without reports is not sent again either, until there is something else to say.
+    if (answer !== 'later') this.sent.set(key, settled)
   }
 
   /** Who has what and how it is going, kept current where each of your agents in the plan can read it. */
