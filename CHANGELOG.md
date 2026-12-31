@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.18.4
+
 - **Settings are saved only when you press Save:** on the web page and in the app, each group of settings has a title, a
   description and a **Save changes** button, warns under each changed setting until it is saved, and says in green that it
   was saved or in red why it was not.

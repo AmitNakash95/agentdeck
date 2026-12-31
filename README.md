@@ -58,7 +58,7 @@ It does not replace your agents or your subscriptions: it runs the CLIs you alre
 
 [All releases and checksums](https://github.com/AmitNakash95/agentdeck/releases). Later versions install from the app: **Settings → Updates → Update and restart**. To check what you downloaded: [verifying a download](docs/RELEASING.md#verifying-a-download).
 
-> **Status: 0.18.3, an early release.** Expect rough edges, and please [open an issue](https://github.com/AmitNakash95/agentdeck/issues). Each release lists SHA-256 checksums, and the files built by its Release workflow have a build provenance attestation.
+> **Status: 0.18.4, an early release.** Expect rough edges, and please [open an issue](https://github.com/AmitNakash95/agentdeck/issues). Each release lists SHA-256 checksums, and the files built by its Release workflow have a build provenance attestation.
 
 ## Use it without installing anything
 
