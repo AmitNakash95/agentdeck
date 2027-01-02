@@ -65,6 +65,32 @@ export async function verdict(db, { id, repo, text }) {
   return same.length ? 'duplicate' : 'ok'
 }
 
+/**
+ * Stores a suggestion unless it is taken, also when the same one is on its way twice. It is written only while the
+ * repository holds as many lessons as when they were compared: Postgres takes one writer per repository at a time (the
+ * lock), D1 runs a batch alone, and a writer that finds one more compares again.
+ * Answers { skipped } (see `verdict`) or { stored }: false when this id is stored already.
+ */
+export async function suggest(db, l) {
+  for (let turn = 0; turn < 100; turn++) {
+    const { n } = (await db.query('select count(*)::int as n from learnings where repo = $1', [l.repo])).rows[0]
+    const v = await verdict(db, l)
+    if (v !== 'ok') return { skipped: v }
+    const [done] = await db.batch(
+      [[
+        `insert into learnings (id, repo, text, author, session, agent, created_at, status, meta, author_id)
+         select $1::uuid, $2, $3, $4, $5, $6, least($7::timestamptz, now()), 'suggested', $8, $9
+         where (select count(*) from learnings where repo = $2) = $10 on conflict (id) do nothing`,
+        [l.id, l.repo, l.text, l.author, l.session, l.agent, l.createdAt, l.meta, l.authorId, n]
+      ]],
+      { lock: `lessons:${l.repo}` }
+    )
+    if (done.rowCount) return { stored: true }
+    if ((await db.query('select 1 from learnings where id = $1', [l.id])).rows.length) return { stored: false }
+  }
+  throw Object.assign(new Error('too many lessons are being saved for this repository at once; try again'), { status: 409 })
+}
+
 /** How many lessons one person may save or suggest in a day (UTC), and how many of theirs may wait for review. */
 export const LESSONS_A_MINUTE = 30
 export const DAILY_LESSONS = 1000

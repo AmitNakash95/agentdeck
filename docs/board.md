@@ -31,7 +31,12 @@ Pull request state comes from each person's AgentDeck, which reads it with their
 
 Choosing a person also shows their work whose session has ended. Search by ticket, repository or person (press `/`), narrow to one repository or to **Only mine**, and see totals under
 **Tokens**. It follows your system's light or dark appearance, or the one you pick, and works on a phone. It refreshes every
-15 seconds; if the server cannot be reached it says so and keeps you signed in.
+15 seconds; if the server cannot be reached it says so and keeps you signed in. It shows the latest 500 tickets, and says
+how many there are when there are more.
+
+**Lessons** is read again every minute while it is open, and text you are editing stays. A decision is refused when somebody
+else approved or rejected the lesson since you saw it; what you typed stays on screen until you discard it.
+A long list of lessons is shown 100 at a time, with **Show more**; the search reads all of them.
 
 ## Token counts
 
@@ -57,4 +62,9 @@ a network you trust, as for the app itself.
 
 ## For other tools
 
-`GET /v1/board` returns what the page shows. [`GET /v1/events`](events.md) is the history. A server can be set to [delete older history](hosting.md#activity-history); what the board shows (the last 30 days) is never affected.
+`GET /v1/board` returns what the page shows; `ticketsTotal` counts every ticket, also those past the 500 sent. The Docker
+server compresses answers to `GET` requests for callers that accept gzip, and answers 304 to an `If-None-Match` that names
+the board's current `ETag`.
+
+`POST /v1/learnings/decide` takes an optional `seenStatus` (`suggested`, `approved` or `rejected`, as the caller last saw
+the lesson) and answers 409 when the lesson is no longer that. [`GET /v1/events`](events.md) is the history. A server can be set to [delete older history](hosting.md#activity-history); what the board shows (the last 30 days) is never affected.

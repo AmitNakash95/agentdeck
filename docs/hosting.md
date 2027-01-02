@@ -223,7 +223,7 @@ Failed sign-ins are counted per address. Set `TRUSTED_PROXIES` to the number of 
 to `X-Forwarded-For`, so one caller's mistakes do not hold back everyone's. Leave it unset when the server is reached
 directly: a caller could write any address. The Google Cloud and AWS deploys set it; on Railway or your own proxy, set it
 once you know what the proxy adds. With Docker, add it to `server/.env` and run
-`docker compose -p agentdeck up -d --build` in `server/`. `DATABASE_POOL` (connections to the database, 10) is set the
+`docker compose -p agentdeck up -d --build --wait` in `server/`. `DATABASE_POOL` (connections to the database, 10) is set the
 same way.
 
 `DATABASE_SSL` is empty (not encrypted), `require` (encrypted) or `verify`; any other word stops the server. `verify` checks a managed database's certificate, against the system's authorities or the PEM in
@@ -248,7 +248,7 @@ also set how many days of activity history are kept (30 or more), never longer t
 
 A team server keeps everything unless you say otherwise. To delete activity history after a while, set `HISTORY_DAYS` to
 a number of days, 30 or more (the board shows the last 30, and a lesson can be marked for as long). With Docker, add it
-to `server/.env` and run `docker compose -p agentdeck up -d --build` in `server/` (`agentdeck` is
+to `server/.env` and run `docker compose -p agentdeck up -d --build --wait` in `server/` (`agentdeck` is
 the name `setup.sh` and the app give it; without `-p` you would start a second, empty server). On Railway, Google Cloud or AWS, run the deploy
 script with it, as in `HISTORY_DAYS=90 ./deploy.sh`; on Google Cloud and AWS give it on every deploy, since a deploy
 without it keeps everything again. A host of its own passes `historyDays` to `teamServer` and runs `cleanUp()`.
@@ -327,7 +327,15 @@ look again before you repeat it.
 **On Windows** the button cannot update a server on the same computer, because the script needs a Unix shell. In WSL or Git
 Bash, run `~/.agentdeck/kit/server/upgrade.sh --no-pull` (the `.agentdeck` folder is in your Windows user folder).
 
-**Restoring.** `./restore.sh file.sql` also takes a backup made by an older version: it clears what is there and puts the backup
+**Health.** Neither address needs a token. `GET /health` answers 200 while the server process is up; load balancers use it,
+so a database outage does not replace the server. `GET /ready` also asks the database, and answers 503 when it has not within
+two seconds; Docker's health check uses it.
+
+**A lost `.env`.** `setup.sh` will not make new secrets over a database that is already there: put the server's own `.env`
+back in `server/`.
+
+**Restoring.** `./restore.sh file.sql` works on a stopped server too, and refuses a file that is not a team server's backup.
+It also takes a backup made by an older version: it clears what is there and puts the backup
 back, all or nothing. A further team that is not in the file keeps its data in the database, but its address stops answering
 and cannot be used again; the script names such teams. To get one back, restore a backup that has it.
 

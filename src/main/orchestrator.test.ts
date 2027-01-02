@@ -116,6 +116,28 @@ describe('when a task counts as finished', () => {
     expect(run).not.toHaveBeenCalled()
   })
 
+  it('still takes the report of an agent that was quiet so long it counted as finished before saying anything', async () => {
+    const config = temp()
+    vi.stubEnv('CLAUDE_CONFIG_DIR', config)
+    const s = session('r')
+    const dir = join(config, 'projects', s.worktree.replace(/[^a-zA-Z0-9]/g, '-'))
+    mkdirSync(dir, { recursive: true })
+    const says = (type: string, text: string) => writeFileSync(join(dir, 'c.jsonl'), JSON.stringify({ type, message: { content: text } }) + '\n', { flag: 'a' })
+    says('user', 'q')
+    const { o } = setup([s])
+    underWay(o, s)
+    await o.tick()
+    expect(o.queue().tasks[0]).toMatchObject({ status: 'done', report: '' })
+    says('assistant', 'All done.')
+    await o.tick()
+    expect(o.queue().tasks[0].report).toBe('All done.')
+    // What is said in a later conversation is not the task's report.
+    says('assistant', 'And you are welcome.')
+    await o.tick()
+    expect(o.queue().tasks[0].report).toBe('All done.')
+    vi.unstubAllEnvs()
+  })
+
   it('checks again when only the content of a file changed', async () => {
     const dir = temp()
     const git = (...a: string[]) => execFileSync('git', ['-c', 'user.email=t@e.com', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', ...a], { cwd: dir })
@@ -258,6 +280,22 @@ describe('the task queue', () => {
     await o.advance()
     clock.mockRestore()
     expect(o.queue().tasks.map((t) => [t.status, t.error])).toEqual([['failed', 'Stopped before it finished.'], ['done', undefined]])
+  })
+
+  it('says why a task failed when its agent exited with an error or its session is gone', async () => {
+    const sessions: Session[] = []
+    const { o } = setup(sessions, { maxParallel: 2 })
+    o.add([task('crashed'), task('gone')])
+    await o.advance()
+    Object.assign(sessions[0], { status: 'exited', exitCode: 3 })
+    sessions.splice(1, 1)
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000)
+    await o.advance()
+    clock.mockRestore()
+    expect(o.queue().tasks.map((t) => [t.status, t.error])).toEqual([
+      ['failed', 'The agent stopped with an error (exit code 3).'],
+      ['failed', 'Its session was removed before it finished.']
+    ])
   })
 
   it('starts nothing while paused', async () => {

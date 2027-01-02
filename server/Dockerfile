@@ -17,5 +17,5 @@ COPY web ./web
 USER node
 EXPOSE 8787
 # For Docker itself and Compose; Cloud Run and ECS use their own probes.
-HEALTHCHECK --interval=30s --timeout=5s --start-period=20s CMD wget -qO /dev/null "http://127.0.0.1:${PORT:-8787}/health" || exit 1
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s CMD wget -qO /dev/null "http://127.0.0.1:${PORT:-8787}/ready" || exit 1
 CMD ["node", "index.mjs"]

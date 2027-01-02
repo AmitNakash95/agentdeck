@@ -195,6 +195,8 @@ export function teamsServer({ pool, open, publicUrl, oidc, oidcFetch, webhookUrl
   const badHost = { status: 400, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' }, body: JSON.stringify({ error: 'bad request: the Host header is not an address' }) }
   const noTeam = { status: 404, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' }, body: JSON.stringify({ error: 'no such team' }) }
 
+  const down = { status: 503, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' }, body: JSON.stringify({ error: 'the database does not answer; try again' }) }
+
   return {
     first,
 
@@ -205,12 +207,21 @@ export function teamsServer({ pool, open, publicUrl, oidc, oidcFetch, webhookUrl
       if (!under) return first.handle(req, { address, base })
       const slug = wellKnown ? wellKnown[2] : under[1]
       const url = wellKnown ? `/.well-known/${wellKnown[1]}${wellKnown[3] ?? ''}${wellKnown[4] ?? ''}` : (under[2] ?? '').replace(/^(?!\/)/, '/')
-      const team = NAME.test(slug) ? await row(slug) : null
-      if (!team || team.closed) return noTeam
+      let team
+      let server
+      try {
+        team = NAME.test(slug) ? await row(slug) : null
+        if (!team || team.closed) return noTeam
+        server = await instance(slug, team.name)
+      } catch (e) {
+        // The list of teams, or this team's own storage, cannot be read: say so instead of dropping the connection.
+        onError(e)
+        return down
+      }
       if (!publicUrl && !base && !URL.canParse(`http://${req.headers.host}`)) return badHost
       const origin = noSlash(publicUrl || base || `${req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http'}://${req.headers.host}`)
       const inner = { method: req.method, url, headers: req.headers, [Symbol.asyncIterator]: () => req[Symbol.asyncIterator]() }
-      return (await instance(slug, team.name)).handle(inner, { address, base: `${origin}/t/${slug}` })
+      return server.handle(inner, { address, base: `${origin}/t/${slug}` })
     },
 
     /** The same clean-up as one team's, for every team, closed ones too: their history ages the same. */

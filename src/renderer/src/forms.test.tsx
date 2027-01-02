@@ -204,3 +204,18 @@ it('Initial context of a team out of reach cannot be saved, and does not offer i
   await waitFor(() => expect(document.querySelector('textarea')).not.toBeNull()); fireEvent.change(document.querySelector('textarea')!, { target: { value: 'x' } })
   expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true); expect(screen.getByText(/Cannot save now/)).toBeTruthy(); expect(screen.queryByRole('button', { name: 'Propose' })).toBeNull()
 })
+it('a refused save keeps what you typed, sends the version you opened, and fetches the plans again', async () => {
+  const api = stubApi({ models: vi.fn(async () => []), sharedQueueSave: vi.fn(async () => { throw new Error('This plan was changed') }) })
+  const queue = { ...plan('github.com/x/other'), version: 'v1' }
+  const onRefused = vi.fn()
+  const dialog = (q: typeof queue) => <AddTasks projects={projects} teams={[team]} settings={{ ...DEFAULT_SETTINGS }} editing={{ team, queue: q }} onProjects={() => {}} onClose={vi.fn()} onDone={vi.fn()} onRefused={onRefused} />
+  const { rerender } = render(dialog(queue))
+  fireEvent.change(screen.getByLabelText(/^Tasks/), { target: { value: 'One\nTwo\nThree' } })
+  // The list behind the dialog moves on: the save still says which version these fields came from.
+  rerender(dialog({ ...queue, version: 'v2' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Save and invite' })); await act(async () => {})
+  expect(api.sharedQueueSave.mock.calls[0]![1].version).toBe('v1')
+  expect((screen.getByLabelText(/^Tasks/) as HTMLTextAreaElement).value).toBe('One\nTwo\nThree')
+  expect(screen.getByText(/This plan was changed/)).toBeTruthy()
+  expect(onRefused).toHaveBeenCalled()
+})

@@ -115,6 +115,7 @@ let layout = 'board'
 let teams = null
 let view = 'board'
 let opened = 0
+let seenBoard = null
 // Goes up at each sign-out, so an answer still on its way cannot bring the last person's page back.
 let epoch = 0
 
@@ -122,11 +123,16 @@ const failure = (r, answer) => Object.assign(new Error(answer.error || `The serv
 
 // Addresses are relative, so a server published under a path still works.
 async function send(path, method, bearer, body) {
-  const r = await fetch(path, { method, headers: { ...(bearer && { authorization: `Bearer ${bearer}` }), ...(body && { 'content-type': 'application/json' }) }, ...(body && { body: JSON.stringify(body) }), cache: 'no-store' }).catch(() => {
+  // The board is sent again only when it changed: kept in this page's memory alone, never in the browser's cache.
+  const kept = path === 'v1/board' && method === 'GET'
+  const r = await fetch(path, { method, headers: { ...(bearer && { authorization: `Bearer ${bearer}` }), ...(body && { 'content-type': 'application/json' }), ...(kept && seenBoard && { 'if-none-match': seenBoard.tag }) }, ...(body && { body: JSON.stringify(body) }), cache: 'no-store' }).catch(() => {
     throw new Error('Cannot reach the server. Check your connection.')
   })
+  if (kept && seenBoard && r.status === 304) return seenBoard.answer
   const answer = await r.json().catch(() => ({}))
   if (!r.ok) throw failure(r, answer)
+  const tag = kept && r.headers?.get('etag')
+  if (kept) seenBoard = tag ? { tag, answer } : null
   return answer
 }
 
@@ -226,11 +232,12 @@ function showSignIn(message) {
   if (location.hash && !forApp) history.replaceState(null, '', location.pathname)
   if (data) asked = forApp ? location.hash.slice(1) : ''
   token = refreshToken = null
-  data = me = lessons = members = settings = help = teams = null
+  data = me = lessons = members = settings = help = teams = seenBoard = null
   drawn = helpDrawn = overviewDrawn = ''
   view = layout = 'board'
   helpLost = false
   lessonKind = 'suggested'
+  lessonsChoice = ''
   repo = face = ''
   mine = false
   appAsking = undefined
@@ -470,7 +477,7 @@ const FACES = 8
 function filterBy(change) {
   change()
   draw()
-  const n = view === 'lessons' ? $('lessons').querySelectorAll('.lesson').length : shown().length
+  const n = view === 'lessons' ? lessonsFound : shown().length
   announce(`${n} ${view === 'lessons' ? 'lesson' : 'ticket'}${n === 1 ? '' : 's'}`)
 }
 
@@ -712,7 +719,15 @@ const TOO_SOON = 500
 /** How long a button waits for its second press. */
 const ARMED_FOR = 8000
 
+/** While the lessons are on screen they are read again this often: one person's decision shows to the others. */
+const LESSONS_EVERY = 60_000
+let lessonsAt = 0
+/** Only the latest read counts: a slower, older one must not put back what was decided meanwhile. */
+let lessonsRead = 0
+
 async function loadLessons() {
+  const read = ++lessonsRead
+  lessonsAt = Date.now()
   const all = []
   for (let after = ''; ; ) {
     const page = await api(`v1/learnings?all=1&review=1&after=${after}`)
@@ -720,6 +735,7 @@ async function loadLessons() {
     all.push(...page)
     after = page[page.length - 1].id
   }
+  if (read !== lessonsRead) return
   // Rejected ones are kept for an admin only: their text is still stored, and can be erased.
   lessons = all.filter((l) => l.status !== 'rejected' || admin()).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
 }
@@ -743,7 +759,7 @@ async function decide(lesson, decision, text) {
   let done
   try {
     // With the text and details as they were read here, so that one changed meanwhile is not approved unseen.
-    done = await api('v1/learnings/decide', 'POST', { id: lesson.id, action: decision, ...(decision === 'approve' && { read: lesson.text, readDetails: detailsOf(lesson) }), ...(text !== undefined && { text }) })
+    done = await api('v1/learnings/decide', 'POST', { id: lesson.id, action: decision, ...(decision === 'approve' && { read: lesson.text, readDetails: detailsOf(lesson) }), ...(text !== undefined && { text }), seenStatus: lesson.status ?? 'approved' })
   } catch (e) {
     // It may have changed: shown as it is now, beside why. What was typed stays.
     if (e.status === 409) await loadLessons().then(() => draw(), () => {})
@@ -755,6 +771,15 @@ async function decide(lesson, decision, text) {
   if (!done.waiting) return
   sayBeside('Your change is saved. Somebody else has to approve it.', lesson.id)
   return NOT_DONE
+}
+
+/** The same lessons read again: drawn only when something changed, and what was typed stays. */
+async function refreshLessons() {
+  const before = JSON.stringify(lessons)
+  await loadLessons()
+  if (view !== 'lessons' || JSON.stringify(lessons) === before) return
+  drawLessons()
+  $('subtitle').textContent = subtitle()
 }
 
 /** As tall as its text, so nobody approves what they have not seen. */
@@ -787,6 +812,8 @@ function lessonCard(l) {
   } else {
     box.append(written('p', '', l.text))
     if (saidDetails(l)) box.append(written('p', 'muted', saidDetails(l)))
+    const edit = edits.get(l.id)
+    if (edit && reviews()) box.append(el('p', 'muted', 'Decided while you were editing. What you typed:'), written('p', 'now-says', edit.text), el('div', 'row', action('Discard my edit', '', () => (edits.delete(l.id), drawLessons()))))
     if (!l.status && manages()) box.append(el('div', 'row', confirmed('Remove', () => decide(l, 'reject'))))
     if (l.status === 'rejected' && manages() && !erased(l)) box.append(el('div', 'row', action('Approve after all', '', () => decide(l, 'approve'))))
   }
@@ -821,16 +848,48 @@ function confirmed(label, run, ask = `${label}: sure?`) {
   return b
 }
 
+/** Thousands of cards make every keystroke slow, so they are drawn this many at a time. The search reads all of them. */
+const LESSON_PAGE = 100
+let lessonsShown = LESSON_PAGE
+/** What the cards on screen were chosen by: another choice starts again from the first page. */
+let lessonsChoice = ''
+let lessonsFound = 0
+
 function drawLessons() {
   const words = $('search').value.trim().toLowerCase()
-  const list = ofKind(lessonKind).filter((l) => (!repo || l.repo === repo) && (!words || `${l.text} ${l.repo} ${l.author}`.toLowerCase().includes(words)))
+  // One somebody else decided while you were editing it stays among the waiting ones until you let your edit go.
+  const kind = lessonKind === 'suggested' && reviews() ? (lessons || []).filter((l) => l.status === 'suggested' || edits.has(l.id)) : ofKind(lessonKind)
+  const list = kind.filter((l) => (!repo || l.repo === repo) && (!words || `${l.text} ${l.repo} ${l.author}`.toLowerCase().includes(words)))
   for (const b of document.querySelectorAll('[data-kind]')) b.setAttribute('aria-pressed', String(b.dataset.kind === lessonKind))
   const none = { suggested: 'Nothing is waiting. What an assistant suggests shows up here, and reaches nobody until approved.', approved: 'No approved lessons yet.', rejected: 'Nothing was rejected or removed.' }[lessonKind]
   document.querySelector('[data-kind="rejected"]').hidden = !admin()
+  const choice = JSON.stringify([lessonKind, repo, words])
+  if (choice !== lessonsChoice) lessonsShown = LESSON_PAGE
+  lessonsChoice = choice
+  lessonsFound = list.length
+  // Newer ones push older ones off the page: one being typed in, or under the keyboard, stays.
+  const held = document.activeElement?.closest('#lessons [data-id]')?.dataset.id
+  const page = list.filter((l, i) => i < lessonsShown || edits.has(l.id) || l.id === held)
   redraw($('lessons'), () => {
-    $('lessons').replaceChildren(...(list.length ? list.map(lessonCard) : [el('p', 'note', lessons ? none : 'Loading…')]))
+    $('lessons').replaceChildren(...(list.length ? page.map(lessonCard) : [el('p', 'note', lessons ? none : 'Loading…')]))
+    if (page.length < list.length) $('lessons').append(moreLessons(page.length, list.length))
     for (const text of $('lessons').querySelectorAll('textarea')) fit(text)
   })
+}
+
+function moreLessons(drawnNow, found) {
+  const b = action('Show more', '', () => {
+    const had = $('lessons').querySelectorAll('.lesson').length
+    lessonsShown += LESSON_PAGE
+    drawLessons()
+    // The keyboard goes on to the first of the new ones.
+    const next = $('lessons').querySelectorAll('.lesson')[had]
+    if (next) focusOn(next)
+    return NOT_DONE
+  })
+  const row = el('div', 'row', b, el('span', 'muted', `${drawnNow} of ${found} shown`))
+  row.dataset.id = 'more-lessons'
+  return row
 }
 
 async function loadMembers() {
@@ -1209,7 +1268,9 @@ function subtitle() {
   const at = new Set(live.filter(working).map((s) => s.user))
   // Somebody with one agent at work and one waiting is counted once, as working.
   const waiting = new Set(live.map((s) => s.user).filter((user) => !at.has(user))).size
-  return `${data.tickets.length} ticket${data.tickets.length === 1 ? '' : 's'} in the last ${data.days} days · ${at.size} ${at.size === 1 ? 'person' : 'people'} working now${waiting ? `, ${waiting} waiting` : ''}`
+  // The server sends the latest 500; an older one does not say how many there are.
+  const count = data.ticketsTotal > data.tickets.length ? `Showing ${data.tickets.length} of ${data.ticketsTotal} tickets` : `${data.tickets.length} ticket${data.tickets.length === 1 ? '' : 's'}`
+  return `${count} in the last ${data.days} days · ${at.size} ${at.size === 1 ? 'person' : 'people'} working now${waiting ? `, ${waiting} waiting` : ''}`
 }
 
 // Asking the team for help. Everything others wrote is put on the page as text, never as HTML.
@@ -1791,8 +1852,7 @@ async function load() {
   }
   await Promise.all([
     first && loadTeams().then(showCurrent),
-    // Not read again on each refresh: somebody may be editing one.
-    me && !lessons && loadLessons().then(() => view === 'lessons' && draw()),
+    me && !lessons ? loadLessons().then(() => view === 'lessons' && draw()) : me && view === 'lessons' && Date.now() - lessonsAt >= LESSONS_EVERY && refreshLessons(),
     // Help's own failure must not stop the board.
     me?.features?.includes('help') && loadHelp().then(
       () => helpLost && ((helpLost = false), clearSaid()),

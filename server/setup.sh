@@ -48,6 +48,13 @@ from_here() {
 }
 
 if [ ! -f .env ]; then
+  # New secrets cannot open a database made with other ones: the server would restart over and over.
+  if [ -n "$(docker volume ls -q | grep -xF "${PROJECT}_db" || true)" ]; then
+    echo "There is already a database for '$PROJECT' (the Docker volume ${PROJECT}_db), but no .env in this folder. Nothing was changed." >&2
+    echo "Copy the .env of that server into $PWD and run this again: it holds its token and database password." >&2
+    echo "For a second server instead, give it its own name and port: AGENTDECK_PROJECT=<name> PORT=<port> ./setup.sh" >&2
+    exit 1
+  fi
   token="$(openssl rand -hex 24)"
   password="$(openssl rand -hex 16)"
   if [ -z "$token" ] || [ -z "$password" ]; then
@@ -87,7 +94,11 @@ else
 fi
 # .env alone decides: a variable of the same name in this shell would win over it.
 unset PORT TEAM_NAME TEAM_TOKEN POSTGRES_PASSWORD BIND
-docker compose -p "$PROJECT" up -d --build --wait
+if ! docker compose -p "$PROJECT" up -d --build --wait; then
+  echo >&2
+  echo "The server did not start. If the port is already taken (\"port is already allocated\" above), run this again with another one: PORT=8790 ./setup.sh" >&2
+  exit 1
+fi
 TOKEN="$(sed -n 's/^TEAM_TOKEN=\([^,]*\).*/\1/p' .env)"
 PORT="$(setting PORT)"
 NAME="$(setting TEAM_NAME)"

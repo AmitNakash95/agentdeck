@@ -2,6 +2,40 @@
 
 ## Unreleased
 
+Team server. Update it to get these.
+
+- **Assistants get the newest lessons:** `team_lessons` answers newest first, as many as fit in a short answer, and says how
+  many older ones it left out. A repository with more than 2,000 lessons no longer loses its latest ones.
+- **The same suggestion sent twice at once is stored once.**
+- **A second reviewer no longer overrides the first:** the web page's decision is refused when the lesson was approved or
+  rejected since it was shown.
+- **Web page:** **Lessons** is read again while it is open, and the board says when it shows 500 of more tickets.
+- **Web page:** **Lessons** stays quick with thousands of them: they are drawn 100 at a time, with **Show more**, and the
+  search still reads all of them.
+- **Less to download:** answers are compressed, and an unchanged board is not sent again.
+- **Refused instead of silently accepted:** an unknown `update_session` or `start_session` status, and removing a shared plan
+  that is not there or not yours.
+- **`/ready` answers 503 when the database does not,** and the Docker health check uses it. `/health` still answers while
+  the process is up. With the database down, a further team's address now answers 503 instead of dropping the connection.
+- **The server stops at once on `docker stop`.**
+- **Scripts:** `setup.sh` no longer writes new secrets over an existing database, and says what to do when the port is taken;
+  `restore.sh` works on a stopped server and refuses a dump of something else; `backup.sh` leaves no half-written file;
+  `upgrade.sh` says how to run the server from before.
+- **Saving a work plan on two of your devices no longer loses tasks:** the second save is refused, and the app asks you to
+  open the plan again. What you typed stays in the form. Update both the server and the apps: an older app saves as before.
+
+Desktop app.
+
+- **Changes shows up whatever your git settings:** `diff.noprefix`, `diff.mnemonicprefix`, `color.ui=always` or an external
+  diff tool left the view empty.
+- **What an agent printed is still there** when you first open its terminal after it ended or you stopped it.
+- **Commit refuses during a merge with conflicts** and names the files, instead of committing the conflict markers.
+- **A repository on a detached commit with no branch** is no longer called empty: New session says to make a branch.
+- **A failed queue task says why** when its agent ended with an error or its session was removed.
+- **A task counted as done before its agent said anything** now gets the report once it does, also for the shared plan.
+- **A team server that stops answering no longer holds up new sessions:** lessons and context come from the last copy at
+  once and are fetched in the background. The list of locked repositories is still waited for when the server answers.
+
 ## 0.18.4
 
 - **Settings are saved only when you press Save:** on the web page and in the app, each group of settings has a title, a

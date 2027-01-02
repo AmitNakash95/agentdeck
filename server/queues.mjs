@@ -98,6 +98,9 @@ export function queueRoutes({ pool, body, HttpError, acceptRepo, maySee, newId, 
         people: [...(hasCreator ? [{ id: 'admin', name: creator.rows[0]?.value ?? 'Team creator' }] : []), ...people.rows.map((p) => ({ id: p.id, name: p.name, ...(invitedOnly.has(p.id) ? { invited: true } : {}) }))],
         queues: rows.map((r) => ({
           ...r.doc,
+          // Sent back with a save, so that one made from an older copy is refused. A plan from before this has none yet.
+          version: r.doc.rev ?? '0',
+          rev: undefined,
           id: r.id,
           owner: r.owner,
           claims: Object.fromEntries(claims.filter((c) => c.queue_id === r.id).map((c) => [c.task_id, c.member])),
@@ -115,16 +118,31 @@ export function queueRoutes({ pool, body, HttpError, acceptRepo, maySee, newId, 
       // The creator signs in with the server's own token, which carries no name: keep the one their app sends.
       const by = who.owner && !who.id && label(input.by, 200)
       if (by) await pool.query(`insert into team_settings (key, value) values ('creator_name', $1) on conflict (key) do update set value = excluded.value`, [by])
+      // Every save marks the plan anew, also one from an app that says nothing about what it saw.
+      doc.rev = newId()
       if (input.id) {
         const row = await find(input.id)
         if (row?.owner !== me(who) || !(await maySee(row.doc.repo, who))) throw gone()
         // A claim lasts while its task is unassigned and its claimer is in the plan, so nobody who is away holds a task for good.
         const open = doc.tasks.filter((t) => !t.assignee).map((t) => t.id)
+        // The version the app had when its owner opened the plan; an older app sends none and saves as before.
+        const seen = typeof input.version === 'string' ? input.version : null
+        // Only once the plan itself is saved: a refused save frees no claim and drops no answer.
+        const saved = (n) => `exists (select 1 from team_queues where id = $1 and doc->>'rev' = $${n})`
         // What people approved and reported was about the repository it had, so none of it counts on another one. Who declined stays out.
         const left = row.doc.repo === doc.repo
-          ? [['delete from team_queue_claims where queue_id = $1 and not (task_id = any($2) and member = any($3))', [row.id, open, [row.owner, ...doc.members]]]]
-          : [['delete from team_queue_claims where queue_id = $1', [row.id]], ["delete from team_queue_replies where queue_id = $1 and answer <> 'declined'", [row.id]]]
-        await pool.batch([['update team_queues set doc = $2, updated_at = now() where id = $1', [row.id, doc]], ...left])
+          ? [[`delete from team_queue_claims where queue_id = $1 and not (task_id = any($2) and member = any($3)) and ${saved(4)}`, [row.id, open, [row.owner, ...doc.members], doc.rev]]]
+          : [[`delete from team_queue_claims where queue_id = $1 and ${saved(2)}`, [row.id, doc.rev]], [`delete from team_queue_replies where queue_id = $1 and answer <> 'declined' and ${saved(2)}`, [row.id, doc.rev]]]
+        // Compared inside the update: of two saves made from the same version, one changes nothing.
+        const unchanged = seen === null ? '' : " and coalesce(doc->>'rev', '0') = $3"
+        const [update] = await pool.batch([
+          [`update team_queues set doc = $2, updated_at = now() where id = $1${unchanged}`, [row.id, doc, ...(seen === null ? [] : [seen])]],
+          ...left
+        ])
+        if (!update.rowCount) {
+          if (!(await find(row.id))) throw gone()
+          throw new HttpError(409, 'this plan was changed after you opened it, so nothing was saved: open it again')
+        }
         return { id: row.id }
       }
       const id = newId()
@@ -136,7 +154,9 @@ export function queueRoutes({ pool, body, HttpError, acceptRepo, maySee, newId, 
 
     'POST /v1/queues/remove': async (req, _url, who) => {
       const { id } = await body(req)
-      await pool.query('delete from team_queues where id = $1 and owner = $2', [String(id), me(who)])
+      const { rowCount } = await pool.query('delete from team_queues where id = $1 and owner = $2', [String(id), me(who)])
+      // Already gone is what was asked for. Somebody else's is still there: say so.
+      if (!rowCount && (await pool.query('select 1 from team_queues where id = $1', [String(id)])).rowCount) throw gone()
       return { ok: true }
     },
 

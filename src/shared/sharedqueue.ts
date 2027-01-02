@@ -23,6 +23,8 @@ export interface SharedQueueDraft {
   started: boolean
   /** Agents may pass their final reports to each other, for members who each allow it. */
   share?: boolean
+  /** The plan's version when it was opened: the server refuses the save when it has changed since. */
+  version?: string
 }
 
 /** One member's answer and progress; only that member writes it. */
@@ -60,7 +62,9 @@ export interface Supervision {
   summary?: string
 }
 
-export interface SharedQueue extends Required<SharedQueueDraft> {
+export interface SharedQueue extends Required<Omit<SharedQueueDraft, 'version'>> {
+  /** Absent from an older server, which checks nothing. */
+  version?: string
   owner: string
   replies: QueueReply[]
   /** Unassigned tasks a member has taken: task id to member id. The first to claim wins. */

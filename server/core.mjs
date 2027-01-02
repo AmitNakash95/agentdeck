@@ -13,7 +13,7 @@ import { MAX_LISTED, MIN_HISTORY_DAYS, TICKET, forgetOlder, historyDaysOf, liste
 import { serverRoutes } from './teams.mjs'
 import { board } from './board.mjs'
 import { ContextError, TEAM_SCOPE, contextInput, contextRow } from './context.mjs'
-import { LABELS, decisionRow, details, historyEntry, norm, record, replacedAs, takeLesson, verdict, visible, LIMITS, lessonLimits, lessonMaximums, wholeIn } from './review.mjs'
+import { LABELS, decisionRow, details, historyEntry, norm, record, replacedAs, suggest, takeLesson, visible, LIMITS, lessonLimits, lessonMaximums, wholeIn } from './review.mjs'
 import { lessonMeta, lessonRoutes } from './lessons.mjs'
 import { askRoutes } from './asks.mjs'
 import { helpDesk, helpRoutes } from './help.mjs'
@@ -1171,16 +1171,15 @@ export function teamServer({
       let stored = false
       try {
         if (status === 'suggested' && l.replace !== true) {
-          const v = await verdict(pool, lesson)
-          if (v !== 'ok') return { ok: true, skipped: v }
-        }
-        const { rowCount } = await pool.query(
+          const done = await suggest(pool, { ...lesson, meta, authorId: ownerOf(who) })
+          if (done.skipped) return { ok: true, skipped: done.skipped }
+          stored = done.stored
+        } else stored = (await pool.query(
           `insert into learnings (id, repo, text, author, session, agent, created_at, status, meta, author_id)
            values ($1, $2, $3, $4, $5, $6, least($7::timestamptz, now()), $8, $9, $10)
            on conflict (id) do ${l.replace === true ? `update set repo = excluded.repo, text = excluded.text, author = excluded.author, session = excluded.session, agent = excluded.agent, created_at = excluded.created_at, status = excluded.status, meta = excluded.meta${theirs ? ', author_id = excluded.author_id' : ''}` : 'nothing'}`,
           [lesson.id, lesson.repo, lesson.text, lesson.author, lesson.session, lesson.agent, lesson.createdAt, status, meta, l.replace === true && !theirs ? null : ownerOf(who)]
-        )
-        stored = rowCount > 0
+        )).rowCount > 0
       } finally {
         if (!stored) await room?.giveBack()
       }
@@ -1204,6 +1203,8 @@ export function teamServer({
       const { id, action, text } = sent
       // The text the approver had in front of them, from a page that says so: another one is not approved in its place.
       const opened = typeof sent.read === 'string' ? sent.read : null
+      // And where it stood then ('suggested', 'approved' or 'rejected'), so a decision made since is not silently undone.
+      const stood = sent.seenStatus === undefined || sent.seenStatus === null ? null : oneOf(sent.seenStatus, new Set(['suggested', 'approved', 'rejected']), 'seenStatus')
       // And its details, which they would otherwise approve, or replace, unseen.
       const openedDetails = sent.readDetails && typeof sent.readDetails === 'object' ? details(sent.readDetails) : null
       // Details sent with an approval replace the lesson's; without them they stay as they are.
@@ -1223,6 +1224,7 @@ export function teamServer({
         // Without saying which: the lesson as they read it leaves that out too.
         if (seen.includes(false)) throw new HttpError(403, 'this lesson is also for a repository you have no access to in this team; ask one of its admins to decide')
         await acceptRepo(row.repo, who)
+        if (stood !== null && stood !== (row.status ?? 'approved')) throw new HttpError(409, `someone else already decided this lesson: it is ${row.status ?? 'approved'} now`)
         if (action === 'approve' && row.status && second && row.author_id === ownerOf(who)) throw new HttpError(409, 'someone else has to approve your own lesson')
         if (action === 'approve' && ((opened !== null && opened !== row.text) || (openedDetails !== null && openedDetails !== details(row.meta)))) throw new HttpError(409, 'this lesson was changed after you opened it: read it again')
         let kind = null
@@ -1453,6 +1455,17 @@ export function teamServer({
     return to < 0 ? html : html.slice(0, from) + html.slice(to + '</span>'.length)
   }
 
+  /** Whether the database answers within two seconds. Each request asks for itself: a query that hangs holds only its own. */
+  async function storageAnswers() {
+    const asked = Promise.resolve()
+      .then(() => pool.query('select 1 as ok'))
+      .then(() => true, () => false)
+    let late
+    const answered = await Promise.race([asked, new Promise((resolve) => (late = setTimeout(resolve, 2000, false)))])
+    clearTimeout(late)
+    return answered
+  }
+
   /** Answers one request. `call` is filled in with who asked and for what. */
   async function answer(req, address, call) {
     const url = requestUrl(req.url)
@@ -1461,7 +1474,9 @@ export function teamServer({
     try {
       if (!url) return send(400, { error: 'bad request' })
       call.path = url.pathname
+      // /health: the process answers (load balancers replace a server that does not). /ready: the database answers too.
       if (url.pathname === '/health') return send(200, { ok: true })
+      if (url.pathname === '/ready') return (await storageAnswers()) ? send(200, { ok: true }) : send(503, { ok: false, error: 'the database does not answer' })
       // A notifier's own token: it lists what waits for its person, by id, and opens nothing else.
       if (url.pathname === '/v1/help/notices' && req.method === 'GET') {
         const given = String(req.headers.authorization ?? '').replace(/^Bearer /, '')

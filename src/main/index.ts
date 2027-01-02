@@ -56,7 +56,7 @@ import { ToolFinder } from './tools'
 import { SAVERS } from './savers'
 import { saversView, setTeamSaver, syncTeamSavers } from './savers/teams'
 import { agentAvailability } from './agents'
-import { listBranches, repoKey, repoRoot, diffSinceBase } from './git'
+import { startBranches, repoKey, repoRoot, diffSinceBase } from './git'
 import { SessionManager, slug } from './sessions'
 import { KnowledgeService } from './knowledge/service'
 import type { Reference } from './knowledge/lessons'
@@ -1635,7 +1635,7 @@ ipcMain.handle('sessions:open', (_e, id: string) => shell.openPath(sessions.work
 ipcMain.on('sessions:write', (_e, id: string, data: string) => sessions.input(id, data))
 ipcMain.handle('sessions:resolve', (_e, id: string, resolved: boolean) => sessions.resolve(id, resolved === true))
 ipcMain.on('sessions:resize', (_e, id: string, cols: number, rows: number) => sessions.resize(id, cols, rows))
-ipcMain.handle('repo:branches', (_e, repo: string) => listBranches(knownFolder(String(repo))))
+ipcMain.handle('repo:branches', (_e, repo: string) => startBranches(knownFolder(String(repo))))
 ipcMain.handle('repo:pick', async () => {
   const res = await dialog.showOpenDialog({ properties: ['openDirectory'], title: 'Choose a git repository' })
   return res.canceled ? null : projects.pick(res.filePaths[0])

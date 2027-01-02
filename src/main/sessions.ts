@@ -32,6 +32,7 @@ import { refusedForGood } from './team/backend'
 import type { InitialContext } from './initialcontext'
 
 const BACKLOG_LIMIT = 1_000_000 // characters of terminal output kept per session for replay
+const ENDED_LIMIT = 200_000 // and of a process that ended, so finished tasks do not pile up
 const QUIET_MS = 2_500 // no output for this long while alive => "waiting"
 
 interface Live {
@@ -163,9 +164,11 @@ export class SessionManager extends EventEmitter {
   /**
    * Rewrites .agentdeck/LEARNINGS.md from a team's learnings for a repo, in the context folder that every session of
    * that team and repo links. Returns the file.
+   * again: rewrite it once more if a server that was not waited for answers after all.
    */
-  async refreshLearnings(teamId: string, repoKey: string): Promise<string> {
-    const learnings = await this.teams.get(teamId).learnings(repoKey)
+  async refreshLearnings(teamId: string, repoKey: string, again = true): Promise<string> {
+    const later = again ? () => void this.refreshLearnings(teamId, repoKey, false).catch(() => '') : undefined
+    const learnings = await this.teams.get(teamId).learnings(repoKey, later)
     const text = Team.render(repoKey, learnings)
     const dir = contextFolder(CONTEXT, teamId, repoKey)
     const file = join(dir, 'LEARNINGS.md')
@@ -428,8 +431,10 @@ export class SessionManager extends EventEmitter {
       else await g.addWorktree(repo, worktree, branch, baseBranch)
       if (await tracksContext(worktree, 'HEAD')) throw new Error(TRACKED_CONTEXT)
       await this.prepare(repo, worktree, key, teamId, !from?.help)
-      // The team's newest initial context, if its server can be reached (else the last copy is used).
-      await this.initial?.sync(team, 30_000).catch(() => undefined)
+      // The team's newest initial context, if its server can be reached (else the last copy is used). One that has just
+      // left a request unanswered is not waited for: the last copy now, the new one from the next start.
+      const context = this.initial?.sync(team, 30_000).catch(() => undefined)
+      if (!team.backend.silent) await context
     } catch (e) {
       // Half a session helps nobody: nothing was worked on in it yet. A branch that was there before stays.
       this.creating.delete(worktree)
@@ -848,7 +853,8 @@ export class SessionManager extends EventEmitter {
       if (this.disposed) return this.changed()
       session.exitCode = exitCode
       const note = `\r\n\x1b[2m[process exited with code ${exitCode}]\x1b[0m\r\n`
-      live.backlog += note
+      // Kept for a terminal that is opened only now.
+      this.notes.set(session.id, (live.backlog + note).slice(-ENDED_LIMIT))
       this.emit('data', session.id, note)
       // Ending for a handoff is not news.
       if (!session.handoff) this.emit('attention', session, 'exited')
@@ -1345,6 +1351,7 @@ export class SessionManager extends EventEmitter {
     const branchLeft = await takeAway(HOME, s, deleteBranch && !s.borrowed, () => unlinkDir(join(s.worktree, LINK)))
     removeSessionFiles(HOME, s.id, s.worktree)
     this.profiles?.hub.forget(id)
+    this.notes.delete(id)
     this.sessions = this.sessions.filter((x) => x.id !== id)
     this.changed()
     if (s.ticket) void this.teams.get(s.teamId).releaseClaims(s.id)
@@ -1411,6 +1418,8 @@ export class SessionManager extends EventEmitter {
     const live = this.live.get(id)
     if (!live) return
     this.live.delete(id)
+    // What it printed stays readable.
+    this.notes.set(id, live.backlog.slice(-ENDED_LIMIT))
     const exited = new Promise<void>((resolve) => live.proc.onExit(() => resolve()))
     try {
       live.proc.kill()
@@ -1439,7 +1448,7 @@ export class SessionManager extends EventEmitter {
     s.status = 'exited'
     delete s.exitCode
     const note = '\r\n\x1b[2m[stopped · Resume to continue]\x1b[0m\r\n'
-    this.notes.set(id, note)
+    this.notes.set(id, (this.notes.get(id) ?? '') + note)
     this.emit('data', id, note)
     this.changed()
   }

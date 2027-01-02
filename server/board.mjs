@@ -151,6 +151,8 @@ export function board({ pool, log, body, HttpError, helpers, teamName = 'AgentDe
       ...(hostMembers ? { hostMembers } : {}),
       days: DAYS,
       tickets: list.sort((a, b) => b.lastAt.localeCompare(a.lastAt)).slice(0, 500),
+      // How many there are, also those past the 500 sent.
+      ticketsTotal: list.length,
       totals: {
         minTickets: MIN_TICKETS,
         minPeople: MIN_PEOPLE,
