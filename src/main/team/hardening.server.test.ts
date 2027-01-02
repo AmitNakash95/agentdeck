@@ -5,7 +5,7 @@ import { join } from './test/join'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { request } from 'node:http'
-import { createServer, type AddressInfo } from 'node:net'
+import type { AddressInfo } from 'node:net'
 import { resolve } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -194,21 +194,30 @@ describe('what is sent again and again', () => {
   })
 })
 
+// The server's own packages are not installed where these tests run, so the process gets a `pg` whose database takes the
+// connection and never answers: the server is still starting.
+const moduleUrl = (code: string) => `data:text/javascript,${encodeURIComponent(code)}`
+const silentPg = moduleUrl(`export default { Pool: class {
+  on() {}
+  connect() { process.stdout.write('asked'); setInterval(() => {}, 1000); return new Promise(() => {}) }
+} }`)
+const useSilentPg = moduleUrl(`import { register } from 'node:module'
+register(${JSON.stringify(
+  moduleUrl(`export const resolve = (name, context, next) => (name === 'pg' ? { url: ${JSON.stringify(silentPg)}, shortCircuit: true } : next(name, context))`)
+)})`)
+
 // A signal is not delivered this way on Windows.
 it.runIf(process.platform !== 'win32')('the server stops on SIGTERM, which nothing else would do for process 1', async () => {
-  // A database that takes the connection and never answers: the server is still starting.
-  let connected = () => {}
-  const asked = new Promise<void>((done) => (connected = done))
-  const silent = createServer(() => connected()).listen(0)
-  await new Promise((done) => silent.once('listening', done))
-  const child = spawn(process.execPath, [resolve('server/index.mjs')], {
-    env: { PATH: process.env.PATH, TEAM_TOKEN: OWNER, DATABASE_URL: `postgres://a:b@127.0.0.1:${(silent.address() as AddressInfo).port}/x` }
+  const child = spawn(process.execPath, ['--import', useSilentPg, resolve('server/index.mjs')], {
+    env: { PATH: process.env.PATH, TEAM_TOKEN: OWNER, DATABASE_URL: 'postgres://a:b@127.0.0.1:1/x' }
   })
+  let errors = ''
+  child.stderr.on('data', (d) => (errors += d))
   const ended = new Promise((done) => child.on('exit', (code, signal) => done({ code, signal })))
-  await asked
+  // A server that cannot start ends here with its reason, not in a time limit.
+  await Promise.race([new Promise((done) => child.stdout.once('data', done)), ended.then(() => Promise.reject(new Error(errors)))])
   child.kill('SIGTERM')
   expect(await ended).toEqual({ code: 0, signal: null })
-  silent.close()
 })
 
 describe('one shared plan saved from two devices', () => {
