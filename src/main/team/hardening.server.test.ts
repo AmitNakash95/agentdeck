@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto'
 import { request } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { gunzipSync } from 'node:zlib'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 // @ts-expect-error: the server is plain JavaScript
@@ -194,21 +195,9 @@ describe('what is sent again and again', () => {
   })
 })
 
-// The server's own packages are not installed where these tests run, so the process gets a `pg` whose database takes the
-// connection and never answers: the server is still starting.
-const moduleUrl = (code: string) => `data:text/javascript,${encodeURIComponent(code)}`
-const silentPg = moduleUrl(`export default { Pool: class {
-  on() {}
-  connect() { process.stdout.write('asked'); setInterval(() => {}, 1000); return new Promise(() => {}) }
-} }`)
-const useSilentPg = moduleUrl(`import { register } from 'node:module'
-register(${JSON.stringify(
-  moduleUrl(`export const resolve = (name, context, next) => (name === 'pg' ? { url: ${JSON.stringify(silentPg)}, shortCircuit: true } : next(name, context))`)
-)})`)
-
 // A signal is not delivered this way on Windows.
 it.runIf(process.platform !== 'win32')('the server stops on SIGTERM, which nothing else would do for process 1', async () => {
-  const child = spawn(process.execPath, ['--import', useSilentPg, resolve('server/index.mjs')], {
+  const child = spawn(process.execPath, ['--import', pathToFileURL(resolve('src/main/team/test/use-silent-pg.mjs')).href, resolve('server/index.mjs')], {
     env: { PATH: process.env.PATH, TEAM_TOKEN: OWNER, DATABASE_URL: 'postgres://a:b@127.0.0.1:1/x' }
   })
   let errors = ''
