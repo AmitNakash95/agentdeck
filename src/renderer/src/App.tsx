@@ -1014,11 +1014,12 @@ function NewSession({
         setBase((cur) => (b.includes(cur) ? cur : b.includes('main') ? 'main' : b[0] ?? ''))
         setRepoError(b.length ? '' : 'This repository has no commits yet. Make a first commit, then start a session.')
       })
-      .catch(() => {
+      .catch((e) => {
         if (stale) return
         setBranches([])
         setBase('')
-        setRepoError('This folder is not a git repository. Choose another, or make a project with New.')
+        const why = cleanError(e)
+        setRepoError(why.includes('detached HEAD') ? why : 'This folder is not a git repository. Choose another, or make a project with New.')
       })
     return () => void (stale = true)
   }, [repo])

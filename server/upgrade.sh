@@ -72,3 +72,4 @@ fi
 back="./restore.sh $backups/$PROJECT-$stamp.sql"
 [ -z "$pulled" ] || back="$back after 'git checkout $before && docker compose -p $PROJECT up -d --build'"
 echo "If something is wrong: restore with $back"
+echo "The server from before this upgrade is kept as the image $PROJECT-server:before-upgrade. To run it again:  docker tag $PROJECT-server:before-upgrade $PROJECT-server && docker compose -p $PROJECT up -d --no-build server"

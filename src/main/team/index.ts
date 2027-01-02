@@ -82,6 +82,9 @@ export class Team {
   /** The repositories this team accepts (its admin's list; empty: any). */
   rules: string[] = []
   private rulesAt = 0
+  /** Requests under way, joined by whoever asks meanwhile: the list of repositories, and lessons by repository. */
+  private rulesAsk?: Promise<void>
+  private asking = new Map<string, Promise<Learning[]>>()
 
   /**
    * @param home AgentDeck's home folder (local learnings live there).
@@ -153,6 +156,8 @@ export class Team {
     this.config = config
     if (this.backend !== backend) this.backend.close?.()
     this.backend = backend
+    this.rulesAsk = undefined
+    this.asking.clear()
     this.writeConfig()
     forgetHelpTokens(this.dir)
     this.lastError = undefined
@@ -317,15 +322,34 @@ export class Team {
 
   // Repository lock -----------------------------------------------------------
 
-  /** Reads the team's list of accepted repositories, at most once per maxAge. Keeps the last list when offline. */
+  /**
+   * Reads the team's list of accepted repositories, at most once per maxAge. Keeps the last list when offline.
+   * A server that left the last request unanswered is not waited for unless it answers something again: then the list
+   * is waited for in full, so what its admin locked meanwhile holds before anything starts.
+   */
   async refreshRules(maxAge = 60_000): Promise<string[]> {
-    if (!this.backend.listRepoRules || Date.now() - this.rulesAt < maxAge) return this.rules
-    this.rulesAt = Date.now()
-    try {
-      this.rules = await this.backend.listRepoRules()
-    } catch {
-      /* an older server, or offline: keep the last list */
+    const backend = this.backend
+    if (!backend.listRepoRules || (!this.rulesAsk && Date.now() - this.rulesAt < maxAge)) return this.rules
+    if (!this.rulesAsk) {
+      this.rulesAt = Date.now()
+      const ask: Promise<void> = backend
+        .listRepoRules()
+        .then(
+          (rules) => {
+            if (this.backend === backend) this.rules = rules
+          },
+          () => {
+            /* an older server, or offline: keep the last list. No answer at all is no check: ask again next time */
+            if (backend.silent) this.rulesAt = 0
+          }
+        )
+        .finally(() => {
+          if (this.rulesAsk === ask) this.rulesAsk = undefined
+        })
+      this.rulesAsk = ask
     }
+    const ask = this.rulesAsk
+    await (backend.silent && backend.alive ? Promise.race([ask, backend.alive().then((up) => (up ? ask : undefined))]) : ask)
     return this.rules
   }
 
@@ -703,23 +727,33 @@ export class Team {
     return new Set(this.outbox().map((l) => l.id))
   }
 
-  /** Team learnings for a repo ('all': every project), plus any still waiting in the outbox. Falls back to the last copy fetched. */
-  async learnings(repo: string): Promise<Learning[]> {
+  /**
+   * Team learnings for a repo ('all': every project), plus any still waiting in the outbox. Falls back to the last copy
+   * fetched. A server that left the last request unanswered is not waited for: you get that copy at once, and `later`
+   * is called if the server answers after all.
+   */
+  async learnings(repo: string, later?: () => void): Promise<Learning[]> {
     const cache = join(this.cacheDir, `${contextSlug(repo)}.json`)
     // The name an older version gave it, which projects without Latin letters in theirs shared.
     const before = join(this.cacheDir, repo.replace(/[^a-zA-Z0-9]+/g, '-') + '.json')
-    let remote: Learning[]
-    try {
-      remote = await this.attempt(() => this.backend.listLearnings(repo))
+    const fetch = async (): Promise<Learning[]> => {
+      const list = await this.attempt(() => this.backend.listLearnings(repo))
       try {
-        writeWhole(cache, JSON.stringify(remote))
+        writeWhole(cache, JSON.stringify(list))
         rmSync(before, { force: true })
       } catch {
         /* a full disk: the lessons are here all the same */
       }
-    } catch {
-      remote = existsSync(cache) ? this.cached(cache) : this.cached(before).filter((l) => repo === 'all' || l.repo === repo || l.repos?.includes(repo))
+      return list
     }
+    const saved = () => (existsSync(cache) ? this.cached(cache) : this.cached(before).filter((l) => repo === 'all' || l.repo === repo || l.repos?.includes(repo)))
+    let remote: Learning[]
+    if (this.backend.silent) {
+      let ask = this.asking.get(repo)
+      if (!ask) this.asking.set(repo, (ask = fetch().finally(() => this.asking.delete(repo))))
+      void ask.then(later, () => {})
+      remote = saved()
+    } else remote = await fetch().catch(saved)
     const ids = new Set(remote.map((l) => l.id))
     const pending = this.outbox().filter((l) => (repo === 'all' || l.repo === repo) && !ids.has(l.id))
     return [...remote, ...pending].sort((a, b) => a.createdAt.localeCompare(b.createdAt))

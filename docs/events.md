@@ -58,7 +58,7 @@ Off by default. One message a day to a Slack channel: the tickets worked on in t
    SLACK_DIGEST_HOUR=6
    ```
 
-3. Run `docker compose -p agentdeck up -d --build` in `server/`.
+3. Run `docker compose -p agentdeck up -d --build --wait` in `server/`.
 
 `SLACK_DIGEST_HOUR` is the hour in **UTC** (0 to 23, default 6). If the server starts later in the day, the day's digest is sent then. Remove the address to turn it off. Keep the address secret: anyone who has it can post to the channel. On Railway, set the two variables on the service. The Google Cloud and AWS scripts do not set them, and a server that sleeps when idle sends only when something wakes it. Supabase teams have no digest.
 

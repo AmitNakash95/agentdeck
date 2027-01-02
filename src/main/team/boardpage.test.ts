@@ -22,8 +22,8 @@ const BOARD = {
   totals: { minTickets: 5, minPeople: 3, repos: [{ name: 'github.com/acme/app', tickets: 9, tokens: 2_000_000 }], models: [{ name: 'opus', tickets: 5, tokens: 900 }] }
 }
 
-let server: { board: unknown; events: unknown[]; fail: Record<string, number | 'offline'>; more: Record<string, unknown> }
-let sent: { path: string; method: string; body?: Record<string, unknown> }[]
+let server: { board: unknown; events: unknown[]; fail: Record<string, number | 'offline'>; more: Record<string, unknown>; etag?: string }
+let sent: { path: string; method: string; body?: Record<string, unknown>; tag?: string }[]
 let asked: string[]
 let timers: (() => void)[]
 /** How far the clock was moved on: a second press right after the first counts as a double-click. */
@@ -78,16 +78,17 @@ beforeEach(() => {
   vi.stubGlobal('setInterval', (fn: () => void) => timers.push(fn))
   vi.stubGlobal('clearInterval', () => undefined)
   vi.stubGlobal('CSS', { escape: (s: string) => s.replace(/[\\"]/g, '\\$&') })
-  vi.stubGlobal('fetch', async (path: string, init: { method?: string; headers: { authorization?: string }; body?: string }) => {
+  vi.stubGlobal('fetch', async (path: string, init: { method?: string; headers: { authorization?: string; 'if-none-match'?: string }; body?: string }) => {
     asked.push(`${path} ${init.headers.authorization}`)
-    sent.push({ path, method: init.method ?? 'GET', body: init.body && JSON.parse(init.body) })
+    sent.push({ path, method: init.method ?? 'GET', body: init.body && JSON.parse(init.body), ...(init.headers['if-none-match'] && { tag: init.headers['if-none-match'] }) })
     const key = path.split('?')[0]
     const failure = server.fail[key]
     if (failure === 'offline') throw new Error('Failed to fetch')
     if (failure) return { ok: false, status: failure, json: async () => ({ error: 'no' }) }
     const answers: Record<string, unknown> = { 'v1/board/session': { token: 'adb_session' }, 'v1/board': server.board, 'v1/events': { events: structuredClone(server.events) }, ...server.more }
     // A second page of lessons is empty.
-    return { ok: true, status: 200, json: async () => (/after=./.test(path) ? [] : answers[key]) }
+    if (key === 'v1/board' && server.etag && init.headers['if-none-match'] === server.etag) return { ok: false, status: 304, json: async () => Promise.reject(new Error('no body')) }
+    return { ok: true, status: 200, headers: { get: () => server.etag ?? null }, json: async () => (/after=./.test(path) ? [] : answers[key]) }
   })
   HTMLDialogElement.prototype.showModal = function () {
     this.open = true
@@ -382,6 +383,82 @@ describe('the console, signed in with a code', () => {
     await settle()
   }
 
+  it('reads the lessons again while they are open, and keeps what was typed, also when somebody else decided', async () => {
+    await signIn({ role: 'admin', owner: true })
+    await click(document.querySelector<HTMLElement>('[data-view="lessons"]')!)
+    const typed = document.querySelector('textarea')!
+    typed.focus()
+    typed.value = 'My better words'
+    typed.dispatchEvent(new Event('input'))
+    const later = async (lessons: unknown[]): Promise<void> => {
+      server.more['v1/learnings'] = lessons
+      pause(61_000)
+      await tick()
+      await settle()
+      await settle()
+    }
+    await later([...LESSONS, { ...LESSONS[0], id: 'c', text: 'Another agent’s idea' }])
+    expect($('subtitle').textContent).toBe('2 waiting for review · 1 approved')
+    expect([...document.querySelectorAll('textarea')].map((t) => t.value)).toEqual(expect.arrayContaining(['My better words', 'Another agent’s idea']))
+    expect((document.activeElement as HTMLTextAreaElement).value).toBe('My better words')
+    // Somebody else approves it meanwhile: the words stay until they are let go.
+    await later([{ ...LESSONS[0], status: undefined }, LESSONS[1]])
+    expect($('lessons').textContent).toContain('Decided while you were editing')
+    expect($('lessons').textContent).toContain('My better words')
+    await click(button('#lessons', 'Discard my edit'))
+    expect($('lessons').textContent).not.toContain('My better words')
+  })
+
+  it('draws many lessons a page at a time, searches all of them, and keeps what was typed', async () => {
+    await signIn({ role: 'admin', owner: true })
+    const many = Array.from({ length: 250 }, (_, i) => ({ ...LESSONS[0], id: `l${i}`, text: `Lesson ${i}`, createdAt: new Date(Date.parse(now) - i * 1000).toISOString() }))
+    server.more['v1/learnings'] = many
+    await click(document.querySelector<HTMLElement>('[data-view="lessons"]')!)
+    const drawn = (): number => all('#lessons .lesson').length
+    const box = (id: string): HTMLTextAreaElement => document.querySelector(`#lessons [data-id="${id}"] textarea`)!
+    expect(drawn()).toBe(100)
+    expect($('lessons').textContent).toContain('100 of 250 shown')
+    box('l99').value = 'My better words'
+    box('l99').dispatchEvent(new Event('input'))
+    await click(button('#lessons', 'Show more'))
+    expect(drawn()).toBe(200)
+    expect(box('l99').value).toBe('My better words')
+    expect(document.activeElement).toBe(document.querySelector('#lessons [data-id="l100"]'))
+    // One far down the list is found, and the count said is of all that match.
+    $('search').focus()
+    type('search', 'lesson 249')
+    expect(drawn()).toBe(1)
+    type('search', '')
+    expect(drawn()).toBe(100)
+    // Read again with newer ones on top: the one typed in stays although it is now past the page.
+    server.more['v1/learnings'] = [{ ...LESSONS[0], id: 'new', text: 'Newest', createdAt: new Date(Date.parse(now) + 1000).toISOString() }, ...many]
+    pause(61_000)
+    await tick()
+    await settle()
+    await settle()
+    expect(box('l99').value).toBe('My better words')
+    expect(drawn()).toBe(101)
+    expect($('lessons').textContent).toContain('101 of 251 shown')
+  })
+
+  it('says how many tickets there are when it shows only some', async () => {
+    server.board = { ...BOARD, ticketsTotal: 900 }
+    await open()
+    expect($('subtitle').textContent).toContain('Showing 4 of 900 tickets in the last 30 days')
+  })
+
+  it('asks for the board only if it changed, and keeps showing it when it did not', async () => {
+    server.etag = 'W/"one"'
+    await open()
+    await tick()
+    expect(sent.filter((c) => c.path === 'v1/board').map((c) => c.tag)).toEqual([undefined, 'W/"one"'])
+    expect(cards()).toContain('ENG-1')
+    server.etag = 'W/"two"'
+    server.board = { ...BOARD, tickets: [ticket({ ticket: 'ENG-9' })] }
+    await tick()
+    expect(cards()).toEqual(['ENG-9'])
+  })
+
   it('shows an admin the lessons to review, and approves the edited text', async () => {
     await signIn({ role: 'admin', owner: true })
     await click(document.querySelector<HTMLElement>('[data-view="lessons"]')!)
@@ -390,14 +467,14 @@ describe('the console, signed in with a code', () => {
     text.value = 'Run the seed, then test'
     text.dispatchEvent(new Event('input'))
     await click(button('#lessons', 'Approve'))
-    expect(sent.find((x) => x.path === 'v1/learnings/decide')!.body).toEqual({ id: 'a', action: 'approve', read: expect.any(String), readDetails: {}, text: 'Run the seed, then test' })
+    expect(sent.find((x) => x.path === 'v1/learnings/decide')!.body).toEqual({ id: 'a', action: 'approve', read: expect.any(String), readDetails: {}, text: 'Run the seed, then test', seenStatus: 'suggested' })
     await click(document.querySelector<HTMLElement>('[data-kind="approved"]')!)
     expect($('lessons').textContent).toContain('<img src=x onerror=alert(1)>')
     expect(all('#lessons img')).toEqual([])
     await click(button('#lessons', 'Remove'))
     pause()
     await click(button('#lessons', 'Remove: sure?'))
-    expect(sent.filter((x) => x.path === 'v1/learnings/decide').at(-1)!.body).toEqual({ id: 'b', action: 'reject' })
+    expect(sent.filter((x) => x.path === 'v1/learnings/decide').at(-1)!.body).toEqual({ id: 'b', action: 'reject', seenStatus: 'approved' })
   })
 
   it('invites people and asks twice before removing one', async () => {
@@ -845,6 +922,8 @@ describe('the Settings tab', () => {
     expect($('settings-panels').hidden).toBe(true)
     expect($('settings-loading').hidden).toBe(true)
     expect($('settings-error').textContent).toBe('no')
+    // Nothing is said about the team's repositories either.
+    expect($('repo-note').textContent).toBe('')
   })
 
   it('names the token savers the app has', async () => {
@@ -1282,7 +1361,7 @@ describe('what a review of the pages found', () => {
     press('[data-kind="rejected"]')
     button('#lessons', 'Approve after all').click()
     await long()
-    expect(sent.find((c) => c.path === 'v1/learnings/decide')!.body).toEqual({ id: 'r', action: 'approve', read: LESSONS.find((l) => l.id === 'r')!.text, readDetails: {} })
+    expect(sent.find((c) => c.path === 'v1/learnings/decide')!.body).toEqual({ id: 'r', action: 'approve', read: LESSONS.find((l) => l.id === 'r')!.text, readDetails: {}, seenStatus: 'rejected' })
   })
 
   it('says that a lesson you changed waits for somebody else', async () => {

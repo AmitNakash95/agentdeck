@@ -47,7 +47,7 @@ export interface Prefill {
 }
 
 /** New tasks for your queue, or a work plan shared with teammates (also how you edit one of yours). */
-export function AddTasks({ projects, teams, settings, editing, prefill, onProjects, onClose, onDone }: {
+export function AddTasks({ projects, teams, settings, editing, prefill, onProjects, onClose, onDone, onRefused }: {
   projects: Project[]
   teams: TeamQueues[]
   settings: Settings
@@ -56,6 +56,8 @@ export function AddTasks({ projects, teams, settings, editing, prefill, onProjec
   onProjects: () => void
   onClose: () => void
   onDone: () => void
+  /** A save was refused: the list of plans may be out of date. */
+  onRefused?: () => void
 }) {
   const [repo, setRepo] = useState(() => (editing ? projects.find((p) => p.key === editing.queue.repo)?.path : prefill?.repo || projects[0]?.path) ?? '')
   const asked = editing?.queue.tasks[0]?.agent ?? prefill?.agent ?? 'claude'
@@ -77,6 +79,8 @@ export function AddTasks({ projects, teams, settings, editing, prefill, onProjec
   const [members, setMembers] = useState<string[]>(editing?.queue.members ?? [])
   const [who, setWho] = useState<Record<number, string>>(() => Object.fromEntries((editing?.queue.tasks ?? []).map((t, i) => [i, t.assignee])))
   const [share, setShare] = useState(!!editing?.queue.share)
+  // The version these fields were filled from, whatever the list behind the dialog shows by now.
+  const [version] = useState(editing?.queue.version)
   const [consent, setConsent] = useState<Consent>(editing?.queue.consent ?? { send: false, receive: false })
   const [dragged, setDragged] = useState<number | null>(null)
   const [note, setNote] = useState('')
@@ -129,7 +133,7 @@ export function AddTasks({ projects, teams, settings, editing, prefill, onProjec
           const old = at < 0 ? undefined : before.splice(at, 1)[0]
           return { id: old?.id ?? '', title: l.slice(0, 120), prompt: l, agent, ...(model && { model }), assignee: assignee(i) }
         })
-        await window.api.sharedQueueSave(team.teamId, { id: editing?.queue.id, name: name.trim(), repo: away || project!.key, members, tasks, started: go, share }, repo, { ...(share ? consent : { send: false, receive: false }), supervisor: consent.supervisor })
+        await window.api.sharedQueueSave(team.teamId, { id: editing?.queue.id, name: name.trim(), repo: away || project!.key, members, tasks, started: go, share, ...(version && { version }) }, repo, { ...(share ? consent : { send: false, receive: false }), supervisor: consent.supervisor })
       } else {
         const profile = usesClaude(agent) ? profiles.find((p) => p.id === profileId) : undefined
         const chosen = model || profile?.model || settings.agentModels[agent]
@@ -139,6 +143,8 @@ export function AddTasks({ projects, teams, settings, editing, prefill, onProjec
     } catch (e) {
       setError(cleanError(e))
       setBusy(false)
+      // The plan may have changed elsewhere: fetch it, so that opening it again shows what it is now.
+      onRefused?.()
     }
   }
   const suggest = async () => {

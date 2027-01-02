@@ -28,6 +28,14 @@ export async function listBranches(repo: string): Promise<string[]> {
   return out.split('\n').filter(Boolean)
 }
 
+/** The branches a new session can start from. A commit without any branch is not an empty repository: say so. */
+export async function startBranches(repo: string): Promise<string[]> {
+  const branches = await listBranches(repo)
+  if (!branches.length && (await git(repo, ['rev-parse', '--verify', '--quiet', 'HEAD']).then(() => true, () => false)))
+    throw new Error('This repository is on a detached HEAD and has no branch. Run git switch -c main in it, then start a session.')
+  return branches
+}
+
 export async function addWorktree(repo: string, path: string, branch: string, base: string): Promise<void> {
   checkBase(base)
   await git(repo, ['worktree', 'add', '-b', branch, path, base])
@@ -159,10 +167,17 @@ export class CappedPatch {
   }
 }
 
+/**
+ * The patch the window reads has one shape, whatever your git settings say: no colour, external or text conversion
+ * tool, or other prefixes.
+ */
+const PLAIN_CONFIG = ['core.quotepath', 'diff.noprefix', 'diff.mnemonicprefix', 'diff.suppressBlankEmpty'].flatMap((k) => ['-c', `${k}=false`])
+const PLAIN_PATCH = ['--no-color', '--no-ext-diff', '--no-textconv', '--src-prefix=a/', '--dst-prefix=b/', '--submodule=short']
+
 /** Runs `git diff` into `out` as it is written, so that a very large one is never held whole. */
 function streamPatch(worktree: string, args: string[], out: CappedPatch, env: NodeJS.ProcessEnv = process.env): Promise<void> {
   return new Promise((resolve, reject) => {
-    const p = spawn('git', ['-C', worktree, '-c', 'core.quotepath=false', 'diff', ...args], { env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+    const p = spawn('git', ['-C', worktree, ...PLAIN_CONFIG, 'diff', ...PLAIN_PATCH, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
     let err = ''
     p.stdout.setEncoding('utf8').on('data', (d: string) => out.add(d))
     p.stderr.setEncoding('utf8').on('data', (d: string) => (err = (err + d).slice(-2000)))
@@ -202,7 +217,7 @@ async function untrackedPatch(worktree: string, files: string[], out: CappedPatc
 /** Everything the session changed since it branched: commits, working tree, and untracked files. */
 export async function diffSinceBase(worktree: string, base: string): Promise<DiffResult> {
   const mergeBase = (await git(worktree, ['merge-base', base, 'HEAD'])).trim()
-  const stat = await git(worktree, ['diff', '--stat', mergeBase])
+  const stat = await git(worktree, ['diff', '--no-color', '--stat', mergeBase])
   const shown = new CappedPatch()
   await streamPatch(worktree, [mergeBase], shown)
   const untracked = (await git(worktree, ['ls-files', '-z', '--others', '--exclude-standard'])).split('\0').filter(Boolean)
@@ -223,6 +238,9 @@ export async function diffSinceBase(worktree: string, base: string): Promise<Dif
 
 /** Commits everything, or only the named files (their other changes stay as they are). */
 export async function commitAll(worktree: string, message: string, files?: string[]): Promise<string> {
+  // `git add` would mark them resolved, conflict markers and all.
+  const conflicts = (await git(worktree, ['diff', '--name-only', '-z', '--diff-filter=U'])).split('\0').filter(Boolean)
+  if (conflicts.length) throw new Error(`Merge conflicts in ${[...new Set(conflicts)].join(', ')}. Resolve them and run git add, then commit.`)
   if (files) {
     if (!files.length) throw new Error('Choose at least one file to commit.')
     // Without a path, git would add every file: deleted ones need no adding, the commit below takes them.

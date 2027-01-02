@@ -10,6 +10,9 @@ project=${AGENTDECK_PROJECT:-$(sed -n 's/^AGENTDECK_PROJECT=//p' .env 2>/dev/nul
 # .env alone decides: a variable of the same name in this shell would win over it.
 unset PORT TEAM_NAME TEAM_TOKEN POSTGRES_PASSWORD BIND
 umask 077
+# A backup that did not finish leaves nothing behind.
+trap 'rm -f "$out.part"' EXIT
+trap 'exit 1' HUP INT TERM
 docker compose -p "${project:-agentdeck}" exec -T db pg_dump --clean --if-exists --no-owner -U agentdeck agentdeck > "$out.part"
 mv "$out.part" "$out"
 echo "Saved $out. It holds your team's knowledge: keep it private."

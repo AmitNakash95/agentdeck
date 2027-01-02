@@ -46,6 +46,10 @@ export interface TeamBackend {
   listRepoRules?(): Promise<string[]>
   addRepoRule?(pattern: string): Promise<string[]>
   removeRepoRule?(pattern: string): Promise<string[]>
+  /** true: the last request got no answer in time, so the next one may well hang too. */
+  readonly silent?: boolean
+  /** Whether the server answers anything at all, asked briefly. */
+  alive?(): Promise<boolean>
   /** Releases what the backend holds open (an SSH tunnel). */
   close?(): void
 }
@@ -125,7 +129,7 @@ export function unreachable(url: string, e: Error): Error {
       : e.name === 'TimeoutError'
         ? 'It did not answer in time.'
         : 'Check the address and that the server is running.'
-  return new Error(`Cannot reach ${hostIn(url)}. ${why}`)
+  return Object.assign(new Error(`Cannot reach ${hostIn(url)}. ${why}`), e.name === 'TimeoutError' ? { timedOut: true } : {})
 }
 
 export async function http<T>(url: string, init: RequestInit & { timeoutMs?: number } = {}): Promise<T> {

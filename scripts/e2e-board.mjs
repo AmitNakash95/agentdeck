@@ -69,7 +69,9 @@ console.error('not found'); process.exit(1)
 
 // Keeps the board link in a file instead of opening the computer's own browser.
 const HOOK = `const { shell } = require('electron'); shell.openExternal = async (url) => require('fs').writeFileSync(process.env.E2E_OPENED, url)`
-const BROWSER = `const { app, BrowserWindow } = require('electron'); app.whenReady().then(() => new BrowserWindow({ width: 1280, height: 860 }).loadURL('about:blank')); app.on('window-all-closed', () => app.quit())`
+// The app windows can cover this one. Chromium then calls it hidden, and a hidden board does not poll:
+// backgroundThrottling keeps it visible, as it is to somebody looking at it.
+const BROWSER = `const { app, BrowserWindow } = require('electron'); app.whenReady().then(() => new BrowserWindow({ width: 1280, height: 860, webPreferences: { backgroundThrottling: false } }).loadURL('about:blank')); app.on('window-all-closed', () => app.quit())`
 
 const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args]).toString().trim()
 
@@ -128,6 +130,13 @@ async function main() {
     execFileSync('docker', ['exec', PG, 'psql', '-U', 'postgres', '-qc', `insert into members (id, name, token_hash) values ('${randomUUID()}', '${who[0].toUpperCase() + who.slice(1)}', '${hash}')`], { stdio: 'pipe' })
   }
 
+  // A long-lived token is exchanged for a session the first time it signs in: each later sign-in here needs its own.
+  const freshDana = () => {
+    tokens.dana = `e2e-dana-${randomUUID()}`
+    const hash = createHash('sha256').update(tokens.dana).digest('hex')
+    execFileSync('docker', ['exec', PG, 'psql', '-U', 'postgres', '-qc', `update members set token_hash = '${hash}' where name = 'Dana'`], { stdio: 'pipe' })
+  }
+
   const apps = {}
   for (const [n, who] of people.entries()) {
     const home = join(tmp, who)
@@ -144,7 +153,7 @@ async function main() {
     const env = { ...process.env, AGENTDECK_HOME: home, CLAUDE_CONFIG_DIR: join(tmp, `${who}-claude`), ZDOTDIR: join(tmp, 'zsh'), SHELL: '/bin/zsh', E2E_WORK: join(tmp, 'work'), E2E_PRS: join(tmp, 'prs'), E2E_OPENED: join(tmp, `${who}-opened`) }
     children.push(spawn(electron, ['-r', join(tmp, 'hook.cjs'), '.', `--user-data-dir=${join(tmp, `${who}-ud`)}`, `--remote-debugging-port=${9371 + n}`], { cwd: root, env, stdio: 'ignore' }))
     const app = await attach(who, 9371 + n)
-    await until(`${who}'s interface`, () => app.run(`return !!document.querySelector('.queue-fold')`), 30_000)
+    await until(`${who}'s interface`, () => app.run(`return !!document.querySelector('.queue-bar')`), 30_000)
     apps[who] = { ...app, code, home }
   }
 
@@ -172,7 +181,14 @@ async function main() {
   await start('dana', 4)
   await start('lee', 5)
   await start('lee', 6)
-  const api = async (who) => (await (await fetch(`${SERVER}/v1/board`, { headers: { authorization: `Bearer ${tokens[who]}` } })).json())
+  // A long-lived member token only signs in: read with the session it gets.
+  const signedIn = {}
+  const api = async (who) => {
+    signedIn[who] ??= (await (await fetch(`${SERVER}/v1/session`, { method: 'POST', headers: { authorization: `Bearer ${tokens[who]}`, 'content-type': 'application/json' }, body: '{}' })).json()).token
+    const board = await (await fetch(`${SERVER}/v1/board`, { headers: { authorization: `Bearer ${signedIn[who]}` } })).json()
+    if (!board.tickets) console.log("FAIL", who, "got", JSON.stringify(board))
+    return board
+  }
   const id = (issue) => `${REPO}#${issue}`
   const at = (board, issue) => board.tickets.find((t) => t.ticket === id(issue))
   await until('all six tickets with their tokens', async () => {
@@ -192,9 +208,19 @@ async function main() {
   await board.send('Runtime.enable')
   await board.send('Log.enable')
   await board.send('Page.navigate', { url: link })
-  const column = (issue) => board.run(`return document.querySelector('[data-ticket="${id(issue)}"]')?.closest('.column').getAttribute('aria-label')`)
+  const column = (issue) => board.run(`return document.querySelector('[data-ticket="${id(issue)}"]')?.closest('.column')?.getAttribute('aria-label')`)
   const cards = () => board.run(`return all('.card').length`)
-  const waitColumn = (issue, name) => until(`#${issue} under ${name}`, async () => (await column(issue)) === name, 90_000)
+  // When the card does not get there, say which side is behind: the server's board or the page.
+  const waitColumn = async (issue, name) => {
+    try {
+      await until(`#${issue} under ${name}`, async () => (await column(issue)) === name, 90_000)
+    } catch (e) {
+      const t = at(await api('amit'), issue)
+      const page = await board.run(`const found=all('[data-ticket="${id(issue)}"]').map(c=>{const path=[];for(let n=c;n&&n!==document.body;n=n.parentElement)path.push(n.tagName+(n.id?'#'+n.id:'')+(n.className?'.'+n.className:''));return path.join(' < ')});return [document.visibilityState, document.getElementById('live').textContent, ...found].join(', ')`)
+      await board.shot('99-stuck')
+      throw new Error(`${e.message}; page: ${await column(issue)} (${page}); server: ${t?.column} ${JSON.stringify(t?.sessions.map((x) => [x.status, x.reason]))}`)
+    }
+  }
   await until('the board', async () => (await cards()) === 6, 30_000)
   check(await board.run(`return location.hash === '' && document.getElementById('who').textContent === 'Amit'`), 'the link signs Amit in and is removed from the address')
   const used = await fetch(`${SERVER}/v1/board/session`, { method: 'POST', headers: { authorization: `Bearer ${link.split('code=')[1]}` } })
@@ -255,6 +281,7 @@ async function main() {
   await teamDialog(apps.dana)
   await apps.dana.run(`all('.modal label').find(l=>l.textContent.includes('Share my token counts')).querySelector('input').click(); await w(); document.querySelector('.modal-bg').click()`)
   await until('the totals to be withdrawn', () => board.run(`return document.getElementById('totals').textContent.includes('No total is large enough')`), 60_000)
+  freshDana()
   check((await api('dana')).tickets.every((t) => !t.myTokens), 'turning sharing off removes what was shared, and totals that would point at a person disappear')
   await board.run(`document.querySelector('[data-view=board]').click()`)
 
@@ -298,7 +325,10 @@ async function main() {
   await board.run(`document.getElementById('out').click()`)
   check(await board.run(`return !document.getElementById('signin').hidden && sessionStorage.getItem('board') === null`), 'signing out forgets the session')
   await board.shot('10-sign-in')
-  const invite = 'adk1_' + Buffer.from(JSON.stringify({ t: tokens.dana })).toString('base64url')
+  // A one-time invite, as the console makes them.
+  const code = `inv_${randomUUID()}`
+  execFileSync('docker', ['exec', PG, 'psql', '-U', 'postgres', '-qc', `insert into invites (token_hash, member_id, expires_at, first_join) select '${createHash('sha256').update(code).digest('hex')}', id, now() + interval '1 hour', false from members where name = 'Dana'`], { stdio: 'pipe' })
+  const invite = 'adk1_' + Buffer.from(JSON.stringify({ t: code })).toString('base64url')
   await board.run(`document.getElementById('code').value=${JSON.stringify(invite)}; document.querySelector('#signin button').click()`)
   await until("Dana's board", () => board.run(`return document.getElementById('who').textContent === 'Dana' && !document.getElementById('app').hidden`), 20_000)
   check(true, 'an invite code signs in as that member')

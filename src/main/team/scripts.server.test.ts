@@ -25,7 +25,7 @@ ${docker}
   *"node -p"*) echo 1.0.0 ;;
   *"ps -q server"*) echo abc ;;
   inspect*) echo sha256:abc ;;
-  *pg_dump*) echo "-- PostgreSQL database dump complete" ;;
+  *pg_dump*) echo "CREATE TABLE public.members ("; echo "-- PostgreSQL database dump complete" ;;
   *"psql -q"*) cat > "${root}/restored" ;;
 esac
 exit 0`
@@ -196,7 +196,7 @@ describe.runIf(posix)('upgrade.sh', () => {
 it.runIf(posix)('restore.sh clears the tables of now first, and only the further teams that are in the file', () => {
   const f = folder()
   const file = join(f.root, 'b.sql')
-  writeFileSync(file, 'CREATE SCHEMA team_a;\nselect 1;\n-- PostgreSQL database dump complete\n')
+  writeFileSync(file, 'CREATE TABLE public.members (\nCREATE SCHEMA team_a;\nselect 1;\n-- PostgreSQL database dump complete\n')
   const { status, out } = f.run('restore.sh', [file])
   expect(status, out).toBe(0)
   const sql = readFileSync(join(f.root, 'restored'), 'utf8')
@@ -210,9 +210,64 @@ it.runIf(posix)('restore.sh clears the tables of now first, and only the further
 it.runIf(posix)('restore.sh names the further teams that the file does not have', () => {
   const f = folder({ docker: '*nspname*) printf "team_a\\nteam_late_one\\n" ;;' })
   const file = join(f.root, 'b.sql')
-  writeFileSync(file, 'CREATE SCHEMA team_a;\n-- PostgreSQL database dump complete\n')
+  writeFileSync(file, 'CREATE TABLE public.members (\nCREATE SCHEMA team_a;\n-- PostgreSQL database dump complete\n')
   const { status, out } = f.run('restore.sh', [file])
   expect(status, out).toBe(0)
   expect(out).toContain('the team late-one is not in this file')
   expect(out).not.toContain('the team a is')
+})
+
+describe.runIf(posix)('what the scripts refuse and clean up', () => {
+  it('setup.sh writes no new secrets over a database that is already there', () => {
+    const f = folder({ docker: '"volume ls"*|*" volume ls"*) echo agentdeck_db ;;' })
+    const { status, out } = f.run('setup.sh')
+    expect(status, out).toBe(1)
+    expect(out).toContain('Copy the .env')
+    expect(existsSync(join(f.root, 'server', '.env'))).toBe(false)
+    expect(f.asked()).not.toContain('up -d')
+    // Another project's volume is not this one's.
+    expect(f.run('setup.sh', [], { AGENTDECK_PROJECT: 'agentdeck-test' }).status).toBe(0)
+  })
+
+  it('setup.sh says what to do when the port is taken', () => {
+    const f = folder({ docker: '*"up -d --build"*) exit 1 ;;' })
+    const { status, out } = f.run('setup.sh')
+    expect(status).toBe(1)
+    expect(out).toContain('PORT=8790 ./setup.sh')
+    expect(out).not.toContain('adk1_')
+  })
+
+  it('upgrade.sh says how to run the server from before', () => {
+    const f = folder()
+    writeFileSync(join(f.root, 'server', '.env'), 'AGENTDECK_PROJECT=agentdeck-test\n')
+    expect(f.run('upgrade.sh', ['--no-pull']).out).toContain('docker tag agentdeck-test-server:before-upgrade agentdeck-test-server')
+  })
+
+  it('backup.sh leaves nothing behind when the dump fails', () => {
+    const f = folder({ docker: '*pg_dump*) exit 1 ;;' })
+    const file = join(f.root, 'b.sql')
+    expect(f.run('backup.sh', [file]).status).not.toBe(0)
+    expect([existsSync(file), existsSync(`${file}.part`)]).toEqual([false, false])
+  })
+
+  it('restore.sh starts the database of a stopped server first', () => {
+    const f = folder()
+    const file = join(f.root, 'b.sql')
+    writeFileSync(file, 'CREATE TABLE public.members (\n-- PostgreSQL database dump complete\n')
+    expect(f.run('restore.sh', [file]).status).toBe(0)
+    const asked = f.asked()
+    expect(asked.indexOf('up -d --no-recreate --wait db')).toBeGreaterThan(-1)
+    expect(asked.indexOf('up -d --no-recreate --wait db')).toBeLessThan(asked.indexOf('exec -T db'))
+    expect(asked).toContain('up -d --no-recreate --no-build server')
+  })
+
+  it('restore.sh refuses another database’s dump before it touches anything', () => {
+    const f = folder()
+    const file = join(f.root, 'b.sql')
+    writeFileSync(file, 'CREATE TABLE public.orders (\n-- PostgreSQL database dump complete\n')
+    const { status, out } = f.run('restore.sh', [file])
+    expect(status).toBe(1)
+    expect(out).toContain('no members table')
+    expect(existsSync(join(f.root, 'asked'))).toBe(false)
+  })
 })

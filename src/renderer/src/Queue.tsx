@@ -338,6 +338,7 @@ export function Queue({ sessions, onOpen, compact, prefill, onPrefilled, openPla
           onProjects={loadProjects}
           onClose={() => setAdding(null)}
           onDone={() => (setAdding(null), load(), loadSettings(), loadShared())}
+          onRefused={loadShared}
         />
       )}
     </section>

@@ -516,8 +516,16 @@ export class Orchestrator {
     const sessions = this.host.list()
     let changed = false
     for (const t of this.state.tasks) {
-      if (t.status !== 'running') continue
       const s = sessions.find((x) => x.id === t.sessionId)
+      // An agent quiet for long counts as finished, maybe before it said anything: its first word is then the report.
+      if (t.status === 'done' && t.report === '' && s && s.status !== 'running') {
+        const report = sessionRecap(s)?.lastReport?.slice(0, 4000)
+        if (report) {
+          t.report = report
+          changed = true
+        }
+      }
+      if (t.status !== 'running') continue
       if (s && s.status !== 'exited' && this.awaitingSubtasks(s.id)) continue
       // Just started: give the agent time to begin before "quiet" can mean "finished".
       if (s && (Date.now() - (t.startedAt ?? 0) < 30_000 || !this.finished(s) || this.inConversation(s, t))) continue
@@ -529,6 +537,8 @@ export class Orchestrator {
       if (!s && !t.sessionId) t.error = 'AgentDeck closed while this was starting. Start it again.'
       t.status = s && !cut && s.check?.state !== 'gave-up' && !(s.status === 'exited' && s.exitCode) ? 'done' : 'failed'
       if (cut) t.error = 'Stopped before it finished.'
+      else if (!s && t.sessionId) t.error = 'Its session was removed before it finished.'
+      else if (s?.status === 'exited' && s.exitCode) t.error = `The agent stopped with an error (exit code ${s.exitCode}).`
       if (commit === 'lost') Object.assign(t, { status: 'failed', error: 'Finished with uncommitted work: it is in its worktree, not on its branch.' })
       if (s) {
         const usage = sessionMetrics(s)?.tokens

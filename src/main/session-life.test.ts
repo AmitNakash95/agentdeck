@@ -293,3 +293,28 @@ it('shows nothing more from a process once it is being replaced', async () => {
   expect(seen[0]).toBe('\x1bc')
   expect(seen).not.toContain('goodbye from the old one')
 })
+
+it('keeps what a terminal printed when it was never opened, after the agent exits or is stopped', async () => {
+  manager()
+  const s = await make(repo())
+  procs.at(-1)!.say('all the work\r\n')
+  procs.at(-1)!.end(2)
+  expect(m.backlog(s.id)).toContain('all the work')
+  expect(m.backlog(s.id)).toContain('[process exited with code 2]')
+  await m.pause(s.id)
+  expect(m.backlog(s.id)).toContain('all the work')
+  expect(m.backlog(s.id)).toContain('[stopped')
+  await m.restart(s.id)
+  procs.at(-1)!.say('second run\r\n')
+  expect(m.backlog(s.id)).not.toContain('all the work')
+  await m.pause(s.id)
+  expect(m.backlog(s.id)).toContain('second run')
+})
+
+it('does not wait for the context of a server that left its last request unanswered', async () => {
+  manager()
+  m.initial = { sync: () => new Promise<void>(() => {}), deliver: () => false } as unknown as NonNullable<typeof m.initial>
+  const team = (m as unknown as { teams: InstanceType<typeof Teams> }).teams.get('personal')
+  Object.defineProperty(team.backend, 'silent', { value: true })
+  expect((await make(repo())).status).toBe('running')
+})

@@ -83,7 +83,7 @@ const all=(s,root=document)=>[...root.querySelectorAll(s)];
 const btn=(t,root=document)=>all('button',root).find(b=>b.textContent.trim().startsWith(t));
 const set=(el,v)=>{Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),'value').set.call(el,v);el.dispatchEvent(new Event(el.tagName==='SELECT'?'change':'input',{bubbles:true}))};
 const label=(t)=>all('label').find(l=>l.textContent.includes(t));
-const openQueue=async()=>{const f=document.querySelector('.queue-fold'); if(f.getAttribute('aria-expanded')!=='true') f.click(); await w()};
+const openQueue=async()=>{const f=document.querySelector('.queue-bar'); if(f.getAttribute('aria-expanded')!=='true') f.click(); await w()};
 const addTasks=async()=>{await openQueue(); document.querySelector('.queue [aria-label="Add tasks"]').click(); await w(1200)};
 const pick=(name)=>{const r=document.querySelector('#at-repo'); set(r,[...r.options].find(o=>o.value.endsWith('/'+name)).value)};
 const plan=async(name)=>{await openQueue(); all('.session.queue-row').find(b=>b.textContent.includes(name)).click(); await w(1000); return document.querySelector('.modal.plan')};
@@ -106,7 +106,7 @@ async function app(name, port) {
     return r.result.value
   }
   const shot = async (file) => (await sleep(600), writeFileSync(join(shots, `${file}.png`), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64')))
-  await until(`${name}'s interface`, () => run(`return !!document.querySelector('.queue-fold')`), 30_000)
+  await until(`${name}'s interface`, () => run(`return !!document.querySelector('.queue-bar')`), 30_000)
   return { name, home, run, shot, tasks: () => run(`return (await window.api.queue()).tasks`), reload: async () => (await run(`location.reload()`), await sleep(2500)) }
 }
 
@@ -141,7 +141,7 @@ async function main() {
   const lee = await app('lee', 9353)
 
   // 1. Cancel leaves nothing behind.
-  await amit.run(`await addTasks(); set(document.querySelector('#at-tasks'),'Throw away'); await w(); btn('Cancel').click()`)
+  await amit.run(`await addTasks(); set(document.querySelector('#at-tasks'),'Throw away'); await w(); btn('Cancel').click(); await w(); btn('Discard').click(); await w()`)
   check((await amit.tasks()).length === 0 && !(await amit.run(`return !!document.querySelector('.add-tasks')`)), 'Cancel closes the dialog and queues nothing')
 
   // 2. Your own tasks: a model, and one at a time unless "Run in parallel" is ticked.
@@ -186,15 +186,17 @@ async function main() {
   await amit.shot('04-work-plan')
   await amit.run(`btn('Save and invite').click()`)
   await until('the plan to be saved', async () => (await api(TOKEN, '/v1/queues')).queues.length === 1, 20_000)
-  check((await api(tokens.noa, '/v1/queues')).queues.length === 0, 'a teammate who was not invited does not see the plan')
+  // A long-lived member token only signs in: read with the session it gets.
+  const { token: noaSession } = await api(tokens.noa, '/v1/session', {})
+  check((await api(noaSession, '/v1/queues')).queues?.length === 0, 'a teammate who was not invited does not see the plan')
 
   // 7. Go before anyone approved: only the owner's own task runs.
   await dana.reload()
   await lee.reload()
-  await amit.run(`const m=await plan('Docs sprint'); all('.consent input').forEach(c=>{if(!c.checked)c.click()}); await w(); btn('Go',m).click(); await w(1500)`)
+  await amit.run(`const m=await plan('Docs sprint'); all('.consent input').forEach(c=>{if(!c.checked)c.click()}); await w(); btn('Start the plan',m).click(); await w(1500)`)
   await sleep(18_000)
   check((await dana.tasks()).length === 0 && (await lee.tasks()).length === 0, 'nothing runs on a teammate computer before approval')
-  check((await amit.tasks()).some((t) => t.title === 'Write the SETUP guide'), "the owner's own task starts on Go")
+  check((await amit.tasks()).some((t) => t.title === 'Write the SETUP guide'), "the owner's own task starts with Start the plan")
 
   // 8. Dana approves with report sharing; Lee declines.
   // The notification's click opens the plan, and the creator is shown by name.
@@ -231,7 +233,7 @@ async function main() {
   await amit.shot('07-queue-menu')
 
   // 10. Changing an approved task asks again and runs nothing new.
-  await amit.run(`const m=await plan('Docs sprint'); btn('Edit',m).click(); await w(1500); const t=document.querySelector('#at-tasks'); set(t,t.value.replace('Write the FAQ','Write a longer FAQ')); await w(); const s=all('.board select').find(x=>x.getAttribute('aria-label').includes('longer FAQ')); set(s,[...s.options].find(o=>o.text==='Dana').value); await w(); btn('Go',document.querySelector('.add-tasks')).click()`)
+  await amit.run(`const m=await plan('Docs sprint'); btn('Edit',m).click(); await w(1500); const t=document.querySelector('#at-tasks'); set(t,t.value.replace('Write the FAQ','Write a longer FAQ')); await w(); const s=all('.board select').find(x=>x.getAttribute('aria-label').includes('longer FAQ')); set(s,[...s.options].find(o=>o.text==='Dana').value); await w(); btn('Start the plan',document.querySelector('.add-tasks')).click()`)
   await sleep(20_000)
   await dana.reload()
   check((await dana.tasks()).length === 1, 'a changed task does not run on the old approval')
@@ -243,7 +245,7 @@ async function main() {
 
 async function claiming(amit, dana) {
   // 11. Free tasks: a teammate's agent claims them one at a time, and every agent sees the board.
-  await amit.run(`await addTasks(); pick('shop-amit'); btn('Work plan with').click(); await w(); set(document.querySelector('#at-name'),'Free for all'); label('Dana').querySelector('input').click(); set(document.querySelector('#at-tasks'),'Tidy the FAQ\\nSpell check'); await w(); all('.board select').forEach(s=>set(s,'')); await w(); btn('Go',document.querySelector('.add-tasks')).click()`)
+  await amit.run(`await addTasks(); pick('shop-amit'); btn('Work plan with').click(); await w(); set(document.querySelector('#at-name'),'Free for all'); label('Dana').querySelector('input').click(); set(document.querySelector('#at-tasks'),'Tidy the FAQ\\nSpell check'); await w(); all('.board select').forEach(s=>set(s,'')); await w(); btn('Start the plan',document.querySelector('.add-tasks')).click()`)
   await until('the second plan', async () => (await api(TOKEN, '/v1/queues')).queues.some((q) => q.name === 'Free for all'), 20_000)
   await dana.reload()
   await dana.run(`const m=await plan('Free for all'); label('claim free tasks').querySelector('input').click()`)

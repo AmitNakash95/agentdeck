@@ -97,10 +97,10 @@ function PlanDialog({ team, queue: q, projects, onProjects, onEdit, onChanged, o
   const mine = q.tasks.filter((t) => holderOf(q, t) === team.me)
   const free = q.tasks.filter((t) => !holderOf(q, t))
   const claimable = q.tasks.some((t) => !t.assignee)
-  const act = (p: Promise<unknown>, then?: () => void) => void p.then(() => (setError(''), onChanged(), then?.()), (e) => setError(cleanError(e)))
+  const act = (p: Promise<unknown>, then?: () => void) => void p.then(() => (setError(''), onChanged(), then?.()), (e) => (setError(cleanError(e)), onChanged()))
   const go = (started: boolean) => {
     if (started && (mine.length || (consent.claim && claimable)) && !copy) return setError(`Choose your copy of ${q.repo}: press Edit and pick it.`)
-    act(window.api.sharedQueueSave(team.teamId, { id: q.id, name: q.name, repo: q.repo, members: q.members, tasks: q.tasks, started, share: q.share }, copy, consent))
+    act(window.api.sharedQueueSave(team.teamId, { id: q.id, name: q.name, repo: q.repo, members: q.members, tasks: q.tasks, started, share: q.share, ...(q.version && { version: q.version }) }, copy, consent))
   }
   const answer = (member: string) => q.replies.find((r) => r.member === member)
   const said = { approved: 'approved', declined: 'declined', changed: 'has not seen the latest changes' }

@@ -87,6 +87,9 @@ export async function postgres({ url, max = 10, ssl = '', ca = '', schema, fresh
   return {
     query: (text, params) => pool.query(text, params),
 
+    /** Closes the connections, once what is running on them is done. */
+    end: () => pool.end(),
+
     /** Several statements in one transaction. With a lock, the next batch that asks for the same one waits for this one. */
     async batch(statements, { lock } = {}) {
       const db = await pool.connect()

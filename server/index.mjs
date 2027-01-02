@@ -23,13 +23,28 @@ if (!adminTokens.length) {
   process.exit(1)
 }
 
-const pool = await postgres({ url: DATABASE_URL, max: Number(process.env.DATABASE_POOL ?? 10), ssl: process.env.DATABASE_SSL, ca: process.env.DATABASE_CA })
+// In a container Node is process 1, which ignores a stop signal nobody listens for: Docker would wait, then kill it.
+const storages = []
+let listening
+function stop() {
+  const done = () => process.exit(0)
+  if (!listening) return done()
+  // A request or a query that hangs does not hold the stop up.
+  setTimeout(done, 5000).unref()
+  listening.close(() => void Promise.allSettled(storages.map((s) => s.end())).then(done))
+  listening.closeIdleConnections()
+}
+process.once('SIGTERM', stop)
+process.once('SIGINT', stop)
+const keep = (storage) => (storages.push(storage), storage)
+
+const pool = await postgres({ url: DATABASE_URL, max: Number(process.env.DATABASE_POOL ?? 10), ssl: process.env.DATABASE_SSL, ca: process.env.DATABASE_CA }).then(keep)
 const slack = slackSettings(process.env)
 const oidc = ssoSettings(process.env)
 const team = teamsServer({
   pool,
   // Each further team keeps its own schema, with a few connections of its own.
-  open: (name, { fresh }) => postgres({ url: DATABASE_URL, max: 2, ssl: process.env.DATABASE_SSL, ca: process.env.DATABASE_CA, fresh, schema: `team_${name.replaceAll('-', '_')}` }),
+  open: (name, { fresh }) => postgres({ url: DATABASE_URL, max: 2, ssl: process.env.DATABASE_SSL, ca: process.env.DATABASE_CA, fresh, schema: `team_${name.replaceAll('-', '_')}` }).then(keep),
   adminTokens,
   oidc,
   life: lifetimes(process.env),
@@ -54,4 +69,4 @@ if (slack) {
   digest()
   setInterval(digest, 600_000)
 }
-listen(team, Number(PORT), () => console.log(`AgentDeck team server on :${PORT}`), { proxies: Number(process.env.TRUSTED_PROXIES) || 0 })
+listening = listen(team, Number(PORT), () => console.log(`AgentDeck team server on :${PORT}`), { proxies: Number(process.env.TRUSTED_PROXIES) || 0 })

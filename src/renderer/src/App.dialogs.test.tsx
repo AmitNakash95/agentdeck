@@ -124,6 +124,11 @@ it('a folder that is not a repository says what to do', async () => {
   setup({ listBranches: vi.fn(async () => { throw new Error('x') }) }); render(<App />); const d = await newDialog()
   expect(await within(d).findByText('This folder is not a git repository. Choose another, or make a project with New.')).toBeTruthy()
 })
+it('a repository on a detached HEAD without a branch says to make one', async () => {
+  const why = 'This repository is on a detached HEAD and has no branch. Run git switch -c main in it, then start a session.'
+  setup({ listBranches: vi.fn(async () => { throw new Error(why) }) }); render(<App />); const d = await newDialog()
+  expect(await within(d).findByText(why)).toBeTruthy()
+})
 it('Escape asks before New session loses what you typed', async () => {
   setup(); render(<App />); const d = await newDialog(); await act(async () => {}); fireEvent.change(d.querySelector('#ns-task')!, { target: { value: 'Fix it' } })
   await userEvent.keyboard('{Escape}'); await userEvent.click(await screen.findByRole('button', { name: 'Keep editing' })); expect((d.querySelector('#ns-task') as HTMLInputElement).value).toBe('Fix it')

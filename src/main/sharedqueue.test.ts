@@ -452,3 +452,19 @@ describe('suggesting a split', () => {
     expect((await suggest(['a', 'b'], people, fake('exit 1'))).by).toBe('split')
   }, 30_000)
 })
+
+describe('saving a plan that was changed meanwhile', () => {
+  const save = (status: number) => {
+    const api = {
+      listQueues: async () => ({ me: 'me', people: [], queues: [] }),
+      saveQueue: async () => Promise.reject(Object.assign(new Error(`teams.test answered ${status}: no`), { status }))
+    } as unknown as QueueApi
+    const q = new SharedQueues(join(folder, 'conflict.json'), { teams: () => [{ id: 't', name: 'Team', api }], tasks: () => [] } as unknown as Deps)
+    return q.save('t', { id: 'q1', name: 'Release', repo: 'github.com/acme/app', members: [], tasks: [], started: false, version: 'old' }, '')
+  }
+
+  it('says what happened and what to do, and passes other refusals on as they are', async () => {
+    await expect(save(409)).rejects.toThrow(/another of your devices.*open the plan again/)
+    await expect(save(400)).rejects.toThrow('answered 400')
+  })
+})

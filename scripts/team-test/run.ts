@@ -960,7 +960,7 @@ if (process.env.SKIP_DOCKER) {
       check(await refused(dana.saveQueue({ id, name: 'Mine now', repo: 'github.com/acme/app', members: [danaId], tasks, started: true })), 'queues: a member cannot change it')
       check(await refused(eve.replyQueue(id, 'approved', 'x', {}, {})), 'queues: an outsider cannot answer it')
       check(await refused(owner.saveQueue({ name: 'Bad', repo: 'github.com/acme/app', members: [], tasks: [{ ...tasks[0], agent: 'shell' as never }], started: false })), 'queues: a shell task is refused')
-      await eve.removeQueue(id)
+      await eve.removeQueue(id).catch(() => {}) // 404: not theirs
       check((await owner.listQueues()).queues.length === 1, 'queues: only the owner removes it')
       const hash = hashFor(seen.queues[0], danaId)
       await dana.replyQueue(id, 'approved', hash, { t1: 'running' }, {})

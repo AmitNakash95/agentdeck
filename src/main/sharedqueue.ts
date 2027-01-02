@@ -152,7 +152,10 @@ export class SharedQueues {
     const claiming = consent?.claim ?? this.read()[`${teamId}/${draft.id}`]?.claim ?? false
     const own = draft.started && (mineIn({ tasks }, me).length > 0 || (claiming && unassigned({ tasks }).length > 0))
     if (own && (!folder || (await this.deps.repoKey(folder)) !== draft.repo)) throw new Error(`Choose your copy of ${draft.repo}.`)
-    const { id } = await team.api.saveQueue({ ...draft, tasks, by: team.user })
+    const { id } = await team.api.saveQueue({ ...draft, tasks, by: team.user }).catch((e: Error & { status?: number }) => {
+      if (e.status !== 409) throw e
+      throw new Error('This plan was changed on another of your devices after you opened it, so nothing was saved. Copy anything you want to keep, close this, and open the plan again.')
+    })
     const key = `${teamId}/${id}`
     const previous = this.read()[key]
     const keep = { send: consent?.send ?? previous?.send ?? false, receive: consent?.receive ?? previous?.receive ?? false, claim: consent?.claim ?? previous?.claim ?? false, supervisor: consent ? cleanSupervisor(consent.supervisor) : previous?.supervisor }
@@ -164,8 +167,11 @@ export class SharedQueues {
   }
 
   async remove(teamId: string, queueId: string): Promise<void> {
-    await this.team(teamId).api.removeQueue(queueId)
-    await this.sync()
+    try {
+      await this.team(teamId).api.removeQueue(queueId)
+    } finally {
+      await this.sync() // refused or not, the list shows what the server has
+    }
   }
 
   async approve(teamId: string, queueId: string, shown: string, folder: string, consent?: Consent): Promise<void> {

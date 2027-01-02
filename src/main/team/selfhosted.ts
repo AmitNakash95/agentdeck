@@ -14,6 +14,7 @@ export class SelfHostedBackend implements TeamBackend {
   /** The server writes the history of lessons itself, from the token that made each change. */
   readonly auditsLessons = true
   private reviewKnown: Promise<boolean> | undefined
+  silent = false
 
   /** url: the server's address, or a function that opens a way to it first (an SSH tunnel) and returns it. */
   constructor(
@@ -32,7 +33,29 @@ export class SelfHostedBackend implements TeamBackend {
     this.onClose?.()
   }
 
+  /** /health touches no database, so a server that is up answers it at once. */
+  async alive(): Promise<boolean> {
+    try {
+      const res = await fetch(`${await this.base()}/health`, { redirect: 'error', signal: AbortSignal.timeout(3000) })
+      await res.body?.cancel()
+      return true
+    } catch {
+      return false
+    }
+  }
+
   private async call<T>(path: string, method = 'GET', body?: unknown, more?: Record<string, string>): Promise<T> {
+    try {
+      const out = await this.request<T>(path, method, body, more)
+      this.silent = false
+      return out
+    } catch (e) {
+      this.silent = !!(e as { timedOut?: boolean }).timedOut
+      throw e
+    }
+  }
+
+  private async request<T>(path: string, method: string, body?: unknown, more?: Record<string, string>): Promise<T> {
     const base = await this.base()
     const send = (token: string) =>
       http<T>(base + path, {
